@@ -37,7 +37,7 @@ permissions:
 jobs:
   build:
     if: ${{ !github.event.repository.fork }}
-    runs-on: [self-hosted, projects]
+    runs-on: ${{ vars.SK8S_RUNNER && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}   # no self-hosted runner is registered for this repo
     timeout-minutes: 240
     permissions:
       contents: write   # attach to the release (github-release mode only)
