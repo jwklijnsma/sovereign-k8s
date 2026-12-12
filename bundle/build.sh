@@ -129,11 +129,13 @@ build_calico() {
   # The LLVM major version Calico pins (metadata.mk): its BPF code and llc
   # flags depend on it. Debian 13 has it in trixie-backports (clang-21, llvm-21).
   local llvm; llvm=$(sed -nE 's/^LLVM_VERSION=([0-9]+)\..*/\1/p' "$C/metadata.mk")
-  if ! command -v "clang-$llvm" >/dev/null || ! command -v "llc-$llvm" >/dev/null; then
+  local llvm_bin="/usr/lib/llvm-$llvm/bin"
+  if [ ! -x "$llvm_bin/clang" ] || [ ! -x "$llvm_bin/llc" ]; then
     die "Calico needs LLVM $llvm: apt install -t trixie-backports clang-$llvm llvm-$llvm"
   fi
-  CPATH="$bpf_cpath" make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 CC="clang-$llvm" all
-  CPATH="$bpf_cpath" make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 CC="clang-$llvm" LD="llc-$llvm" all map-objs
+  # clang and llc of that version first in PATH for both BPF builds
+  PATH="$llvm_bin:$PATH" CPATH="$bpf_cpath" make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 all
+  PATH="$llvm_bin:$PATH" CPATH="$bpf_cpath" make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 all map-objs
   cp "$F"/bpf-gpl/bin/*.o "$F"/bpf-apache/bin/*.o "$CB/bpf/"
   # Go binaries
   local cl="-s -w -buildid= -X github.com/projectcalico/calico/pkg/buildinfo.Version=$CALICO_VERSION"
