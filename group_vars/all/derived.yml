@@ -27,6 +27,12 @@ sk8s_manifest: "{{ lookup('ansible.builtin.file', bundle_dir + '/manifest.json')
 # Repository root (also right when a playbook lives in a subdirectory).
 sk8s_repo_dir: "{{ (playbook_dir ~ '/..') | realpath if (playbook_dir | basename) == 'tests' else playbook_dir }}"
 
+# HA addresses
+sk8s_keepalived: "{{ vip.provider == 'keepalived' }}"
+# Nodes that carry the apps VIP: the fixed workers, or the control plane
+# when there are none (the router runs there then).
+sk8s_ingress_role: "{{ 'worker' if (workers.count | int) > 0 else 'control-plane' }}"
+
 # Network plugin and service proxy.
 sk8s_calico: "{{ cni.plugin == 'calico' }}"
 # kube-proxy runs only with Calico's iptables/nftables dataplanes; kube-router

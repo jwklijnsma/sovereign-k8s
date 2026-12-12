@@ -86,6 +86,19 @@
   roles: [registry]
   tags: [registry]
 
+- name: HA addresses (keepalived, like OpenShift on-prem)
+  hosts: sk8s_nodes
+  gather_facts: true
+  become: true
+  pre_tasks:
+    - name: Wait for the VM
+      ansible.builtin.wait_for_connection:
+        timeout: 900
+  roles:
+    - role: keepalived
+      when: sk8s_keepalived | bool
+  tags: [kubernetes, keepalived]
+
 - name: Kubernetes - control plane
   hosts: sk8s_control_plane
   gather_facts: true
