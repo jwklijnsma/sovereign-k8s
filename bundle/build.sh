@@ -215,7 +215,7 @@ step_base() {
   rootfs "$W/base/base.tar" "ca-certificates,tzdata"
   rootfs "$W/base/base-net.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod"
   # calico-node: runit supervises felix, BIRD and confd, like upstream.
-  rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2"
+  rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64"
   local env='ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
   docker import -c "$env" "$W/base/base.tar" "$IMG_PREFIX/base:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-net.tar" "$IMG_PREFIX/base-net:$BASE_TAG" >/dev/null
