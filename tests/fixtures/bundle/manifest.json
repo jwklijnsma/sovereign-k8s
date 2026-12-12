@@ -7,10 +7,14 @@
     "source_commit": "0000000000000000000000000000000000000000"
   },
   "versions": {
-    "kubernetes": "v1.37.4"
+    "kubernetes": "v1.37.4",
+    "calico": "v3.33.1"
   },
   "os_image": {
     "file": "debian-13-genericcloud-amd64.qcow2"
+  },
+  "lxc_image": {
+    "file": "debian-trixie-sk8s-lxc-amd64.tar.zst"
   },
   "images": {
     "kube-apiserver": {
@@ -101,6 +105,30 @@
       "repo": "sk8s/autoscaler",
       "tag": "0.1.0",
       "file": "sk8s-autoscaler.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "kube-proxy": {
+      "repo": "k8s/kube-proxy",
+      "tag": "v1.37.4",
+      "file": "kube-proxy.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "calico": {
+      "repo": "calico/calico",
+      "tag": "v3.33.1",
+      "file": "calico.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "calico-node": {
+      "repo": "calico/node",
+      "tag": "v3.33.1",
+      "file": "calico-node.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "calico-cni-plugins": {
+      "repo": "calico/third-party-cni-plugins",
+      "tag": "v3.33.1",
+      "file": "calico-cni-plugins.tar",
       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     }
   }

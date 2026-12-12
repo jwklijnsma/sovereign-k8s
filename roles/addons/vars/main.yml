@@ -72,3 +72,50 @@ sk8s_project_template:
             - podSelector: {}
             - namespaceSelector:
                 matchLabels: {kubernetes.io/metadata.name: sk8s-ingress}
+
+# ---- Calico (cni.plugin: calico) -------------------------------------------
+sk8s_calico_encap: "{{ cni.calico.encapsulation }}"
+sk8s_calico_ipip: "{{ {'IPIP': 'Always', 'IPIPCrossSubnet': 'CrossSubnet'}[sk8s_calico_encap] | default('Never') }}"
+sk8s_calico_vxlan: "{{ {'VXLAN': 'Always', 'VXLANCrossSubnet': 'CrossSubnet'}[sk8s_calico_encap] | default('Never') }}"
+sk8s_calico_bpf: "{{ cni.calico.dataplane == 'bpf' }}"
+
+sk8s_calico_felix_spec: >-
+  {{ {
+       'bpfEnabled': sk8s_calico_bpf,
+       'nftablesMode': 'Enabled' if cni.calico.dataplane == 'nftables' else 'Disabled',
+       'xdpEnabled': cni.calico.bpf.xdp | bool,
+       'wireguardEnabled': cni.calico.wireguard | bool,
+       'wireguardHostEncryptionEnabled': cni.calico.wireguard_host_encryption | bool,
+       'logSeverityScreen': cni.calico.log_severity,
+       'prometheusMetricsEnabled': cni.calico.prometheus_metrics | bool,
+       'floatingIPs': cni.calico.floating_ips,
+       'defaultEndpointToHostAction': cni.calico.default_endpoint_to_host_action,
+       'healthEnabled': true,
+       'ipv6Support': false,
+     }
+     | combine({
+       'bpfExternalServiceMode': cni.calico.bpf.external_service_mode,
+       'bpfConnectTimeLoadBalancing': cni.calico.bpf.connect_time_lb,
+       'bpfLogLevel': cni.calico.bpf.log_level,
+       'bpfKubeProxyIptablesCleanupEnabled': cni.calico.bpf.kube_proxy_iptables_cleanup | bool,
+     } if sk8s_calico_bpf else {})
+     | combine(cni.calico.felix_extra, recursive=true) }}
+
+sk8s_calico_lb_cidrs: >-
+  {{ ([cni.calico.loadbalancer_pool] if cni.calico.loadbalancer_pool else [])
+     + [apps_vip ~ '/32'] }}
+
+sk8s_calico_kube_controllers_spec: >-
+  {{ {
+       'logSeverityScreen': cni.calico.log_severity,
+       'healthChecks': 'Enabled',
+       'prometheusMetricsPort': 9094 if cni.calico.prometheus_metrics | bool else 0,
+       'controllers': {
+         'node': {
+           'reconcilerPeriod': '5m',
+           'syncLabels': 'Enabled',
+           'hostEndpoint': {'autoCreate': 'Enabled' if cni.calico.auto_host_endpoints | bool else 'Disabled'},
+         },
+         'loadBalancer': {'assignIPs': cni.calico.loadbalancer_assign},
+       },
+     } | combine(cni.calico.kube_controllers_extra, recursive=true) }}

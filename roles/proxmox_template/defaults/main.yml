@@ -3,3 +3,5 @@
 # e.g. after importing a new bundle. Existing VMs keep running.
 sk8s_rebuild_template: false
 sk8s_template_disk: 20G
+# Root disk of the LXC template (GiB); clones are grown to their own size.
+sk8s_lxc_template_disk_gb: 8

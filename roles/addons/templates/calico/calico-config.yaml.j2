@@ -1,0 +1,100 @@
+# {{ ansible_managed }}
+# Calico resources (projectcalico.org/v3), applied with calicoctl.
+{% set C = cni.calico %}
+apiVersion: projectcalico.org/v3
+kind: IPPool
+metadata:
+  name: default-ipv4-ippool
+spec:
+  cidr: {{ kubernetes.pod_cidr }}
+  blockSize: {{ C.block_size | int }}
+  ipipMode: {{ sk8s_calico_ipip }}
+  vxlanMode: {{ sk8s_calico_vxlan }}
+  natOutgoing: {{ C.nat_outgoing | bool | lower }}
+  nodeSelector: all()
+  allowedUses: [Workload, Tunnel]
+{% if C.loadbalancer_pool %}
+---
+apiVersion: projectcalico.org/v3
+kind: IPPool
+metadata:
+  name: loadbalancer
+spec:
+  cidr: {{ C.loadbalancer_pool }}
+  ipipMode: Never
+  vxlanMode: Never
+  natOutgoing: false
+  disabled: false
+  allowedUses: [LoadBalancer]
+{% endif %}
+{% for p in C.extra_ip_pools %}
+---
+apiVersion: projectcalico.org/v3
+kind: IPPool
+metadata:
+  name: {{ p.name }}
+spec:
+  cidr: {{ p.cidr }}
+  blockSize: {{ p.block_size | default(C.block_size) | int }}
+  ipipMode: {{ {'IPIP': 'Always', 'IPIPCrossSubnet': 'CrossSubnet'}[p.encapsulation | default('None')] | default('Never') }}
+  vxlanMode: {{ {'VXLAN': 'Always', 'VXLANCrossSubnet': 'CrossSubnet'}[p.encapsulation | default('None')] | default('Never') }}
+  natOutgoing: {{ p.nat_outgoing | default(true) | bool | lower }}
+  nodeSelector: "{{ p.node_selector | default('all()') }}"
+  allowedUses: {{ p.allowed_uses | default(['Workload', 'Tunnel']) | to_json }}
+{% endfor %}
+---
+apiVersion: projectcalico.org/v3
+kind: FelixConfiguration
+metadata:
+  name: default
+spec:
+  {{ sk8s_calico_felix_spec | to_nice_yaml(indent=2) | indent(2) }}
+---
+apiVersion: projectcalico.org/v3
+kind: KubeControllersConfiguration
+metadata:
+  name: default
+spec:
+  {{ sk8s_calico_kube_controllers_spec | to_nice_yaml(indent=2) | indent(2) }}
+{% if C.backend == 'bird' %}
+{%   set bgp = {
+       'asNumber': C.bgp.as_number | int,
+       'nodeToNodeMeshEnabled': C.bgp.node_to_node_mesh | bool,
+       'listenPort': C.bgp.listen_port | int,
+       'logSeverityScreen': C.log_severity,
+     } %}
+{%   if C.bgp.communities %}{% set _ = bgp.update({'communities': C.bgp.communities}) %}{% endif %}
+{%   if C.bgp.advertise_cluster_ips | bool %}
+{%     set _ = bgp.update({'serviceClusterIPs': [{'cidr': kubernetes.service_cidr}]}) %}
+{%   endif %}
+{%   if C.bgp.external_ips %}
+{%     set ext = [] %}{% for c in C.bgp.external_ips %}{% set _ = ext.append({'cidr': c}) %}{% endfor %}
+{%     set _ = bgp.update({'serviceExternalIPs': ext}) %}
+{%   endif %}
+{%   if C.bgp.advertise_loadbalancer_ips | bool %}
+{%     set lbs = [{'cidr': apps_vip ~ '/32'}] %}
+{%     if C.loadbalancer_pool %}{% set _ = lbs.append({'cidr': C.loadbalancer_pool}) %}{% endif %}
+{%     set _ = bgp.update({'serviceLoadBalancerIPs': lbs}) %}
+{%   endif %}
+---
+apiVersion: projectcalico.org/v3
+kind: BGPConfiguration
+metadata:
+  name: default
+spec:
+  {{ bgp | combine(C.bgp_extra, recursive=true) | to_nice_yaml(indent=2) | indent(2) }}
+{%   for peer in C.bgp.peers %}
+---
+apiVersion: projectcalico.org/v3
+kind: BGPPeer
+metadata:
+  name: {{ peer.name }}
+spec:
+  {{ {'peerIP': peer.peer_ip, 'asNumber': peer.as_number | int, 'nodeSelector': peer.node_selector | default('all()')}
+     | combine(peer.extra | default({}), recursive=true) | to_nice_yaml(indent=2) | indent(2) }}
+{%   endfor %}
+{% endif %}
+{% for o in C.tiers + C.global_network_sets + C.global_network_policies %}
+---
+{{ o | to_nice_yaml(indent=2) }}
+{% endfor %}
