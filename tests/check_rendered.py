@@ -17,7 +17,13 @@ for path in sorted(glob.glob(os.path.join(out, "*"))):
     with open(path) as f:
         text = f.read()
     try:
-        if name.endswith(".toml"):
+        if name == "keepalived_templates_keepalived.conf":
+            for want in ("vrrp_instance", "unicast_peer", "track_script", "virtual_ipaddress", "chk_api", "chk_ingress"):
+                if want not in text:
+                    raise ValueError(f"keepalived.conf lacks {want}")
+            if text.count("{") != text.count("}"):
+                raise ValueError("keepalived.conf: unbalanced braces")
+        elif name.endswith(".toml"):
             tomllib.loads(text)
         elif name.endswith((".yaml", ".yml")):
             for d in yaml.safe_load_all(text):

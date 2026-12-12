@@ -35,8 +35,23 @@ network:
   # cluster works even before (or without) DNS records.
   manage_etc_hosts: true
 
-api_vip: 192.168.1.50         # kube-vip, control plane
-apps_vip: 192.168.1.51        # kube-vip LoadBalancer for the router (Traefik)
+api_vip: 192.168.1.50         # API (6443) - held by one control-plane node
+apps_vip: 192.168.1.51        # router (80/443) for *.apps - held by one ingress node
+
+# Who holds the two addresses:
+#   keepalived - like OpenShift on-prem: VRRP between the nodes, with health
+#                checks (API: /readyz on 6443; apps: the router's ping).
+#                API VIP on the control plane, apps VIP on the fixed workers
+#                (on the control plane when workers.count is 0).
+#   kube-vip   - kube-vip static pods (ARP); also gives IPs to other
+#                Services of type LoadBalancer.
+vip:
+  provider: keepalived
+  keepalived:
+    router_id_api: 51        # VRRP virtual router IDs: unique on this L2 network
+    router_id_apps: 52
+    unicast: true            # unicast VRRP between the nodes (no multicast needed)
+    advert_int: 1
 
 # Short-lived VM used once to build the golden template.
 template_build_ip: 192.168.1.59

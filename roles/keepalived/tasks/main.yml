@@ -1,0 +1,45 @@
+---
+# HA addresses with keepalived (vip.provider: keepalived), like OpenShift's
+# on-prem networking: one VRRP instance for the API VIP on the control
+# plane, one for the apps VIP on the ingress nodes. A failing health check
+# lowers a node's priority (weight), so a healthy node takes over - and a
+# single node keeps its VIP while the API is still starting.
+- name: Which VIPs this node carries
+  ansible.builtin.set_fact:
+    sk8s_ka_api: "{{ sk8s_my_vm.role == 'control-plane' }}"
+    sk8s_ka_apps: "{{ sk8s_my_vm.role == sk8s_ingress_role }}"
+  vars:
+    sk8s_my_vm: "{{ sk8s_vms | selectattr('name', 'equalto', inventory_hostname) | first }}"
+
+- name: Health check scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /usr/local/sbin/{{ item }}
+    mode: "0755"
+  loop: [sk8s-check-api, sk8s-check-ingress]
+
+- name: Keepalived configuration
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    mode: "0600"
+  notify: Restart keepalived
+  when: sk8s_ka_api | bool or sk8s_ka_apps | bool
+
+- name: Keepalived running
+  ansible.builtin.systemd_service:
+    name: keepalived
+    enabled: "{{ sk8s_ka_api | bool or sk8s_ka_apps | bool }}"
+    state: "{{ 'started' if (sk8s_ka_api | bool or sk8s_ka_apps | bool) else 'stopped' }}"
+
+- name: Flush handlers (VIP up before kubeadm uses it)
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the API VIP answers ARP/ping on this network
+  ansible.builtin.command: ping -c1 -W2 {{ api_vip }}
+  register: _ping
+  until: _ping.rc == 0
+  retries: 15
+  delay: 2
+  changed_when: false
+  when: sk8s_ka_api | bool
