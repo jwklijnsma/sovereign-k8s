@@ -7,8 +7,9 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "${t:?}"' EXIT
 export SK8S_WORK="$t/build" SK8S_BUNDLE_VERSION=test SK8S_BUILD_COUNTRY=NL
-mkdir -p "$SK8S_WORK/bundle/os" "$SK8S_WORK/bundle/images" "$SK8S_WORK/bundle/bin"
+mkdir -p "$SK8S_WORK/bundle/os" "$SK8S_WORK/bundle/lxc" "$SK8S_WORK/bundle/images" "$SK8S_WORK/bundle/bin"
 echo vm > "$SK8S_WORK/bundle/os/debian-13-genericcloud-amd64.qcow2"
+echo ct > "$SK8S_WORK/bundle/lxc/debian-trixie-sk8s-lxc-amd64.tar.zst"
 echo img > "$SK8S_WORK/bundle/images/pause.tar"
 echo bin > "$SK8S_WORK/bundle/bin/kubeadm"
 echo "pause k8s/pause 3.10.1" > "$SK8S_WORK/images.txt"
@@ -17,6 +18,9 @@ echo "kubernetes v1.37.4 $(printf 'a%.0s' $(seq 40))" > "$SK8S_WORK/sources.txt"
 python3 "$repo/bundle/manifest.py" --versions "$repo/bundle/versions.env" --images "$SK8S_WORK/images.txt" \
   --digests "$SK8S_WORK/digests.txt" --sources "$SK8S_WORK/sources.txt" --out "$SK8S_WORK/bundle" \
   --bundle-version test --sk8s-version test --source-commit deadbeef
+python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["lxc_image"]["file"].endswith(".tar.zst"), m' \
+  "$SK8S_WORK/bundle/manifest.json" || { echo "FAIL: no lxc_image in the manifest"; exit 1; }
+echo "ok: manifest lists the LXC image"
 
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$t/key.pem" 2>/dev/null
 SK8S_SIGNING_KEY_FILE="$t/key.pem" "$repo/bundle/build.sh" sign >/dev/null
@@ -47,10 +51,10 @@ if (cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar") >/dev/
 fi
 echo "ok: foreign signature refused"
 
-# The builder guard.
-if SK8S_BUILD_COUNTRY=US "$repo/bundle/assert-eu-builder.sh" >/dev/null 2>&1; then echo "FAIL: US builder allowed"; exit 1; fi
-if RUNNER_ENVIRONMENT=github-hosted SK8S_BUILD_COUNTRY=NL "$repo/bundle/assert-eu-builder.sh" >/dev/null 2>&1; then
-  echo "FAIL: GitHub-hosted runner allowed"; exit 1
-fi
-SK8S_BUILD_COUNTRY=NL "$repo/bundle/assert-eu-builder.sh" >/dev/null
+# The builder guard (run without this CI job's own RUNNER_ENVIRONMENT, so the
+# test means the same on a GitHub-hosted and a self-hosted runner).
+guard() { env -u RUNNER_ENVIRONMENT "$@" "$repo/bundle/assert-eu-builder.sh" >/dev/null 2>&1; }
+if guard SK8S_BUILD_COUNTRY=US; then echo "FAIL: US builder allowed"; exit 1; fi
+if guard RUNNER_ENVIRONMENT=github-hosted SK8S_BUILD_COUNTRY=NL; then echo "FAIL: GitHub-hosted runner allowed"; exit 1; fi
+guard SK8S_BUILD_COUNTRY=NL || { echo "FAIL: EU self-hosted builder refused"; exit 1; }
 echo "ok: EU builder guard"
