@@ -1,0 +1,56 @@
+---
+# Calico: the upstream manifest from the bundle + kustomize patches, then
+# the Calico resources with calicoctl.
+- name: Calico directory
+  ansible.builtin.file:
+    path: "{{ sk8s_addons_dir }}/calico"
+    state: directory
+    mode: "0700"
+
+- name: Calico's own manifest from the bundle
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/manifests/calico/calico.yaml"
+    dest: "{{ sk8s_addons_dir }}/calico/upstream.yaml"
+    mode: "0600"
+
+- name: Kustomization and patches
+  ansible.builtin.template:
+    src: "calico/{{ item }}.j2"
+    dest: "{{ sk8s_addons_dir }}/calico/{{ item }}"
+    mode: "0600"
+  loop:
+    - kustomization.yaml
+    - services-endpoint.yaml
+    - patch-config.yaml
+    - patch-node.yaml
+    - patch-typha.yaml
+    - calico-config.yaml
+
+- name: Apply Calico (CRDs, RBAC, calico-node, kube-controllers, Typha)
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -k {{ sk8s_addons_dir }}/calico"
+  register: _calico
+  changed_when: "'serverside-applied' in _calico.stdout"
+
+- name: Wait for the Calico CRDs
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} wait --for condition=established --timeout=120s
+    crd/ippools.crd.projectcalico.org crd/felixconfigurations.crd.projectcalico.org
+    crd/bgpconfigurations.crd.projectcalico.org crd/bgppeers.crd.projectcalico.org
+    crd/kubecontrollersconfigurations.crd.projectcalico.org
+  changed_when: false
+
+- name: Calico resources (pools, Felix, BGP, peers, kube-controllers, policies)
+  ansible.builtin.command: calicoctl apply -f {{ sk8s_addons_dir }}/calico/calico-config.yaml
+  environment:
+    DATASTORE_TYPE: kubernetes
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: _calicoctl
+  changed_when: true
+  until: _calicoctl.rc == 0
+  retries: 10
+  delay: 6
+
+- name: Wait for calico-node and kube-controllers
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout=10m"
+  loop: "{{ ['daemonset/calico-node', 'deployment/calico-kube-controllers'] + (['deployment/calico-typha'] if (cni.calico.typha_replicas | int) > 0 else []) }}"
+  changed_when: false

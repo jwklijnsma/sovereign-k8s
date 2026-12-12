@@ -47,10 +47,10 @@ if (cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar") >/dev/
 fi
 echo "ok: foreign signature refused"
 
-# The builder guard.
-if SK8S_BUILD_COUNTRY=US "$repo/bundle/assert-eu-builder.sh" >/dev/null 2>&1; then echo "FAIL: US builder allowed"; exit 1; fi
-if RUNNER_ENVIRONMENT=github-hosted SK8S_BUILD_COUNTRY=NL "$repo/bundle/assert-eu-builder.sh" >/dev/null 2>&1; then
-  echo "FAIL: GitHub-hosted runner allowed"; exit 1
-fi
-SK8S_BUILD_COUNTRY=NL "$repo/bundle/assert-eu-builder.sh" >/dev/null
+# The builder guard (run without this CI job's own RUNNER_ENVIRONMENT, so the
+# test means the same on a GitHub-hosted and a self-hosted runner).
+guard() { env -u RUNNER_ENVIRONMENT "$@" "$repo/bundle/assert-eu-builder.sh" >/dev/null 2>&1; }
+if guard SK8S_BUILD_COUNTRY=US; then echo "FAIL: US builder allowed"; exit 1; fi
+if guard RUNNER_ENVIRONMENT=github-hosted SK8S_BUILD_COUNTRY=NL; then echo "FAIL: GitHub-hosted runner allowed"; exit 1; fi
+guard SK8S_BUILD_COUNTRY=NL || { echo "FAIL: EU self-hosted builder refused"; exit 1; }
 echo "ok: EU builder guard"

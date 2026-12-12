@@ -12,9 +12,11 @@ nodeRegistration:
   kubeletExtraArgs:
     - name: node-ip
       value: {{ ansible_host }}
-# kube-router runs the service proxy; no kube-proxy image is needed.
+{% if not sk8s_kube_proxy %}
+# {{ 'kube-router' if not sk8s_calico else "Calico's eBPF dataplane" }} is the service proxy; no kube-proxy.
 skipPhases:
   - addon/kube-proxy
+{% endif %}
 ---
 apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
@@ -71,3 +73,12 @@ serverTLSBootstrap: true
 rotateCertificates: true
 containerLogMaxSize: 50Mi
 protectKernelDefaults: false
+{% if sk8s_kube_proxy %}
+---
+apiVersion: kubeproxy.config.k8s.io/v1alpha1
+kind: KubeProxyConfiguration
+# Same packet-filter backend as Calico's dataplane.
+mode: {{ cni.calico.dataplane }}
+clusterCIDR: {{ kubernetes.pod_cidr }}
+metricsBindAddress: 0.0.0.0:10249
+{% endif %}

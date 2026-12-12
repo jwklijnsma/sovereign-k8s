@@ -41,7 +41,7 @@
     src: "{{ bundle_dir }}/bin/{{ item }}"
     dest: /usr/local/bin/{{ item }}
     mode: "0755"
-  loop: [kubeadm, kubelet, kubectl, containerd, containerd-shim-runc-v2, ctr, runc, crictl]
+  loop: [kubeadm, kubelet, kubectl, containerd, containerd-shim-runc-v2, ctr, runc, crictl, calicoctl]
 
 - name: CNI plugins
   ansible.builtin.copy:
@@ -83,6 +83,10 @@
       ip_vs_wrr
       ip_vs_sh
       nf_conntrack
+      ipip
+      vxlan
+      wireguard
+      xt_set
 
 - name: Kernel settings
   ansible.builtin.copy:

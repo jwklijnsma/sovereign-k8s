@@ -56,6 +56,23 @@ Use image names that start with `registry.<cluster>.<domain>:5000/`.
 kubectl get validatingadmissionpolicies
 ```
 
+## Calico: pods have no network, or nodes don't peer
+
+```bash
+kubectl -n kube-system get pods -l k8s-app=calico-node -o wide
+kubectl -n kube-system logs ds/calico-node -c calico-node | tail -50
+# on a node:
+sudo DATASTORE_TYPE=kubernetes KUBECONFIG=/etc/kubernetes/admin.conf calicoctl node status
+sudo DATASTORE_TYPE=kubernetes KUBECONFIG=/etc/kubernetes/admin.conf calicoctl get ippools -o wide
+```
+
+Check:
+
+- `ip_autodetection` picks the node's real address (default `cidr=<network.cidr>`).
+- With `encapsulation: None` your routers must know the pod routes (`bgp.peers`).
+- VXLAN needs UDP 4789 between nodes, BGP TCP 179, IPIP protocol 4, WireGuard UDP 51820.
+- eBPF needs `kubernetes-services-endpoint` in `kube-system` pointing at the API VIP.
+
 ## The autoscaler does not add workers
 
 Check:

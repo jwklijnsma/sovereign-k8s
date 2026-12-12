@@ -62,6 +62,18 @@ fetch() { # fetch NAME REPO TAG - shallow clone of one tag
   echo "$name $tag $(git -C "$d" rev-parse HEAD)" >> "$W/sources.txt"
 }
 
+fetch_commit() { # fetch_commit NAME REPO COMMIT - one commit (for versions given as git describe)
+  local name=$1 url=$2 commit=$3 d="$SRC/$1"
+  if [ -d "$d/.git" ] && git -C "$d" rev-parse HEAD | grep -q "^$commit"; then
+    echo "$name $commit $(git -C "$d" rev-parse HEAD)" >> "$W/sources.txt"
+    return
+  fi
+  rm -rf "${SRC:?}/${name:?}"
+  git clone -q --filter=blob:none "$url" "$d"
+  git -C "$d" -c advice.detachedHead=false checkout -q "$commit"
+  echo "$name $commit $(git -C "$d" rev-parse HEAD)" >> "$W/sources.txt"
+}
+
 step_sources() {
   log "Sources (pinned tags)"
   mkdir -p "$SRC"; : > "$W/sources.txt"
@@ -80,6 +92,65 @@ step_sources() {
   fetch distribution https://github.com/distribution/distribution "$DISTRIBUTION_VERSION"
   fetch regclient https://github.com/regclient/regclient "$REGCLIENT_VERSION"
   fetch local-path https://github.com/rancher/local-path-provisioner "$LOCAL_PATH_VERSION"
+  fetch calico https://github.com/projectcalico/calico "$CALICO_VERSION"
+  # BIRD and libbpf: exactly the versions this Calico release was tested with.
+  local bird libbpf
+  bird=$(sed -nE 's/^BIRD_VERSION=.*-g([0-9a-f]+)$/\1/p' "$SRC/calico/metadata.mk")
+  libbpf=$(sed -nE 's/^LIBBPF_VERSION=(.*)$/\1/p' "$SRC/calico/metadata.mk")
+  [ -n "$bird" ] && [ -n "$libbpf" ] || die "cannot read BIRD_VERSION/LIBBPF_VERSION from calico/metadata.mk"
+  fetch_commit bird https://github.com/projectcalico/bird "$bird"
+  fetch libbpf https://github.com/libbpf/libbpf "$libbpf"
+  if [ ! -d "$SRC/bpftool/libbpf/src" ]; then
+    rm -rf "${SRC:?}/bpftool"
+    git -c advice.detachedHead=false clone -q --depth 1 --recurse-submodules --shallow-submodules \
+      --branch "$BPFTOOL_VERSION" https://github.com/libbpf/bpftool "$SRC/bpftool"
+  fi
+  echo "bpftool $BPFTOOL_VERSION $(git -C "$SRC/bpftool" rev-parse HEAD)" >> "$W/sources.txt"
+}
+
+# Calico: the BPF programs (clang), libbpf, BIRD, bpftool, the combined
+# calico binary (static, and with cgo+libbpf for calico-node's eBPF
+# dataplane), mountns and the CNI plugin installer. Same steps as Calico's
+# Makefiles, run natively instead of in Calico's build containers.
+build_calico() {
+  local B=$1 C="$SRC/calico" F="$SRC/calico/felix" CB="$W/calico"
+  mkdir -p "$CB/bpf" "$CB/usr-bin"
+  # libbpf (static, -fPIC) where Calico's Makefiles expect it
+  rm -rf "${F:?}/bpf-gpl/libbpf"
+  cp -a "$SRC/libbpf" "$F/bpf-gpl/libbpf"
+  touch "$F/bpf-gpl/.libbpf-$(git -C "$SRC/libbpf" describe --tags --exact-match 2>/dev/null || echo pinned)"
+  make -s -j"$(nproc)" -C "$F/bpf-gpl/libbpf/src" BUILD_STATIC_ONLY=1 OBJDIR=amd64 EXTRA_CFLAGS=-fPIC
+  # BPF programs
+  make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 all
+  make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 all map-objs
+  cp "$F"/bpf-gpl/bin/*.o "$F"/bpf-apache/bin/*.o "$CB/bpf/"
+  # Go binaries
+  local cl="-s -w -buildid= -X github.com/projectcalico/calico/pkg/buildinfo.Version=$CALICO_VERSION"
+  cl+=" -X github.com/projectcalico/calico/pkg/buildinfo.GitRevision=$(git -C "$C" rev-parse --short=12 HEAD)"
+  local cgo_c="-I$F/bpf-gpl/libbpf/src -I$F/bpf-gpl" cgo_l="-L$F/bpf-gpl/libbpf/src/amd64 -lbpf -lelf -lz"
+  (cd "$C" && CGO_ENABLED=0 go build -ldflags "$cl" -o "$CB/calico" ./cmd/calico)
+  (cd "$C" && CGO_ENABLED=1 CGO_CFLAGS="$cgo_c" CGO_LDFLAGS="$cgo_l" go build -ldflags "$cl" -o "$CB/calico-node" ./cmd/calico)
+  (cd "$C" && CGO_ENABLED=1 CGO_CFLAGS="$cgo_c" CGO_LDFLAGS="$cgo_l" go build -ldflags "$cl" -o "$CB/mountns" ./node/cmd/mountns)
+  (cd "$C" && go build -ldflags "-s -w -buildid=" -o "$CB/install-cni-plugins" ./third_party/cni-plugins/cmd/install)
+  # The calico image runs calicoctl and calico-ipam as symlinks of calico.
+  cp "$CB/calico" "$CB/usr-bin/calico"
+  ln -sf calico "$CB/usr-bin/calicoctl"
+  ln -sf calico "$CB/usr-bin/calico-ipam"
+  cp "$CB/calico" "$B/calicoctl"   # for the nodes (argv[0] = calicoctl)
+  # BIRD, built like Calico's create_binaries.sh
+  (cd "$SRC/bird" && autoreconf -fi >/dev/null 2>&1 && mkdir -p obj && cd obj \
+     && ../configure -q --with-protocols="bfd bgp pipe static" --enable-ipv6=yes --enable-client=no \
+          --enable-pthreads=yes --with-sysconfig=linux-v6 --runstatedir=/var/run/calico >/dev/null \
+     && make -s -j"$(nproc)" >/dev/null && cp bird "$CB/bird" && cp birdcl "$CB/birdcl" 2>/dev/null; true)
+  [ -x "$CB/bird" ] || die "BIRD did not build"
+  (cd "$SRC/bird/obj" && ln -sf bird "$CB/bird6")
+  # bpftool
+  make -s -j"$(nproc)" -C "$SRC/bpftool/src" >/dev/null && cp "$SRC/bpftool/src/bpftool" "$CB/bpftool"
+  # Calico's own manifest for this tag (with Typha); sovereign-k8s layers its
+  # settings on top with kustomize at deploy time.
+  mkdir -p "$OUT/manifests/calico"
+  cp "$C/manifests/calico-typha.yaml" "$OUT/manifests/calico/calico.yaml"
+  cp "$C/LICENSE.md" "$CB/LICENSE"
 }
 
 step_binaries() {
@@ -89,7 +160,7 @@ step_binaries() {
   local B="$W/bin"; mkdir -p "$B" "$OUT/bin" "$OUT/cni"
   local ld="-s -w -buildid="
 
-  (cd "$SRC/kubernetes" && make -s WHAT="cmd/kubeadm cmd/kubelet cmd/kubectl cmd/kube-apiserver cmd/kube-controller-manager cmd/kube-scheduler" \
+  (cd "$SRC/kubernetes" && make -s WHAT="cmd/kubeadm cmd/kubelet cmd/kubectl cmd/kube-apiserver cmd/kube-controller-manager cmd/kube-scheduler cmd/kube-proxy" \
      KUBE_BUILD_PLATFORMS=linux/amd64 && cp _output/local/bin/linux/amd64/kube* "$B/")
   CGO_ENABLED=1 gcc -Os -static -DVERSION="v$PAUSE_VERSION-sk8s" -o "$B/pause" "$SRC/kubernetes/build/pause/linux/pause.c"
   (cd "$SRC/etcd/server" && go build -ldflags "$ld" -o "$B/etcd" .)
@@ -113,9 +184,10 @@ step_binaries() {
   (cd "$SRC/distribution" && go build -ldflags "$ld -X github.com/distribution/distribution/v3/version.version=$DISTRIBUTION_VERSION" -o "$B/registry" ./cmd/registry)
   (cd "$SRC/regclient" && go build -ldflags "$ld" -o "$B/regctl" ./cmd/regctl)
   (cd "$SRC/local-path" && go build -ldflags "$ld -X main.VERSION=$LOCAL_PATH_VERSION" -o "$B/local-path-provisioner" .)
+  build_calico "$B"
   (cd "$repo" && for c in sk8s-console sk8s-autoscaler; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
 
-  for f in kubeadm kubelet kubectl containerd containerd-shim-runc-v2 ctr runc crictl registry regctl; do cp "$B/$f" "$OUT/bin/"; done
+  for f in kubeadm kubelet kubectl containerd containerd-shim-runc-v2 ctr runc crictl registry regctl calicoctl; do cp "$B/$f" "$OUT/bin/"; done
 }
 
 rootfs() { # rootfs OUT.tar PACKAGES - a minimal Debian from the EU mirror
@@ -129,15 +201,19 @@ step_base() {
   mkdir -p "$W/base"
   rootfs "$W/base/base.tar" "ca-certificates,tzdata"
   rootfs "$W/base/base-net.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod"
+  # calico-node: runit supervises felix, BIRD and confd, like upstream.
+  rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2"
   local env='ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
   docker import -c "$env" "$W/base/base.tar" "$IMG_PREFIX/base:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-net.tar" "$IMG_PREFIX/base-net:$BASE_TAG" >/dev/null
+  docker import -c "$env" "$W/base/base-calico.tar" "$IMG_PREFIX/base-calico:$BASE_TAG" >/dev/null
   echo "$BASE_TAG" > "$W/base/tag"
 }
 
 # image KEY REPO TAG FROM USER ENTRYPOINT FILE...
 # One image FROM scratch (or a sovereign-k8s Debian base) with the given
-# files; FILE is "src" (goes to /usr/local/bin) or "src:dst".
+# files; FILE is "src" (goes to /usr/local/bin) or "src:dst". ENTRYPOINT
+# "cmd:X" sets CMD instead; IMAGE_EXTRA adds Dockerfile lines (ENV ...).
 image() {
   local key=$1 repo=$2 tag=$3 from=$4 user=$5 entry=$6; shift 6
   local ctx="$W/ctx/$key"
@@ -164,8 +240,13 @@ image() {
     echo "LABEL org.opencontainers.image.version=\"$tag\" org.opencontainers.image.vendor=\"sovereign-k8s\" \\"
     echo "      eu.sovereign-k8s.build-country=\"$SK8S_BUILD_COUNTRY\" eu.sovereign-k8s.builder=\"${SK8S_BUILDER_NAME:-$(hostname)}\" \\"
     echo "      eu.sovereign-k8s.bundle=\"$BUNDLE_VERSION\""
+    if [ -n "${IMAGE_EXTRA:-}" ]; then printf '%s\n' "$IMAGE_EXTRA"; fi
     echo "USER $user"
-    if [ -n "$entry" ]; then echo "ENTRYPOINT [\"$entry\"]"; fi
+    case "$entry" in
+      "") ;;
+      cmd:*) echo "CMD [\"${entry#cmd:}\"]" ;;
+      *) echo "ENTRYPOINT [\"$entry\"]" ;;
+    esac
   } > "$ctx/Dockerfile"
   docker build -q --pull=false --network=none -t "$IMG_PREFIX/$repo:$tag" "$ctx" >/dev/null
   docker save -o "$OUT/images/$key.tar" "$IMG_PREFIX/$repo:$tag"
@@ -191,6 +272,21 @@ step_images() {
   image dex dex/dex "$DEX_VERSION" scratch 1001 /usr/local/bin/dex "$B/dex" "$SRC/dex/web:/srv/dex/web"
   image local-path-provisioner local-path/local-path-provisioner "$LOCAL_PATH_VERSION" scratch 65534 "" "$B/local-path-provisioner"
   image base sk8s/base "$(cat "$W/base/tag")" base 0 "" "$repo/LICENSE:/usr/share/doc/sovereign-k8s/LICENSE"
+  image kube-proxy k8s/kube-proxy "$KUBERNETES_VERSION" base-net 0 "" "$B/kube-proxy"
+  # Calico (same layout as upstream's images)
+  local CB="$W/calico" CS="$SRC/calico"
+  : > "$W/in-the-container"
+  image calico calico/calico "$CALICO_VERSION" scratch 10001 /usr/bin/calico \
+    "$CB/usr-bin:/usr/bin" "$CS/docker/calico/typha.cfg:/etc/calico/typha.cfg" "$CB/LICENSE:/licenses/LICENSE"
+  IMAGE_EXTRA="ENV SVDIR=/etc/service/enabled" \
+  image calico-node calico/node "$CALICO_VERSION" base-calico 0 cmd:start_runit \
+    "$CS/node/filesystem/etc:/etc" "$CS/node/filesystem/sbin:/usr/sbin" "$CS/node/filesystem/usr:/usr" \
+    "$CB/bpf:/usr/lib/calico/bpf" "$CB/calico-node:/usr/bin/calico" "$CB/mountns:/bin/mountns" \
+    "$CB/bird:/bin/bird" "$CB/bird6:/bin/bird6" "$CB/bpftool:/bin/bpftool" \
+    "$W/in-the-container:/in-the-container" "$CB/LICENSE:/licenses/LICENSE"
+  image calico-cni-plugins calico/third-party-cni-plugins "$CALICO_VERSION" scratch 0 /usr/local/bin/install-cni-plugins \
+    "$OUT/cni/host-local:/plugins/host-local" "$OUT/cni/portmap:/plugins/portmap" "$OUT/cni/loopback:/plugins/loopback" \
+    "$OUT/cni/tuning:/plugins/tuning" "$OUT/cni/bandwidth:/plugins/bandwidth" "$CB/install-cni-plugins"
   image sk8s-console sk8s/console "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-console "$B/sk8s-console"
   image sk8s-autoscaler sk8s/autoscaler "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-autoscaler "$B/sk8s-autoscaler"
 }
