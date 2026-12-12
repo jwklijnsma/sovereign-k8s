@@ -87,9 +87,9 @@ spec:
           image: {{ sk8s_registry }}/{{ I.traefik.repo }}:{{ I.traefik.tag }}
           args:
             - --entrypoints.web.address=:8000
-            - --entrypoints.web.http.redirections.entryPoint.to=websecure
+            # websecure listens on 8443 in the pod; clients reach it on 443.
+            - --entrypoints.web.http.redirections.entryPoint.to=:443
             - --entrypoints.web.http.redirections.entryPoint.scheme=https
-            - --entrypoints.web.http.redirections.entryPoint.port=443
             - --entrypoints.websecure.address=:8443
             - --entrypoints.websecure.http.tls=true
             - --providers.kubernetesingress=true
