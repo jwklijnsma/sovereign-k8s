@@ -1,4 +1,4 @@
 #!/bin/sh
-# keepalived health check: the router (Traefik) answers its ping through this
-# node's service proxy (NodePort 30082).
-exec curl -fs --max-time 2 -o /dev/null http://127.0.0.1:30082/ping
+# keepalived health check: the router (Traefik, on this node's host network)
+# answers its ping.
+exec curl -fs --max-time 2 -o /dev/null http://127.0.0.1:8082/ping

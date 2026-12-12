@@ -41,6 +41,18 @@ for path in sorted(glob.glob(os.path.join(out, "*"))):
     except Exception as e:  # noqa: BLE001
         bad += 1
         print(f"FAIL {name}: {e}")
+# With keepalived the router is a host-network DaemonSet on the ingress nodes.
+traefik = os.path.join(out, "addons_templates_30-traefik.yaml")
+if os.path.exists(traefik) and os.path.exists(os.path.join(out, "keepalived_templates_keepalived.conf")):
+    with open(traefik) as f:
+        tdocs = [d for d in yaml.safe_load_all(f.read()) if d]
+    ds = next((d for d in tdocs if d["kind"] == "DaemonSet"), None)
+    pod = ds["spec"]["template"]["spec"] if ds else {}
+    args = pod["containers"][0]["args"] if ds else []
+    if not (pod.get("hostNetwork") and pod.get("nodeSelector") == {"sk8s.io/ingress": ""}
+            and "--entrypoints.websecure.address=:443" in args):
+        bad += 1
+        print("FAIL traefik: not a host-network DaemonSet on :443 with keepalived")
 # Cross-checks for the Calico render pass.
 calico_cfg = os.path.join(out, "addons_templates_calico_calico-config.yaml")
 if os.path.exists(calico_cfg) and os.environ.get("EXPECT_CALICO"):
