@@ -65,6 +65,8 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           ansible-lint --offline site.yml destroy.yml roles/
+      - name: Renovate pairs every bundle component with its own version
+        run: python3 tests/check_renovate.py
       - name: Render every template with a fake bundle
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
