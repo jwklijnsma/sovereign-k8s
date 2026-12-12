@@ -1,0 +1,16 @@
+---
+# Not Ansible content:
+exclude_paths:
+  - docs/
+  - site/
+  - .work/
+  - .cache/
+  - deploy/
+  - web/
+  - bundle/
+  - images/
+  - .github/
+# All roles share one variable namespace on purpose: sk8s_* (set in
+# group_vars and used across roles), plus short _locals for registered results.
+skip_list:
+  - var-naming[no-role-prefix]

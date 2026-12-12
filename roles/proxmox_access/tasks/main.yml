@@ -1,0 +1,69 @@
+---
+# A Proxmox user and API token for the in-cluster autoscaler, with only the
+# rights it needs (clone, configure, start, stop, delete VMs; guest agent).
+- name: Proxmox VE major version
+  ansible.builtin.shell:
+    cmd: set -o pipefail && pveversion | sed -E 's#^pve-manager/([0-9]+).*#\1#'
+    executable: /bin/bash
+  register: _pvever
+  changed_when: false
+
+- name: Does the role exist?
+  ansible.builtin.command: pveum role list --output-format json
+  register: _rolelist
+  changed_when: false
+
+- name: Create or update role SK8SAutoscaler
+  ansible.builtin.command:
+    cmd: >-
+      pveum role {{ 'modify' if (_rolelist.stdout | from_json | selectattr('roleid', 'equalto', 'SK8SAutoscaler') | list) else 'add' }}
+      SK8SAutoscaler -privs {{ (sk8s_pve_privs + (sk8s_pve9_privs if (_pvever.stdout | int) >= 9 else sk8s_pve8_privs)) | join(',') | quote }}
+  changed_when: true
+
+- name: Users
+  ansible.builtin.command: pveum user list --output-format json
+  register: _users
+  changed_when: false
+
+- name: Create user {{ sk8s_pve_user }}
+  ansible.builtin.command: pveum user add {{ sk8s_pve_user }} --comment "sovereign-k8s autoscaler ({{ cluster_name }})"
+  when: _users.stdout | from_json | selectattr('userid', 'equalto', sk8s_pve_user) | list | length == 0
+  changed_when: true
+
+- name: Grant the role on /
+  ansible.builtin.command: pveum acl modify / --users {{ sk8s_pve_user }} --roles SK8SAutoscaler
+  changed_when: true
+
+- name: Is the local copy of the token secret there?
+  ansible.builtin.stat:
+    path: "{{ sk8s_secrets }}/proxmox-token-secret"
+  delegate_to: localhost
+  register: _localtok
+
+- name: Tokens of {{ sk8s_pve_user }}
+  ansible.builtin.command: pveum user token list {{ sk8s_pve_user }} --output-format json
+  register: _tokens
+  changed_when: false
+
+- name: Remove a token whose secret we no longer have
+  ansible.builtin.command: pveum user token remove {{ sk8s_pve_user }} {{ sk8s_pve_token }}
+  when:
+    - not _localtok.stat.exists
+    - _tokens.stdout | from_json | selectattr('tokenid', 'equalto', sk8s_pve_token) | list | length > 0
+  changed_when: true
+
+- name: Create the API token
+  ansible.builtin.command: pveum user token add {{ sk8s_pve_user }} {{ sk8s_pve_token }} --privsep 0 --output-format json
+  register: _newtok
+  when: not _localtok.stat.exists
+  changed_when: true
+  no_log: true
+
+- name: Keep the token secret in the state directory
+  ansible.builtin.copy:
+    content: "{{ (_newtok.stdout | from_json).value }}"
+    dest: "{{ sk8s_secrets }}/proxmox-token-secret"
+    mode: "0600"
+  delegate_to: localhost
+  when: not _localtok.stat.exists
+  no_log: true

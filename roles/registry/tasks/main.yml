@@ -1,0 +1,93 @@
+---
+# The cluster registry. Two instances of the same registry (CNCF
+# distribution, built from source) share one storage directory:
+#   sk8s-registry         :5000  TLS, read-only - what the cluster pulls from
+#   sk8s-registry-import  127.0.0.1:5001 - writable, only while importing a
+#                                bundle, and only reachable on this VM.
+# So nothing in the cluster can push an image, and every image in it came
+# out of a signed, checksummed bundle.
+- name: Directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop: [/etc/sk8s-registry, "{{ sk8s_registry_root }}", "{{ sk8s_images_dir }}"]
+
+- name: Binaries
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/bin/{{ item }}"
+    dest: /usr/local/bin/{{ item }}
+    mode: "0755"
+  loop: [registry, regctl]
+
+- name: TLS certificate
+  ansible.builtin.copy:
+    src: "{{ sk8s_pki }}/{{ item.f }}"
+    dest: /etc/sk8s-registry/{{ item.f }}
+    mode: "{{ item.m }}"
+  loop:
+    - { f: registry.crt, m: "0644" }
+    - { f: registry.key, m: "0600" }
+  notify: Restart registry
+
+- name: Configuration and services
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: serve.yml.j2, dest: /etc/sk8s-registry/serve.yml }
+    - { src: import.yml.j2, dest: /etc/sk8s-registry/import.yml }
+    - { src: sk8s-registry.service.j2, dest: /etc/systemd/system/sk8s-registry.service }
+    - { src: sk8s-registry-import.service.j2, dest: /etc/systemd/system/sk8s-registry-import.service }
+  notify: Restart registry
+
+- name: Serve the registry
+  ansible.builtin.systemd_service:
+    name: sk8s-registry
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Copy the image archives from the bundle
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/images/{{ item.value.file }}"
+    dest: "{{ sk8s_images_dir }}/{{ item.value.file }}"
+    mode: "0640"
+  loop: "{{ sk8s_manifest.images | dict2items }}"
+  loop_control:
+    label: "{{ item.value.repo }}:{{ item.value.tag }}"
+
+- name: Start the import instance
+  ansible.builtin.systemd_service:
+    name: sk8s-registry-import
+    state: started
+    daemon_reload: true
+
+- name: Wait for the import instance
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 5001
+    timeout: 60
+
+- name: Import the images
+  ansible.builtin.script:
+    cmd: >-
+      import-image.sh {{ sk8s_images_dir | quote }}/{{ item.value.file | quote }}
+      {{ item.value.repo | quote }} {{ item.value.tag | quote }} {{ item.value.digest | default('') | quote }}
+  register: _imp
+  changed_when: "'imported' in _imp.stdout"
+  loop: "{{ sk8s_manifest.images | dict2items }}"
+  loop_control:
+    label: "{{ item.value.repo }}:{{ item.value.tag }}"
+
+- name: Stop the import instance (the registry is read-only again)
+  ansible.builtin.systemd_service:
+    name: sk8s-registry-import
+    state: stopped
+
+- name: Remove the archives (they are in the registry now)
+  ansible.builtin.file:
+    path: "{{ sk8s_images_dir }}"
+    state: absent
+  when: not (sk8s_keep_image_archives | default(false) | bool)

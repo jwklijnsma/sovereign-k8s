@@ -1,0 +1,53 @@
+---
+- name: Already joined?
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: _joined
+
+- name: Join
+  when: not _joined.stat.exists
+  block:
+    - name: Join token
+      ansible.builtin.command: kubeadm token create --ttl 30m --description "sk8s worker join {{ inventory_hostname }}"
+      delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+      register: _token
+      changed_when: true
+      no_log: true
+
+    - name: CA hash
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail &&
+          openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt | openssl pkey -pubin -outform der
+          | sha256sum | cut -d' ' -f1
+        executable: /bin/bash
+      delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+      register: _hash
+      changed_when: false
+
+    # The same script the autoscaler runs in new workers.
+    - name: Run sk8s-node-join
+      ansible.builtin.command:
+        argv:
+          - /usr/local/sbin/sk8s-node-join
+          - --endpoint
+          - "{{ sk8s_api_fqdn }}:6443"
+          - --token
+          - "{{ _token.stdout }}"
+          - --ca-hash
+          - "sha256:{{ _hash.stdout }}"
+          - --node-name
+          - "{{ inventory_hostname }}"
+      changed_when: true
+      no_log: true
+
+- name: Worker role label
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf label node {{ inventory_hostname }}
+    node-role.kubernetes.io/worker= --overwrite
+  delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+  register: _lbl
+  until: _lbl.rc == 0
+  retries: 30
+  delay: 5
+  changed_when: "'labeled' in _lbl.stdout"

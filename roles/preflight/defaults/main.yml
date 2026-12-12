@@ -1,0 +1,5 @@
+---
+bundle_verify: true
+# EU member states plus the EEA (ISO 3166-1 alpha-2). The bundle's
+# provenance.country must be one of these.
+sk8s_eu_countries: [AT, BE, BG, HR, CY, CZ, DK, EE, FI, FR, DE, GR, HU, IE, IT, LV, LT, LU, MT, NL, PL, PT, RO, SK, SI, ES, SE, IS, LI, "NO"]

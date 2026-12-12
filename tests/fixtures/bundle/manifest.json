@@ -1,0 +1,107 @@
+{
+  "bundle_version": "test",
+  "provenance": {
+    "country": "NL",
+    "builder": "test",
+    "built_at": "2026-12-12T00:00:00Z",
+    "source_commit": "0000000000000000000000000000000000000000"
+  },
+  "versions": {
+    "kubernetes": "v1.37.4"
+  },
+  "os_image": {
+    "file": "debian-13-genericcloud-amd64.qcow2"
+  },
+  "images": {
+    "kube-apiserver": {
+      "repo": "k8s/kube-apiserver",
+      "tag": "v1.37.4",
+      "file": "kube-apiserver.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "kube-controller-manager": {
+      "repo": "k8s/kube-controller-manager",
+      "tag": "v1.37.4",
+      "file": "kube-controller-manager.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "kube-scheduler": {
+      "repo": "k8s/kube-scheduler",
+      "tag": "v1.37.4",
+      "file": "kube-scheduler.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "etcd": {
+      "repo": "k8s/etcd",
+      "tag": "v3.7.4",
+      "file": "etcd.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "coredns": {
+      "repo": "k8s/coredns",
+      "tag": "v1.15.0",
+      "file": "coredns.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "pause": {
+      "repo": "k8s/pause",
+      "tag": "3.10.1",
+      "file": "pause.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "kube-vip": {
+      "repo": "kube-vip/kube-vip",
+      "tag": "v1.3.2",
+      "file": "kube-vip.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "kube-router": {
+      "repo": "kube-router/kube-router",
+      "tag": "v2.12.1",
+      "file": "kube-router.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "metrics-server": {
+      "repo": "metrics-server/metrics-server",
+      "tag": "v0.9.1",
+      "file": "metrics-server.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "traefik": {
+      "repo": "traefik/traefik",
+      "tag": "v3.8.2",
+      "file": "traefik.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "dex": {
+      "repo": "dex/dex",
+      "tag": "v2.46.1",
+      "file": "dex.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "local-path-provisioner": {
+      "repo": "local-path/local-path-provisioner",
+      "tag": "v0.0.38",
+      "file": "local-path-provisioner.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "base": {
+      "repo": "sk8s/base",
+      "tag": "trixie-20261201",
+      "file": "base.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "sk8s-console": {
+      "repo": "sk8s/console",
+      "tag": "0.1.0",
+      "file": "sk8s-console.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "sk8s-autoscaler": {
+      "repo": "sk8s/autoscaler",
+      "tag": "0.1.0",
+      "file": "sk8s-autoscaler.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
+}

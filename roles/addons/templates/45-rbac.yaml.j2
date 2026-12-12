@@ -1,0 +1,64 @@
+# {{ ansible_managed }}
+# OpenShift-style roles on plain Kubernetes RBAC.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-self-provisioner
+  annotations:
+    sk8s.io/description: May request new projects in the console.
+rules:
+  - apiGroups: [sk8s.io]
+    resources: [projectrequests]
+    verbs: [create]
+{% if identity.self_provisioning | bool %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-self-provisioners
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sk8s-self-provisioner}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:authenticated"}
+{% endif %}
+---
+# Project admins may delete their own project (verb delete on
+# projects.sk8s.io); aggregated into the built-in admin role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-project-admin
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+  - apiGroups: [sk8s.io]
+    resources: [projects]
+    verbs: [get, delete]
+---
+# Everyone who can view a project may see the cluster's NodePools (read only).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-nodepool-reader
+rules:
+  - apiGroups: [sk8s.io]
+    resources: [nodepools]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-nodepool-admin
+  annotations:
+    sk8s.io/description: May scale NodePools and change their autoscaling.
+rules:
+  - apiGroups: [sk8s.io]
+    resources: [nodepools, nodepools/scale]
+    verbs: [get, list, watch, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-initial-cluster-admin
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "{{ identity.admin_email }}"}

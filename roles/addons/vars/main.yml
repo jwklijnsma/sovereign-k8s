@@ -1,0 +1,74 @@
+---
+sk8s_dex_config:
+  issuer: "https://{{ sk8s_oauth_fqdn }}"
+  storage:
+    type: kubernetes
+    config: {inCluster: true}
+  web:
+    http: 0.0.0.0:5556
+  telemetry:
+    http: 0.0.0.0:5558
+  frontend:
+    issuer: "sovereign-k8s {{ cluster_name }}"
+    theme: light
+  oauth2:
+    skipApprovalScreen: true
+    responseTypes: [code]
+    passwordConnector: local
+  expiry:
+    idTokens: 1h
+    refreshTokens:
+      validIfNotUsedFor: 168h
+      absoluteLifetime: 720h
+  enablePasswordDB: true
+  staticPasswords:
+    - email: "{{ identity.admin_email }}"
+      username: admin
+      userID: "{{ (cluster_name + identity.admin_email) | to_uuid }}"
+      hash: "{{ sk8s_admin_hash }}"
+  staticClients:
+    - id: sk8s-console
+      name: sovereign-k8s console
+      secret: "{{ hostvars['localhost'].sk8s_console_client_secret }}"
+      redirectURIs: ["https://{{ sk8s_console_fqdn }}/auth/callback"]
+    - id: kubectl
+      name: kubectl (oidc-login)
+      public: true
+      redirectURIs: ["http://localhost:8000", "http://localhost:18000"]
+  connectors: "{{ identity.connectors }}"
+
+# Objects created in every new project (see 50-console.yaml).
+sk8s_project_template:
+  - apiVersion: v1
+    kind: ResourceQuota
+    metadata: {name: project-quota}
+    spec:
+      hard:
+        requests.cpu: "8"
+        requests.memory: 16Gi
+        limits.memory: 32Gi
+        pods: "50"
+        persistentvolumeclaims: "10"
+        services.loadbalancers: "0"
+        services.nodeports: "0"
+  - apiVersion: v1
+    kind: LimitRange
+    metadata: {name: project-limits}
+    spec:
+      limits:
+        - type: Container
+          defaultRequest: {cpu: 100m, memory: 128Mi}
+          default: {memory: 512Mi}
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: allow-same-project-and-router
+      annotations: {sk8s.io/requester: "${PROJECT_REQUESTING_USER}"}
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector: {}
+            - namespaceSelector:
+                matchLabels: {kubernetes.io/metadata.name: sk8s-ingress}

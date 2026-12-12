@@ -1,0 +1,47 @@
+# {{ ansible_managed }}
+# Only images from the cluster registry may run. The registry only holds
+# images from signed bundles built on the EU builder, and containerd on the
+# nodes cannot reach any other registry. These policies make the rule
+# visible and stop a workload at admission instead of at pull time.
+{% set prefix = sk8s_registry + '/' %}
+{% set check = "c.image.startsWith('" + prefix + "')" %}
+{% for kind in [
+  {'name': 'pods', 'groups': [''], 'resources': ['pods'], 'spec': 'object.spec'},
+  {'name': 'workloads', 'groups': ['apps'], 'resources': ['deployments', 'statefulsets', 'daemonsets', 'replicasets'], 'spec': 'object.spec.template.spec'},
+  {'name': 'jobs', 'groups': ['batch'], 'resources': ['jobs'], 'spec': 'object.spec.template.spec'},
+  {'name': 'cronjobs', 'groups': ['batch'], 'resources': ['cronjobs'], 'spec': 'object.spec.jobTemplate.spec.template.spec'},
+] %}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: sk8s-eu-registry-only-{{ kind.name }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: {{ kind.groups | to_json }}
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: {{ kind.resources | to_json }}
+  variables:
+    - name: podspec
+      expression: "{{ kind.spec }}"
+  validations:
+    - expression: >-
+        variables.podspec.containers.all(c, {{ check }}) &&
+        (!has(variables.podspec.initContainers) || variables.podspec.initContainers.all(c, {{ check }})) &&
+        (!has(variables.podspec.ephemeralContainers) || variables.podspec.ephemeralContainers.all(c, {{ check }}))
+      messageExpression: >-
+        'images must come from the cluster registry {{ sk8s_registry }} (EU-built, signed bundles only); got: ' +
+        variables.podspec.containers.map(c, c.image).join(', ')
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: sk8s-eu-registry-only-{{ kind.name }}
+spec:
+  policyName: sk8s-eu-registry-only-{{ kind.name }}
+  validationActions: [Deny]
+{% endfor %}

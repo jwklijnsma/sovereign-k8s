@@ -1,0 +1,93 @@
+---
+- name: Addon directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: ["{{ sk8s_addons_dir }}", "{{ sk8s_addons_dir }}/secrets"]
+
+- name: Is the admin password hash there?
+  ansible.builtin.stat:
+    path: "{{ sk8s_secrets }}/admin-password.bcrypt"
+  delegate_to: localhost
+  register: _hashfile
+
+- name: Hash the admin password with bcrypt on the node (python3-bcrypt is in the bundle)
+  ansible.builtin.command:
+    cmd: python3 -c "import bcrypt,sys; print(bcrypt.hashpw(sys.stdin.buffer.read().strip(), bcrypt.gensalt(12)).decode())"
+    stdin: "{{ hostvars['localhost'].sk8s_admin_password }}"
+  register: _bcrypt
+  when: not _hashfile.stat.exists
+  changed_when: true
+  no_log: true
+
+- name: Keep the hash
+  ansible.builtin.copy:
+    content: "{{ _bcrypt.stdout }}"
+    dest: "{{ sk8s_secrets }}/admin-password.bcrypt"
+    mode: "0600"
+  delegate_to: localhost
+  when: not _hashfile.stat.exists
+  no_log: true
+
+- name: Admin hash
+  ansible.builtin.set_fact:
+    sk8s_admin_hash: "{{ lookup('ansible.builtin.file', sk8s_secrets + '/admin-password.bcrypt') }}"
+  no_log: true
+
+- name: NodePool CRD
+  ansible.builtin.copy:
+    src: "{{ sk8s_repo_dir }}/deploy/crds/sk8s.io_nodepools.yaml"
+    dest: "{{ sk8s_addons_dir }}/01-crd-nodepools.yaml"
+    mode: "0600"
+
+- name: Secrets (root-only on this node)
+  ansible.builtin.template:
+    src: secrets.yaml.j2
+    dest: "{{ sk8s_addons_dir }}/secrets/secrets.yaml"
+    mode: "0600"
+  no_log: true
+
+- name: Addon manifests
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ sk8s_addons_dir }}/{{ item }}"
+    mode: "0600"
+  loop: "{{ sk8s_addons }}"
+
+- name: Apply the namespaces and the NodePool CRD
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} apply --server-side --force-conflicts
+    -f {{ sk8s_addons_dir }}/00-namespaces.yaml -f {{ sk8s_addons_dir }}/01-crd-nodepools.yaml
+  register: _ns
+  changed_when: "'serverside-applied' in _ns.stdout and 'unchanged' not in _ns.stdout"
+
+- name: Apply the secrets
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/secrets/secrets.yaml"
+  changed_when: true
+  no_log: true
+
+- name: Apply the addons
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/{{ item }}"
+  loop: "{{ sk8s_addons }}"
+  register: _apply
+  changed_when: true
+  until: _apply.rc == 0
+  retries: 5
+  delay: 10
+
+- name: Wait for the network (kube-router) and DNS
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout=10m"
+  loop: [daemonset/kube-router, deployment/coredns]
+  changed_when: false
+
+- name: Wait for the platform services
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n {{ item.ns }} rollout status {{ item.obj }} --timeout=10m"
+  loop:
+    - { ns: kube-system, obj: deployment/metrics-server }
+    - { ns: sk8s-storage, obj: deployment/local-path-provisioner }
+    - { ns: sk8s-ingress, obj: deployment/traefik }
+    - { ns: sk8s-auth, obj: deployment/dex }
+    - { ns: sk8s-console, obj: deployment/sk8s-console }
+    - { ns: sk8s-system, obj: deployment/sk8s-autoscaler }
+  changed_when: false

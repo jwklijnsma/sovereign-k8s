@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+version: 0.1
+log:
+  level: warn
+storage:
+  filesystem:
+    rootdirectory: {{ sk8s_registry_root }}
+  delete:
+    enabled: true
+http:
+  addr: 127.0.0.1:5001

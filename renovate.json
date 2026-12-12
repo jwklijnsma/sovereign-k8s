@@ -1,0 +1,49 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard"],
+  "labels": ["dependencies"],
+  "prHourlyLimit": 4,
+  "prConcurrentLimit": 10,
+  "customManagers": [
+    {
+      "description": "Component versions of the air-gap bundle (bundle/versions.env)",
+      "customType": "regex",
+      "managerFilePatterns": ["/^bundle/versions\\.env$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)",
+        "[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)\\s+# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Bundle components: one PR per component; Kubernetes minors need a person",
+      "matchFileNames": ["bundle/versions.env"],
+      "commitMessageTopic": "bundle component {{depName}}",
+      "labels": ["dependencies", "bundle"]
+    },
+    {
+      "description": "Kubernetes: patch releases automerge, minors wait for review (upgrade path)",
+      "matchFileNames": ["bundle/versions.env"],
+      "matchPackageNames": ["kubernetes/kubernetes", "etcd-io/etcd"],
+      "matchUpdateTypes": ["minor", "major"],
+      "labels": ["dependencies", "bundle", "no-automerge"]
+    },
+    {
+      "description": "The docs site (requirements-docs.txt)",
+      "matchFileNames": ["requirements-docs.txt"],
+      "commitMessageTopic": "docs dependency {{depName}}"
+    },
+    {
+      "description": "GitHub Actions: one PR for all minor and patch bumps",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Vendored console files are updated by scripts/vendor-web.sh",
+      "matchFileNames": ["web/**"],
+      "enabled": false
+    }
+  ]
+}

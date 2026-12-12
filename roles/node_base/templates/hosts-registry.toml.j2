@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+server = "https://{{ sk8s_registry }}"
+
+[host."https://{{ sk8s_registry }}"]
+  capabilities = ["pull", "resolve"]
+  ca = "/etc/sk8s/ca.crt"

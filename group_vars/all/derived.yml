@@ -1,0 +1,28 @@
+---
+# Computed from cluster.yml - normally nothing to change here.
+sk8s_domain: "{{ cluster_name }}.{{ base_domain }}"
+sk8s_api_fqdn: "api.{{ sk8s_domain }}"
+sk8s_apps_domain: "apps.{{ sk8s_domain }}"
+sk8s_registry_fqdn: "registry.{{ sk8s_domain }}"
+sk8s_registry: "{{ sk8s_registry_fqdn }}:5000"
+sk8s_oauth_fqdn: "oauth.{{ sk8s_apps_domain }}"
+sk8s_console_fqdn: "console.{{ sk8s_apps_domain }}"
+sk8s_prefix: "{{ network.cidr.split('/')[1] }}"
+sk8s_template_vmid: "{{ proxmox.vmid_base | int }}"
+
+# Every VM of the cluster (registry, control plane, fixed workers).
+sk8s_vms: "{{ lookup('ansible.builtin.template', sk8s_repo_dir + '/templates/vms.json.j2') | from_json }}"
+
+# Versions and images in the bundle.
+sk8s_versions: "{{ sk8s_manifest.versions | default({}) }}"
+sk8s_k8s_version: "{{ sk8s_versions.kubernetes | default('v0.0.0') }}"
+
+sk8s_ssh_user: sk8s
+sk8s_ssh_key: "{{ state_dir }}/ssh/id_ed25519"
+sk8s_pki: "{{ state_dir }}/pki"
+sk8s_secrets: "{{ state_dir }}/secrets"
+
+# The bundle's manifest.json (read on the Ansible machine).
+sk8s_manifest: "{{ lookup('ansible.builtin.file', bundle_dir + '/manifest.json') | from_json }}"
+# Repository root (also right when a playbook lives in a subdirectory).
+sk8s_repo_dir: "{{ (playbook_dir ~ '/..') | realpath if (playbook_dir | basename) == 'tests' else playbook_dir }}"

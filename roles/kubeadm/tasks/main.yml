@@ -1,0 +1,14 @@
+---
+- name: Control plane init
+  ansible.builtin.include_tasks: init.yml
+  when: inventory_hostname == groups['sk8s_control_plane'][0]
+
+- name: Control plane join
+  ansible.builtin.include_tasks: join_control_plane.yml
+  when:
+    - inventory_hostname in groups['sk8s_control_plane']
+    - inventory_hostname != groups['sk8s_control_plane'][0]
+
+- name: Worker join
+  ansible.builtin.include_tasks: join_worker.yml
+  when: inventory_hostname in groups['sk8s_workers'] | default([])

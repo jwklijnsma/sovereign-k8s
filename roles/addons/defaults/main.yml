@@ -1,0 +1,16 @@
+---
+sk8s_addons_dir: /etc/sk8s/addons
+sk8s_kubectl: kubectl --kubeconfig /etc/kubernetes/admin.conf
+# Order matters: CNI and policies first, then storage, router, identity,
+# console and the autoscaler.
+sk8s_addons:
+  - 00-namespaces.yaml
+  - 05-image-policy.yaml
+  - 10-kube-router.yaml
+  - 20-metrics-server.yaml
+  - 25-local-path.yaml
+  - 30-traefik.yaml
+  - 40-dex.yaml
+  - 45-rbac.yaml
+  - 50-console.yaml
+  - 60-autoscaler.yaml

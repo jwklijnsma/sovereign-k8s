@@ -1,0 +1,132 @@
+---
+# sovereign-k8s: Kubernetes on Proxmox VE, fully offline, from one signed
+# bundle of EU-built software.
+#   ansible-playbook site.yml                 # everything
+#   ansible-playbook site.yml --tags addons   # one stage: template, vms, registry, kubernetes, addons
+
+- name: Preflight, keys and certificates
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles: [preflight, pki]
+  tags: [always]
+
+- name: Proxmox access for the autoscaler
+  hosts: proxmox[0]
+  gather_facts: false
+  roles: [proxmox_access]
+  tags: [template, vms]
+
+- name: Golden VM template - create
+  hosts: proxmox[0]
+  gather_facts: false
+  roles: [proxmox_template]
+  tags: [template]
+
+- name: Golden VM template - install the node software
+  hosts: sk8s_template_builder
+  gather_facts: true
+  become: true
+  pre_tasks:
+    - name: Wait for the template VM
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+  roles: [node_base]
+  tags: [template]
+
+- name: Golden VM template - seal
+  hosts: proxmox[0]
+  gather_facts: false
+  tasks:
+    - name: Seal
+      ansible.builtin.include_role:
+        name: proxmox_template
+        tasks_from: seal.yml
+      when: sk8s_template_needed | default(false) | bool
+  tags: [template]
+
+- name: Cluster VMs
+  hosts: proxmox[0]
+  gather_facts: false
+  roles: [proxmox_vms]
+  tags: [vms]
+
+- name: Inventory of the cluster VMs
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: [always]
+  tasks:
+    - name: Add the VMs
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: "{{ sk8s_role_groups[item.role] }}"
+        ansible_host: "{{ item.ip }}"
+        ansible_user: "{{ sk8s_ssh_user }}"
+        ansible_ssh_private_key_file: "{{ sk8s_ssh_key }}"
+        ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ state_dir }}/ssh/known_hosts"
+      loop: "{{ sk8s_vms }}"
+      loop_control:
+        label: "{{ item.name }} ({{ item.ip }})"
+      changed_when: false
+      vars:
+        sk8s_role_groups:
+          registry: [sk8s_registry]
+          control-plane: [sk8s_nodes, sk8s_control_plane]
+          worker: [sk8s_nodes, sk8s_workers]
+
+- name: Cluster registry
+  hosts: sk8s_registry
+  gather_facts: false
+  become: true
+  pre_tasks:
+    - name: Wait for the VM
+      ansible.builtin.wait_for_connection:
+        timeout: 900
+  roles: [registry]
+  tags: [registry]
+
+- name: Kubernetes - control plane
+  hosts: sk8s_control_plane
+  gather_facts: true
+  become: true
+  serial: 1
+  pre_tasks:
+    - name: Wait for the VM
+      ansible.builtin.wait_for_connection:
+        timeout: 900
+  roles: [kubeadm]
+  tags: [kubernetes]
+
+- name: Kubernetes - workers
+  hosts: sk8s_workers
+  gather_facts: false
+  become: true
+  pre_tasks:
+    - name: Wait for the VM
+      ansible.builtin.wait_for_connection:
+        timeout: 900
+  roles: [kubeadm]
+  tags: [kubernetes]
+
+- name: Platform (network, storage, router, identity, console, autoscaler)
+  hosts: sk8s_control_plane[0]
+  gather_facts: false
+  become: true
+  roles: [addons]
+  tags: [addons]
+
+- name: Done
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: [always]
+  tasks:
+    - name: How to get in
+      ansible.builtin.debug:
+        msg:
+          - "Console:     https://{{ sk8s_console_fqdn }}  (log in as {{ identity.admin_email }})"
+          - "Password:    {{ sk8s_secrets }}/admin-password"
+          - "API:         https://{{ sk8s_api_fqdn }}:6443"
+          - "kubeconfig:  {{ state_dir }}/kubeconfig  (break-glass admin, keep it safe)"
+          - "Trust this CA in your browser: {{ sk8s_pki }}/ca.crt"

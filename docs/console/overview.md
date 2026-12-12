@@ -1,0 +1,34 @@
+# The console
+
+`https://console.apps.<cluster>.<domain>` - an OpenShift-style web console for plain Kubernetes.
+It is one small Go binary with its web files built in (PatternFly CSS, no CDN, no telemetry).
+
+![console overview](../assets/console-overview.png)
+
+## How it talks to the cluster
+
+The browser only talks to the console. The console forwards every Kubernetes call to the API
+server **with the logged-in user's own token**, so a user sees and changes exactly what RBAC
+allows them. The console's own service account is used for only two things: asking "may this
+user do X?" (SubjectAccessReview), and creating requested projects.
+
+Sessions are encrypted cookies (AES-256-GCM); the console keeps no state and runs with two replicas.
+
+## Perspectives
+
+**Administrator** — Overview, Projects, Events; Workloads (Pods, Deployments, StatefulSets,
+DaemonSets, Jobs, CronJobs, ConfigMaps, Secrets); Networking (Services, Routes = Ingresses,
+NetworkPolicies); Storage; Compute (Nodes, **NodePools**); User Management (users and groups,
+RoleBindings, ClusterRoleBindings, Roles, ServiceAccounts); Administration (cluster settings,
+quotas, limit ranges, CRDs).
+
+**Developer** — +Add (deploy an image from the cluster registry with a service and a route),
+Topology, Project, Project access.
+
+Every object has Details, **YAML** (edit and save), Events, and for pods **Logs**.
+Nodes can be cordoned; Deployments, StatefulSets and NodePools can be scaled with − / +.
+
+## Logging in
+
+- **Single sign-on** through Dex (local users, LDAP, Keycloak, ...).
+- **Token** (for service accounts or break-glass), when `SK8S_ALLOW_TOKEN_LOGIN=true`.

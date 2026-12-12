@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# Joins this VM to the cluster as a worker. Run by Ansible for the fixed
+# workers and by sk8s-autoscaler (through the QEMU guest agent) for
+# autoscaled ones.
+#   sk8s-node-join --endpoint HOST:PORT --token ID.SECRET --ca-hash sha256:HEX
+#                  --node-name NAME [--labels k=v,k2=v2] [--taints k=v:Effect,...]
+set -euo pipefail
+endpoint="" token="" cahash="" name="" labels="" taints=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --endpoint) endpoint=$2; shift 2 ;;
+    --token) token=$2; shift 2 ;;
+    --ca-hash) cahash=$2; shift 2 ;;
+    --node-name) name=$2; shift 2 ;;
+    --labels) labels=$2; shift 2 ;;
+    --taints) taints=$2; shift 2 ;;
+    *) echo "unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+for v in endpoint token cahash name; do
+  [ -n "${!v}" ] || { echo "--$v is required" >&2; exit 2; }
+done
+[[ $name =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "bad node name" >&2; exit 2; }
+[[ $token =~ ^[a-z0-9]{6}\.[a-z0-9]{16}$ ]] || { echo "bad token" >&2; exit 2; }
+[[ $cahash =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "bad CA hash" >&2; exit 2; }
+[[ $labels =~ ^[A-Za-z0-9./_=,-]*$ ]] || { echo "bad labels" >&2; exit 2; }
+[[ $taints =~ ^[A-Za-z0-9./_=:,-]*$ ]] || { echo "bad taints" >&2; exit 2; }
+
+if [ -f /etc/kubernetes/kubelet.conf ]; then
+  echo "already joined"; exit 0
+fi
+hostnamectl set-hostname "$name"
+ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+
+cfg=/etc/kubernetes/sk8s-join.yaml
+umask 077
+{
+  echo "apiVersion: kubeadm.k8s.io/v1beta4"
+  echo "kind: JoinConfiguration"
+  echo "discovery:"
+  echo "  bootstrapToken:"
+  echo "    apiServerEndpoint: \"$endpoint\""
+  echo "    token: \"$token\""
+  echo "    caCertHashes: [\"$cahash\"]"
+  echo "nodeRegistration:"
+  echo "  name: \"$name\""
+  echo "  criSocket: unix:///run/containerd/containerd.sock"
+  echo "  kubeletExtraArgs:"
+  echo "    - {name: node-ip, value: \"$ip\"}"
+  [ -n "$labels" ] && echo "    - {name: node-labels, value: \"$labels\"}"
+  if [ -n "$taints" ]; then
+    echo "  taints:"
+    IFS=, read -ra ts <<< "$taints"
+    for t in "${ts[@]}"; do
+      kv=${t%%:*} effect=${t##*:}
+      key=${kv%%=*} value=""
+      [[ $kv == *=* ]] && value=${kv#*=}
+      echo "    - {key: \"$key\", value: \"$value\", effect: \"$effect\"}"
+    done
+  else
+    echo "  taints: []"
+  fi
+} > "$cfg"
+kubeadm join --config "$cfg"
+rm -f "$cfg"

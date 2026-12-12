@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+# Users log in at Dex (https://{{ sk8s_oauth_fqdn }}); the API server checks
+# the ID tokens itself. Usernames are e-mail addresses, groups come from the
+# identity provider (LDAP, Keycloak, ...).
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: https://{{ sk8s_oauth_fqdn }}
+      audiences: [sk8s-console, kubectl]
+      audienceMatchPolicy: MatchAny
+      certificateAuthority: |
+        {{ lookup('ansible.builtin.file', sk8s_pki + '/ca.crt') | indent(8) }}
+    claimValidationRules:
+      - expression: "claims.email_verified == true"
+        message: e-mail address must be verified
+    claimMappings:
+      username:
+        claim: email
+        prefix: ""
+      groups:
+        claim: groups
+        prefix: ""
+    userValidationRules:
+      - expression: "!user.username.startsWith('system:')"
+        message: "usernames starting with system: are reserved"
+      - expression: "user.groups.all(g, !g.startsWith('system:'))"
+        message: "groups starting with system: are reserved"

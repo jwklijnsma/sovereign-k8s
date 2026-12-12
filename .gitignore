@@ -1,0 +1,12 @@
+.work/
+site/
+keys/*.key
+keys/*.pem
+*.tar
+*.qcow2
+__pycache__/
+*.pyc
+.ruff_cache/
+.DS_Store
+/sk8s-console
+/sk8s-autoscaler

@@ -1,0 +1,3 @@
+---
+sk8s_registry_root: /var/lib/sk8s/registry
+sk8s_images_dir: /var/lib/sk8s/images

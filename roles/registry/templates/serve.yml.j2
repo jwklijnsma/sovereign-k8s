@@ -1,0 +1,23 @@
+# {{ ansible_managed }}
+version: 0.1
+log:
+  level: info
+  formatter: text
+storage:
+  filesystem:
+    rootdirectory: {{ sk8s_registry_root }}
+  delete:
+    enabled: false
+  maintenance:
+    uploadpurging:
+      enabled: false
+    readonly:
+      enabled: true
+http:
+  addr: 0.0.0.0:5000
+  tls:
+    certificate: /etc/sk8s-registry/registry.crt
+    key: /etc/sk8s-registry/registry.key
+    minimumtls: tls1.2
+  headers:
+    X-Content-Type-Options: [nosniff]

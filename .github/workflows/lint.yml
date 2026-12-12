@@ -1,0 +1,76 @@
+name: Lint
+
+# Go tests, Ansible checks, template rendering and the bundle signature
+# round trip. No secrets, nothing deployed; safe for every push and PR.
+on:
+  push:
+  pull_request:
+  # Called by release.yml, so a release is only tagged on a commit that passes.
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to check
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: go vet
+        run: go vet ./...
+      - name: Tests (fake Proxmox and Kubernetes APIs)
+        run: go test -race -count=1 ./...
+      - name: Build both binaries
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/ ./cmd/...
+      - name: Console JavaScript syntax
+        run: node --check web/static/app.js
+
+  ansible:
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      # A venv that every step activates (on the self-hosted runner pip's
+      # console scripts were not on PATH).
+      - name: Python venv with the tools
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
+          pip install -q ansible-core ansible-lint pyyaml shellcheck-py
+      - name: Syntax check
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          for p in site.yml destroy.yml; do ansible-playbook "$p" --syntax-check; done
+      - name: ansible-lint
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          ansible-lint --offline site.yml destroy.yml roles/
+      - name: Render every template with a fake bundle
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          RENDER_OUT="$RUNNER_TEMP/render" ansible-playbook tests/render-templates.yml
+      - name: Bundle signature round trip (sign, tamper, verify)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          bash tests/bundle-roundtrip.sh
+      - name: shellcheck
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh scripts/*.sh

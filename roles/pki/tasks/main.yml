@@ -1,0 +1,29 @@
+---
+# A small CA for what kubeadm does not cover: the registry, the router's
+# wildcard certificate and the identity provider (Dex). Nodes and the API
+# server trust it; kubeadm keeps its own CA for the control plane.
+- name: Cluster services CA
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -x509 -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-384
+      -keyout ca.key -out ca.crt -days 3650 -sha384
+      -subj "/O=sovereign-k8s/CN=sk8s {{ cluster_name }} services CA"
+      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+    chdir: "{{ sk8s_pki }}"
+    creates: "{{ sk8s_pki }}/ca.crt"
+
+- name: Server certificates
+  ansible.builtin.script:
+    cmd: >-
+      mkcert.sh {{ sk8s_pki | quote }} {{ item.name }} {{ item.cn | quote }} {{ item.sans | join(' ') }}
+  register: _cert
+  changed_when: "'created' in _cert.stdout"
+  loop:
+    - name: registry
+      cn: "{{ sk8s_registry_fqdn }}"
+      sans: ["DNS:{{ sk8s_registry_fqdn }}", "IP:{{ registry.ip }}"]
+    - name: apps
+      cn: "*.{{ sk8s_apps_domain }}"
+      sans: ["DNS:*.{{ sk8s_apps_domain }}", "DNS:{{ sk8s_apps_domain }}"]
+  loop_control:
+    label: "{{ item.name }}"

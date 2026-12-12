@@ -1,0 +1,91 @@
+# sovereign-k8s — offline Kubernetes on Proxmox VE, built in Europe
+
+[![Lint](https://github.com/jwklijnsma/sovereign-k8s/actions/workflows/lint.yml/badge.svg)](https://github.com/jwklijnsma/sovereign-k8s/actions/workflows/lint.yml)
+[![Docs](https://github.com/jwklijnsma/sovereign-k8s/actions/workflows/docs.yml/badge.svg)](https://jwklijnsma.github.io/sovereign-k8s/)
+[![Release](https://img.shields.io/github/v/release/jwklijnsma/sovereign-k8s?sort=semver)](https://github.com/jwklijnsma/sovereign-k8s/releases)
+
+Deploys **Kubernetes** on **Proxmox VE** with **no internet access**, runs **only software
+compiled on your own EU builder**, and gives you an **OpenShift-style web console with projects
+and RBAC** and **workers that scale themselves** — like [Shiftmox](https://github.com/jwklijnsma/shift-mox),
+without OpenShift.
+
+📖 **Documentation: <https://jwklijnsma.github.io/sovereign-k8s/>**
+
+```text
+EU builder (self-hosted runner, SK8S_BUILD_COUNTRY=NL)
+  upstream tags ─► compile from source ─► images FROM scratch / own Debian base
+                ─► manifest + SHA256SUMS + signature ─► sk8s-bundle-<version>.tar
+                                                              │  (USB, internal network)
+air-gapped site                                               ▼
+  sk8s.sh bundle-import (signature, checksums, EU provenance) ─► Ansible ─► Proxmox VE
+     registry VM (read-only) · control plane ×3 (kube-vip) · workers · NodePools (autoscaled)
+     console + Dex SSO ─► Kubernetes RBAC         admission: images only from the cluster registry
+```
+
+![The console](docs/assets/console-overview.png)
+
+## Features
+
+- **Fully offline** — OS image, Debian packages, Kubernetes, every container image and the
+  deploy code come in one signed bundle. Only `ansible.builtin` is used; nothing is downloaded on site.
+- **EU-built only** — the bundle build refuses to run on GitHub-hosted runners or on a builder
+  that doesn't declare an EU/EEA country; every binary and image is compiled from pinned
+  upstream tags (images `FROM scratch` or from a Debian base made from an EU mirror, built with
+  `--network=none`). On site the signature, checksums, provenance and every image digest are
+  checked; the registry is read-only; containerd can't reach any other registry; an admission
+  policy rejects images from anywhere else. [Details and limits](docs/concepts/sovereignty.md)
+- **OpenShift-style console** — Administrator and Developer perspectives, projects with
+  self-service requests and a project template (quota, limits, network isolation), users/groups
+  and role bindings, logs, YAML editing, "+Add" deploy with a route, NodePools with − / + and
+  autoscaling settings. Works with the user's own token: it never grants more than RBAC does.
+- **Single sign-on** — Dex as the cluster's OAuth server (local users, LDAP, your Keycloak);
+  the API server checks the ID tokens itself.
+- **Autoscaling workers** — `NodePool` = MachineSet + ClusterAutoscaler: pending pods clone a
+  worker VM from the golden template and join it through the QEMU guest agent (no SSH, no state
+  file); idle workers are drained and deleted.
+- **Same toolchain as Shiftmox** — Zensical docs on GitHub Pages, lint / docs / release /
+  auto-release / automerge / renovate / reviewdog workflows, plus `bundle` (EU builder) and
+  `deploy` (self-hosted Proxmox runner).
+- **Small and auditable** — the console and the autoscaler are two Go binaries using only the
+  standard library.
+
+## Quick start
+
+```bash
+# on the EU builder (or: Actions → bundle → Run workflow on your self-hosted runner)
+SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
+
+# on site
+git clone https://github.com/jwklijnsma/sovereign-k8s && cd sovereign-k8s
+$EDITOR inventory/hosts.yml group_vars/all/cluster.yml
+./sk8s.sh bundle-import sk8s-bundle-<version>.tar
+./sk8s.sh deploy
+./sk8s.sh status
+```
+
+Requirements in short: Proxmox VE 8/9, a subnet with two VIPs and an address range for
+autoscaled workers, DNS for `api.`, `*.apps.` and `registry.<cluster>.<domain>` (or let
+sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap`.
+
+## What runs in the cluster
+
+| Component | Version (bundle/versions.env) |
+|---|---|
+| Kubernetes (kubeadm, no kube-proxy) | v1.37.4 |
+| etcd / CoreDNS | v3.7.4 / v1.15.0 |
+| containerd / runc / CNI plugins | v2.4.3 / v1.6.0 / v1.10.0 |
+| kube-router (network, NetworkPolicy, service proxy) | v2.12.1 |
+| kube-vip (API VIP, LoadBalancer) | v1.3.2 |
+| Traefik (routes) | v3.8.2 |
+| Dex (SSO) | v2.46.1 |
+| metrics-server / local-path-provisioner | v0.9.1 / v0.0.38 |
+| registry (CNCF distribution) / regctl | v3.1.4 / v0.12.0 |
+
+## Development
+
+```bash
+make test lint render bundle-test   # Go tests, linters, template rendering, signature round trip
+zensical serve                      # docs preview (pip install -r requirements-docs.txt)
+```
+
+License: Apache-2.0

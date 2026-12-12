@@ -1,0 +1,6 @@
+---
+- name: Restart registry
+  ansible.builtin.systemd_service:
+    name: sk8s-registry
+    state: restarted
+    daemon_reload: true

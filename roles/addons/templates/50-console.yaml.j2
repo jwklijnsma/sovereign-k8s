@@ -1,0 +1,158 @@
+# {{ ansible_managed }}
+# The web console at https://{{ sk8s_console_fqdn }}.
+{% set I = sk8s_manifest.images %}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sk8s-console
+  namespace: sk8s-console
+---
+# What the console may do itself: answer "who may do what"
+# (SubjectAccessReview) and create projects for users who are allowed to.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-console
+rules:
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, create, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [admin, edit, view]
+    verbs: [bind]
+  - apiGroups: [""]
+    resources: [resourcequotas, limitranges, serviceaccounts, configmaps]
+    verbs: [create]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-console
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sk8s-console}
+subjects: [{kind: ServiceAccount, name: sk8s-console, namespace: sk8s-console}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sk8s-console-template
+  namespace: sk8s-console
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [project-template]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sk8s-console-template
+  namespace: sk8s-console
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: sk8s-console-template}
+subjects: [{kind: ServiceAccount, name: sk8s-console, namespace: sk8s-console}]
+---
+# The project template: created in every new project. Parameters:
+# ${PROJECT_NAME} ${PROJECT_DISPLAYNAME} ${PROJECT_DESCRIPTION} ${PROJECT_REQUESTING_USER}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: project-template
+  namespace: sk8s-console
+data:
+  template.json: |
+    {{ sk8s_project_template | to_nice_json | indent(4) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sk8s-console
+  namespace: sk8s-console
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: sk8s-console}
+  template:
+    metadata:
+      labels: {app: sk8s-console}
+    spec:
+      serviceAccountName: sk8s-console
+      # The console reaches Dex through the router; this works without DNS
+      # records too (CoreDNS does not read the nodes' /etc/hosts).
+      hostAliases:
+        - ip: "{{ apps_vip }}"
+          hostnames: ["{{ sk8s_oauth_fqdn }}"]
+      containers:
+        - name: console
+          image: {{ sk8s_registry }}/{{ I['sk8s-console'].repo }}:{{ I['sk8s-console'].tag }}
+          args: [--listen=:8080]
+          env:
+            - {name: SK8S_CLUSTER_NAME, value: "{{ cluster_name }}"}
+            - {name: SK8S_PUBLIC_API_URL, value: "https://{{ sk8s_api_fqdn }}:6443"}
+            - {name: SK8S_REGISTRY, value: "{{ sk8s_registry }}"}
+            - {name: SK8S_APPS_DOMAIN, value: "{{ sk8s_apps_domain }}"}
+            - {name: SK8S_OIDC_ISSUER, value: "https://{{ sk8s_oauth_fqdn }}"}
+            - {name: SK8S_OIDC_CLIENT_ID, value: sk8s-console}
+            - {name: SK8S_OIDC_REDIRECT_URL, value: "https://{{ sk8s_console_fqdn }}/auth/callback"}
+            - {name: SK8S_OIDC_CA_FILE, value: /etc/sk8s-ca/ca.crt}
+            - {name: SK8S_ALLOW_TOKEN_LOGIN, value: "true"}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: SK8S_SESSION_KEY
+              valueFrom: {secretKeyRef: {name: sk8s-console, key: session-key}}
+            - name: SK8S_OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: sk8s-console, key: oidc-client-secret}}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts: [{name: ca, mountPath: /etc/sk8s-ca, readOnly: true}]
+      volumes:
+        - name: ca
+          configMap: {name: sk8s-services-ca}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sk8s-console
+  namespace: sk8s-console
+spec:
+  selector: {app: sk8s-console}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sk8s-console
+  namespace: sk8s-console
+spec:
+  tls: [{hosts: ["{{ sk8s_console_fqdn }}"]}]
+  rules:
+    - host: {{ sk8s_console_fqdn }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: sk8s-console, port: {number: 8080}}}

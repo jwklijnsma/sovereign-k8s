@@ -1,0 +1,145 @@
+# {{ ansible_managed }}
+# The router (OpenShift "Routes" are plain Ingresses here): Traefik, on the
+# LoadBalancer VIP {{ apps_vip }} (kube-vip), with the cluster's wildcard
+# certificate for *.{{ sk8s_apps_domain }} as default. No version checks or
+# usage statistics leave the cluster.
+{% set I = sk8s_manifest.images %}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: traefik
+  namespace: sk8s-ingress
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-traefik
+rules:
+  - apiGroups: [""]
+    resources: [services, secrets, nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, ingressclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses/status]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-traefik
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sk8s-traefik}
+subjects: [{kind: ServiceAccount, name: traefik, namespace: sk8s-ingress}]
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: traefik
+  annotations:
+    ingressclass.kubernetes.io/is-default-class: "true"
+spec:
+  controller: traefik.io/ingress-controller
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traefik-dynamic
+  namespace: sk8s-ingress
+data:
+  dynamic.yaml: |
+    tls:
+      options:
+        default:
+          minVersion: VersionTLS12
+      stores:
+        default:
+          defaultCertificate:
+            certFile: /certs/tls.crt
+            keyFile: /certs/tls.key
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traefik
+  namespace: sk8s-ingress
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: traefik}
+  template:
+    metadata:
+      labels: {app: traefik}
+    spec:
+      serviceAccountName: traefik
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector: {matchLabels: {app: traefik}}
+      containers:
+        - name: traefik
+          image: {{ sk8s_registry }}/{{ I.traefik.repo }}:{{ I.traefik.tag }}
+          args:
+            - --entrypoints.web.address=:8000
+            - --entrypoints.web.http.redirections.entryPoint.to=websecure
+            - --entrypoints.web.http.redirections.entryPoint.scheme=https
+            - --entrypoints.web.http.redirections.entryPoint.port=443
+            - --entrypoints.websecure.address=:8443
+            - --entrypoints.websecure.http.tls=true
+            - --providers.kubernetesingress=true
+            - --providers.kubernetesingress.ingressendpoint.ip={{ apps_vip }}
+            - --providers.file.filename=/config/dynamic.yaml
+            - --ping=true
+            - --ping.entrypoint=ping
+            - --entrypoints.ping.address=:8082
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+            - --log.level=INFO
+            - --accesslog=true
+          ports:
+            - {name: web, containerPort: 8000}
+            - {name: websecure, containerPort: 8443}
+          readinessProbe:
+            httpGet: {path: /ping, port: 8082}
+          livenessProbe:
+            httpGet: {path: /ping, port: 8082}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: certs, mountPath: /certs, readOnly: true}
+            - {name: dynamic, mountPath: /config, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: certs
+          secret: {secretName: apps-wildcard-tls}
+        - name: dynamic
+          configMap: {name: traefik-dynamic}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik
+  namespace: sk8s-ingress
+  annotations:
+    kube-vip.io/loadbalancerIPs: "{{ apps_vip }}"
+spec:
+  type: LoadBalancer
+  selector: {app: traefik}
+  ports:
+    - {name: web, port: 80, targetPort: web}
+    - {name: websecure, port: 443, targetPort: websecure}

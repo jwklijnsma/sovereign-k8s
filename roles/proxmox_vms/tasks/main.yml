@@ -1,0 +1,66 @@
+---
+# Clones the cluster VMs from the template through the Proxmox cluster API
+# (pvesh), so they can land on any node of the Proxmox cluster.
+- name: VMs in the Proxmox cluster
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  register: _res
+  changed_when: false
+
+- name: Which VMs are missing
+  ansible.builtin.set_fact:
+    _existing: "{{ _res.stdout | from_json | map(attribute='vmid') | list }}"
+
+- name: Refuse to reuse a VMID that belongs to something else
+  ansible.builtin.assert:
+    that: >-
+      _res.stdout | from_json | selectattr('vmid', 'equalto', item.vmid)
+      | rejectattr('name', 'equalto', item.name) | list | length == 0
+    fail_msg: "VMID {{ item.vmid }} is in use by another VM; change proxmox.vmid_base."
+    quiet: true
+  loop: "{{ sk8s_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Clone
+  ansible.builtin.command: >-
+    pvesh create /nodes/{{ proxmox.template_node }}/qemu/{{ sk8s_template_vmid }}/clone
+    --newid {{ item.vmid }} --name {{ item.name }} --full 1 --storage {{ proxmox.storage }}
+    {{ ('--target ' ~ item.node) if item.node != proxmox.template_node else '' }}
+    {{ ('--pool ' ~ proxmox.pool) if proxmox.pool else '' }}
+  loop: "{{ sk8s_vms }}"
+  loop_control:
+    label: "{{ item.name }} -> {{ item.node }}"
+  when: item.vmid not in _existing
+  changed_when: true
+
+- name: Size, address and tags
+  ansible.builtin.command: >-
+    pvesh set /nodes/{{ item.node }}/qemu/{{ item.vmid }}/config
+    --cores {{ item.cores }} --memory {{ item.memory }} --onboot 1
+    --ipconfig0 ip={{ item.ip }}/{{ sk8s_prefix }},gw={{ network.gateway }}
+    --nameserver "{{ network.nameservers | join(' ') }}" --searchdomain {{ network.search_domain }}
+    --tags "sk8s;sk8s-{{ cluster_name }};sk8s-{{ item.role }}"
+    --description "sovereign-k8s {{ cluster_name }} {{ item.role }}"
+  loop: "{{ sk8s_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.vmid not in _existing
+  changed_when: true
+
+- name: Disk size
+  ansible.builtin.command: pvesh set /nodes/{{ item.node }}/qemu/{{ item.vmid }}/resize --disk scsi0 --size {{ item.disk }}
+  loop: "{{ sk8s_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.vmid not in _existing
+  changed_when: true
+
+- name: Start
+  ansible.builtin.command: pvesh create /nodes/{{ item.node }}/qemu/{{ item.vmid }}/status/start
+  loop: "{{ sk8s_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: >-
+    item.vmid not in _existing or
+    (_res.stdout | from_json | selectattr('vmid', 'equalto', item.vmid) | map(attribute='status') | first) != 'running'
+  changed_when: true

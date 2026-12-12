@@ -1,0 +1,115 @@
+# NodePool: Kubernetes worker VMs on Proxmox VE, run by sk8s-autoscaler.
+# Like an OpenShift MachineSet (spec.replicas, scale subresource) with the
+# ClusterAutoscaler's min/max built in (spec.autoscaling).
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: nodepools.sk8s.io
+spec:
+  group: sk8s.io
+  scope: Cluster
+  names:
+    kind: NodePool
+    listKind: NodePoolList
+    plural: nodepools
+    singular: nodepool
+    shortNames: [np]
+    categories: [sk8s]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+        scale:
+          specReplicasPath: .spec.replicas
+          statusReplicasPath: .status.replicas
+      additionalPrinterColumns:
+        - {name: Desired, type: integer, jsonPath: .spec.replicas}
+        - {name: Current, type: integer, jsonPath: .status.replicas}
+        - {name: Ready, type: integer, jsonPath: .status.readyReplicas}
+        - {name: Autoscaling, type: boolean, jsonPath: .spec.autoscaling.enabled}
+        - {name: Min, type: integer, jsonPath: .spec.autoscaling.minReplicas, priority: 1}
+        - {name: Max, type: integer, jsonPath: .spec.autoscaling.maxReplicas, priority: 1}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [replicas, template]
+              x-kubernetes-validations:
+                - rule: "!has(self.autoscaling) || !self.autoscaling.enabled || self.autoscaling.minReplicas <= self.autoscaling.maxReplicas"
+                  message: autoscaling.minReplicas must not be larger than maxReplicas
+              properties:
+                replicas: {type: integer, minimum: 0, maximum: 500}
+                priority: {type: integer, description: "Higher first when several pools could take a pending pod."}
+                autoscaling:
+                  type: object
+                  properties:
+                    enabled: {type: boolean}
+                    minReplicas: {type: integer, minimum: 0}
+                    maxReplicas: {type: integer, minimum: 0, maximum: 500}
+                    scaleDownUnneededMinutes: {type: integer, minimum: 1, default: 10}
+                    scaleDownUtilizationPercent: {type: integer, minimum: 1, maximum: 100, default: 50}
+                    scaleUpCooldownSeconds: {type: integer, minimum: 0, default: 60}
+                template:
+                  type: object
+                  required: [templateVMID, templateNode, cores, memoryMiB, network]
+                  properties:
+                    templateVMID: {type: integer, minimum: 100}
+                    templateNode: {type: string}
+                    placement: {type: array, items: {type: string}}
+                    storage: {type: string}
+                    linkedClone: {type: boolean}
+                    pool: {type: string}
+                    namePrefix: {type: string, pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?-?$", maxLength: 40}
+                    cores: {type: integer, minimum: 1, maximum: 512}
+                    memoryMiB: {type: integer, minimum: 1024}
+                    diskSize: {type: string, pattern: "^[0-9]+[GT]$"}
+                    labels:
+                      type: object
+                      additionalProperties: {type: string}
+                    taints:
+                      type: array
+                      items:
+                        type: object
+                        required: [key, effect]
+                        properties:
+                          key: {type: string}
+                          value: {type: string}
+                          effect: {type: string, enum: [NoSchedule, PreferNoSchedule, NoExecute]}
+                    network:
+                      type: object
+                      required: [cidr, rangeStart, rangeEnd]
+                      properties:
+                        cidr: {type: string}
+                        gateway: {type: string}
+                        rangeStart: {type: string}
+                        rangeEnd: {type: string}
+                        nameservers: {type: array, items: {type: string}}
+                        searchDomain: {type: string}
+            status:
+              type: object
+              properties:
+                replicas: {type: integer}
+                readyReplicas: {type: integer}
+                lastScaleUp: {type: string, format: date-time}
+                lastScaleDown: {type: string, format: date-time}
+                message: {type: string}
+                machines:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name: {type: string}
+                      vmid: {type: integer}
+                      pveNode: {type: string}
+                      ip: {type: string}
+                      phase: {type: string}
+                      message: {type: string}

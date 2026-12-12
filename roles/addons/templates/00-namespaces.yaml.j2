@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+{% for ns, level in [('sk8s-system', 'restricted'), ('sk8s-console', 'restricted'), ('sk8s-auth', 'restricted'), ('sk8s-ingress', 'restricted'), ('sk8s-storage', 'privileged')] %}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ ns }}
+  labels:
+    app.kubernetes.io/part-of: sovereign-k8s
+    pod-security.kubernetes.io/enforce: {{ level }}
+    pod-security.kubernetes.io/warn: {{ level }}
+{% endfor %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sk8s-services-ca
+  namespace: sk8s-console
+data:
+  ca.crt: |
+    {{ lookup('ansible.builtin.file', sk8s_pki + '/ca.crt') | indent(4) }}

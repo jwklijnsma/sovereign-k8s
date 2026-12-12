@@ -1,0 +1,100 @@
+---
+# ---------------------------------------------------------------------------
+# sovereign-k8s: the one file that describes your cluster.
+# Hosts get names <cluster_name>-cp-1, <cluster_name>-worker-1, ...
+# DNS you need (or let sk8s write /etc/hosts on every node and use the IPs):
+#   api.<cluster_name>.<base_domain>      -> api_vip
+#   *.apps.<cluster_name>.<base_domain>   -> apps_vip
+#   registry.<cluster_name>.<base_domain> -> registry.ip
+# ---------------------------------------------------------------------------
+cluster_name: lab
+base_domain: example.eu
+
+proxmox:
+  # Node that holds the VM template (and runs pvesh for us).
+  template_node: pve1
+  # Nodes to spread control-plane and worker VMs over (round-robin).
+  # More than one node needs shared storage (Ceph RBD, NFS, ...).
+  nodes: [pve1]
+  storage: local-lvm          # VM disks
+  image_dir: /var/lib/vz/template/sk8s   # on template_node: OS image upload
+  bridge: vmbr0
+  vlan: ""                    # VLAN tag for net0, "" = none
+  pool: ""                    # Proxmox resource pool, "" = none
+  # API address the in-cluster autoscaler uses (https, port 8006).
+  api_url: https://192.168.1.10:8006
+  api_insecure: true          # self-signed Proxmox certificate
+  vmid_base: 4100             # template = vmid_base, registry +1, CPs +10.., workers +20..
+
+network:
+  cidr: 192.168.1.0/24
+  gateway: 192.168.1.1
+  nameservers: [192.168.1.1]
+  search_domain: example.eu
+  # Also write the cluster names into /etc/hosts on every node, so the
+  # cluster works even before (or without) DNS records.
+  manage_etc_hosts: true
+
+api_vip: 192.168.1.50         # kube-vip, control plane
+apps_vip: 192.168.1.51        # kube-vip LoadBalancer for the router (Traefik)
+
+# Short-lived VM used once to build the golden template.
+template_build_ip: 192.168.1.59
+
+registry:
+  ip: 192.168.1.49
+  cores: 2
+  memory_mib: 2048
+  disk: 80G
+
+control_plane:
+  count: 3                    # 1 or 3
+  first_ip: 192.168.1.21
+  cores: 4
+  memory_mib: 8192
+  disk: 40G
+
+workers:
+  count: 2                    # fixed workers; autoscaled ones come on top
+  first_ip: 192.168.1.31
+  cores: 4
+  memory_mib: 8192
+  disk: 60G
+
+# Workers that come and go with the load (NodePool "workers"); like
+# MachineSets + ClusterAutoscaler in OpenShift, set from the console.
+autoscale:
+  enabled: true
+  pool_name: workers
+  min: 0
+  max: 5
+  cores: 4
+  memory_mib: 8192
+  disk: 60G
+  range_start: 192.168.1.100
+  range_end: 192.168.1.119
+
+kubernetes:
+  pod_cidr: 10.244.0.0/16
+  service_cidr: 10.96.0.0/12
+  dns_domain: cluster.local
+
+identity:
+  # The first cluster-admin (a Dex local user). Its password is generated
+  # and written to <state dir>/secrets/admin-password.
+  admin_email: admin@example.eu
+  # Projects: may every logged-in user create projects (OpenShift's
+  # self-provisioner)?  false = only cluster admins.
+  self_provisioning: true
+  # Extra Dex connectors (LDAP, your own Keycloak, ...), as Dex YAML.
+  # Example in docs/configuration/identity.md.
+  connectors: []
+
+# The air-gap bundle made by bundle/build.sh (see docs). Extracted here, on
+# the machine that runs Ansible.
+bundle_dir: "{{ playbook_dir }}/.work/bundle"
+# Public key that must have signed the bundle (EU builder key).
+bundle_public_key: "{{ playbook_dir }}/keys/sk8s-builder.pub"
+
+# Where generated keys, certificates, secrets and the admin kubeconfig go.
+state_dir: "{{ playbook_dir }}/.work/state/{{ cluster_name }}"

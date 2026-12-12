@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" class="pf-v6-theme-dark-auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>sovereign-k8s console</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/patternfly/patternfly.min.css">
+  <link rel="stylesheet" href="vendor/patternfly/patternfly-addons.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="app" class="pf-v6-c-page">
+    <header class="pf-v6-c-masthead" id="masthead">
+      <div class="pf-v6-c-masthead__main">
+        <span class="pf-v6-c-masthead__toggle">
+          <button class="pf-v6-c-button pf-m-plain" type="button" id="nav-toggle" aria-label="Toggle navigation">&#9776;</button>
+        </span>
+        <div class="pf-v6-c-masthead__brand">
+          <a class="pf-v6-c-masthead__logo brand" href="#/overview">
+            <img src="favicon.svg" alt="" width="28" height="28"><span>sovereign-k8s</span>
+            <span class="cluster" id="cluster-name"></span>
+          </a>
+        </div>
+      </div>
+      <div class="pf-v6-c-masthead__content">
+        <div class="masthead-tools">
+          <select id="perspective" class="pf-v6-c-form-control" aria-label="Perspective">
+            <option value="admin">Administrator</option>
+            <option value="dev">Developer</option>
+          </select>
+          <a class="pf-v6-c-button pf-m-plain" href="#/import" title="Import YAML">+</a>
+          <div class="usermenu">
+            <button class="pf-v6-c-button pf-m-plain" id="user-button" type="button"></button>
+            <div class="menu" id="user-menu" hidden>
+              <button type="button" class="pf-v6-c-button pf-m-link" id="copy-login">Copy login command</button>
+              <button type="button" class="pf-v6-c-button pf-m-link" id="logout">Log out</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div class="pf-v6-c-page__sidebar" id="sidebar">
+      <div class="pf-v6-c-page__sidebar-body">
+        <nav class="pf-v6-c-nav" aria-label="Global" id="nav"></nav>
+      </div>
+    </div>
+    <div class="pf-v6-c-page__main-container">
+      <main class="pf-v6-c-page__main" id="main" tabindex="-1">
+        <section class="pf-v6-c-page__main-section" id="view"></section>
+      </main>
+    </div>
+  </div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="modal-root"></div>
+  <script src="vendor/js-yaml.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

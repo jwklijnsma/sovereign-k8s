@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+# Any other registry (docker.io, quay.io, registry.k8s.io, ghcr.io, ...) is
+# sent to the cluster registry too, with the same path. Nothing is ever
+# pulled from outside; an image that isn't in the cluster registry simply
+# does not exist for this cluster.
+server = "https://{{ sk8s_registry }}"
+
+[host."https://{{ sk8s_registry }}"]
+  capabilities = ["pull", "resolve"]
+  ca = "/etc/sk8s/ca.crt"
+  override_path = false

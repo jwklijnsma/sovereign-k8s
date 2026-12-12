@@ -1,0 +1,21 @@
+{#- Builds the VM list from cluster.yml. IPv4: the last octet counts up. -#}
+{%- macro ipadd(ip, n) -%}
+{%- set o = ip.split('.') -%}
+{{ o[0] }}.{{ o[1] }}.{{ o[2] }}.{{ (o[3] | int) + n }}
+{%- endmacro -%}
+{%- set nodes = proxmox.nodes -%}
+{%- set base = proxmox.vmid_base | int -%}
+{%- set vms = [] -%}
+{%- set _ = vms.append({'name': cluster_name ~ '-registry', 'vmid': base + 1, 'ip': registry.ip, 'role': 'registry',
+      'cores': registry.cores, 'memory': registry.memory_mib, 'disk': registry.disk, 'node': nodes[0]}) -%}
+{%- for i in range(control_plane.count | int) -%}
+{%-   set _ = vms.append({'name': cluster_name ~ '-cp-' ~ (i + 1), 'vmid': base + 10 + i, 'ip': ipadd(control_plane.first_ip, i),
+        'role': 'control-plane', 'cores': control_plane.cores, 'memory': control_plane.memory_mib, 'disk': control_plane.disk,
+        'node': nodes[i % (nodes | length)]}) -%}
+{%- endfor -%}
+{%- for i in range(workers.count | int) -%}
+{%-   set _ = vms.append({'name': cluster_name ~ '-worker-' ~ (i + 1), 'vmid': base + 20 + i, 'ip': ipadd(workers.first_ip, i),
+        'role': 'worker', 'cores': workers.cores, 'memory': workers.memory_mib, 'disk': workers.disk,
+        'node': nodes[(i + (control_plane.count | int)) % (nodes | length)]}) -%}
+{%- endfor -%}
+{{ vms | to_json }}

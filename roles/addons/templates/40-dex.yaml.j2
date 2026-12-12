@@ -1,0 +1,93 @@
+# {{ ansible_managed }}
+# Identity: Dex at https://{{ sk8s_oauth_fqdn }}. It is the cluster's OAuth
+# server (like OpenShift's): local users, plus any connectors you add in
+# cluster.yml (LDAP, your own Keycloak, ...). Its configuration (with the
+# client secret) is the Secret dex-config, created by the secrets manifest.
+{% set I = sk8s_manifest.images %}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dex
+  namespace: sk8s-auth
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-dex
+rules:
+  - apiGroups: [dex.coreos.com]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [create, get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-dex
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sk8s-dex}
+subjects: [{kind: ServiceAccount, name: dex, namespace: sk8s-auth}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+  namespace: sk8s-auth
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: dex}
+  template:
+    metadata:
+      labels: {app: dex}
+      annotations:
+        sk8s.io/config-hash: "{{ (sk8s_dex_config | to_json | hash('sha256'))[:16] }}"
+    spec:
+      serviceAccountName: dex
+      containers:
+        - name: dex
+          image: {{ sk8s_registry }}/{{ I.dex.repo }}:{{ I.dex.tag }}
+          command: [/usr/local/bin/dex, serve, /etc/dex/config.yaml]
+          ports: [{name: http, containerPort: 5556}, {name: telemetry, containerPort: 5558}]
+          readinessProbe:
+            httpGet: {path: /healthz/ready, port: telemetry}
+          livenessProbe:
+            httpGet: {path: /healthz/live, port: telemetry}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1001
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts: [{name: config, mountPath: /etc/dex, readOnly: true}]
+      volumes:
+        - name: config
+          secret: {secretName: dex-config}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex
+  namespace: sk8s-auth
+spec:
+  selector: {app: dex}
+  ports: [{name: http, port: 5556, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dex
+  namespace: sk8s-auth
+spec:
+  tls: [{hosts: ["{{ sk8s_oauth_fqdn }}"]}]
+  rules:
+    - host: {{ sk8s_oauth_fqdn }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: dex, port: {number: 5556}}}

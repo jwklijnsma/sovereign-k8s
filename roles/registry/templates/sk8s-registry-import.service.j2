@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+[Unit]
+Description=sovereign-k8s registry import instance (localhost only, started by Ansible)
+
+[Service]
+ExecStart=/usr/local/bin/registry serve /etc/sk8s-registry/import.yml
+Restart=no

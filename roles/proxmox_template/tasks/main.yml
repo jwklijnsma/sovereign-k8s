@@ -1,0 +1,83 @@
+---
+# The golden template: Debian cloud image + everything a Kubernetes node
+# needs from the bundle (containerd, runc, kubelet, kubeadm, CNI plugins,
+# the cluster CA, the join script). Control-plane nodes, fixed workers and
+# autoscaled workers are all clones of it, so a new worker only has to run
+# kubeadm join.
+- name: VMs in the Proxmox cluster
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  register: _res
+  changed_when: false
+
+- name: Look for the template
+  ansible.builtin.set_fact:
+    _tpl: "{{ _res.stdout | from_json | selectattr('vmid', 'equalto', sk8s_template_vmid | int) | list }}"
+
+- name: Remove the old template (rebuild)
+  ansible.builtin.command: pvesh delete /nodes/{{ _tpl[0].node }}/qemu/{{ sk8s_template_vmid }} --purge 1
+  when: _tpl | length > 0 and (sk8s_rebuild_template | bool)
+  changed_when: true
+
+- name: Template status
+  ansible.builtin.set_fact:
+    sk8s_template_needed: "{{ _tpl | length == 0 or (sk8s_rebuild_template | bool) }}"
+
+- name: Build the template
+  when: sk8s_template_needed | bool
+  block:
+    - name: Directory for the OS image
+      ansible.builtin.file:
+        path: "{{ proxmox.image_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Upload the OS image from the bundle
+      ansible.builtin.copy:
+        src: "{{ bundle_dir }}/os/{{ sk8s_manifest.os_image.file }}"
+        dest: "{{ proxmox.image_dir }}/{{ sk8s_manifest.os_image.file }}"
+        mode: "0644"
+        checksum: "{{ sk8s_manifest.os_image.sha1 | default(omit) }}"
+
+    - name: Public SSH key
+      ansible.builtin.copy:
+        src: "{{ sk8s_ssh_key }}.pub"
+        dest: "/root/.sk8s-{{ cluster_name }}.pub"
+        mode: "0600"
+
+    - name: Create the template VM
+      ansible.builtin.command: >-
+        qm create {{ sk8s_template_vmid }} --name {{ cluster_name }}-template
+        --memory 4096 --cores 2 --cpu host --ostype l26 --machine q35
+        --scsihw virtio-scsi-single --agent enabled=1 --serial0 socket --vga serial0
+        --net0 virtio,bridge={{ proxmox.bridge }}{{ (',tag=' ~ proxmox.vlan) if proxmox.vlan else '' }}
+        --scsi0 {{ proxmox.storage }}:0,import-from={{ proxmox.image_dir }}/{{ sk8s_manifest.os_image.file }},discard=on,ssd=1,iothread=1
+        --ide2 {{ proxmox.storage }}:cloudinit --boot order=scsi0
+        --ciuser {{ sk8s_ssh_user }} --sshkeys /root/.sk8s-{{ cluster_name }}.pub
+        --ipconfig0 ip={{ template_build_ip }}/{{ sk8s_prefix }},gw={{ network.gateway }}
+        --nameserver "{{ network.nameservers | join(' ') }}" --searchdomain {{ network.search_domain }}
+        --tags sk8s;sk8s-template --description "sovereign-k8s template, bundle {{ sk8s_manifest.bundle_version }}"
+      changed_when: true
+
+    - name: Grow the disk
+      ansible.builtin.command: qm resize {{ sk8s_template_vmid }} scsi0 {{ sk8s_template_disk }}
+      changed_when: true
+
+    - name: Start it
+      ansible.builtin.command: qm start {{ sk8s_template_vmid }}
+      changed_when: true
+
+    - name: Wait for SSH on the template VM
+      ansible.builtin.wait_for:
+        host: "{{ template_build_ip }}"
+        port: 22
+        timeout: 600
+      delegate_to: localhost
+
+    - name: Add the template VM to the inventory
+      ansible.builtin.add_host:
+        name: "{{ cluster_name }}-template"
+        groups: sk8s_template_builder
+        ansible_host: "{{ template_build_ip }}"
+        ansible_user: "{{ sk8s_ssh_user }}"
+        ansible_ssh_private_key_file: "{{ sk8s_ssh_key }}"
+        ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"

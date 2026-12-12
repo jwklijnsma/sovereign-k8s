@@ -1,0 +1,31 @@
+# Requirements
+
+## On site (air-gapped)
+
+| What | Needed |
+|------|--------|
+| Proxmox VE | 8 or 9, one node or a cluster; shared storage (Ceph RBD, NFS) to spread VMs over several nodes |
+| Machine running Ansible | the Proxmox host itself, or any Linux box that can SSH to it as root; `ansible-core` ≥ 2.16, `openssl`, `python3` |
+| Addresses | one subnet with: API VIP, apps VIP, registry IP, one IP per control-plane node and fixed worker, a range for autoscaled workers, one short-lived address for building the template |
+| DNS (recommended) | `api.<cluster>.<domain>` → API VIP, `*.apps.<cluster>.<domain>` → apps VIP, `registry.<cluster>.<domain>` → registry IP. Without DNS, sovereign-k8s writes these names into `/etc/hosts` on every node; your own machine needs them too |
+| Resources (3 CP + 2 workers) | ≈ 22 vCPU, 46 GiB RAM, 360 GB disk, plus the autoscaled workers |
+
+No collection, pip package or container image is downloaded on site: only `ansible.builtin` is used.
+
+## The EU builder
+
+One Linux machine **in the EU/EEA** with internet access. A self-hosted GitHub runner works
+well (the `bundle` workflow uses one). It needs:
+
+```bash
+apt install git make gcc libc6-dev libseccomp-dev docker.io mmdebstrap openssl curl python3
+```
+
+and declares where it is, in its environment (for a GitHub runner: the runner's `.env`):
+
+```bash
+SK8S_BUILD_COUNTRY=NL
+SK8S_BUILDER_NAME=node02-runner
+```
+
+A full build takes 30–60 minutes on 16 cores and about 25 GB of disk.

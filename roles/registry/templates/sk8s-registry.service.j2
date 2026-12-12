@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+[Unit]
+Description=sovereign-k8s cluster registry (read-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/registry serve /etc/sk8s-registry/serve.yml
+Restart=always
+RestartSec=5
+ProtectSystem=strict
+ReadOnlyPaths={{ sk8s_registry_root }}
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

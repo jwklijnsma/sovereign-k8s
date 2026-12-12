@@ -1,0 +1,33 @@
+# cluster.yml
+
+Everything about a cluster is in `group_vars/all/cluster.yml`; the Proxmox host Ansible
+talks to is in `inventory/hosts.yml`.
+
+| Setting | Meaning |
+|---------|---------|
+| `cluster_name`, `base_domain` | Names: `api.<cluster>.<domain>`, `*.apps.<cluster>.<domain>`, `registry.<cluster>.<domain>` |
+| `proxmox.template_node` | Node that holds the golden template |
+| `proxmox.nodes` | Nodes to spread VMs over (round-robin); several nodes need shared storage |
+| `proxmox.storage`, `bridge`, `vlan`, `pool` | Where disks go, which bridge/VLAN, optional resource pool |
+| `proxmox.api_url`, `api_insecure` | Proxmox API for the in-cluster autoscaler |
+| `proxmox.vmid_base` | Template = base, registry = base+1, control plane = base+10…, workers = base+20… |
+| `network.*` | Subnet, gateway, DNS servers, search domain, `manage_etc_hosts` |
+| `api_vip`, `apps_vip` | kube-vip addresses for the API and the router (Traefik) |
+| `template_build_ip` | Short-lived address while the template is built |
+| `registry`, `control_plane`, `workers` | Sizes; `control_plane.count` is 1 or 3 |
+| `autoscale.*` | The `workers` NodePool: min/max, VM size, address range |
+| `kubernetes.*` | Pod and service CIDRs, DNS domain |
+| `identity.*` | First admin, self-service projects, extra Dex connectors; see [Identity](identity.md) |
+| `bundle_dir`, `bundle_public_key`, `state_dir` | Where the bundle, the trusted key and generated state live |
+
+## Generated state
+
+`.work/state/<cluster>/` (keep it, back it up, keep it private):
+
+```text
+ssh/id_ed25519            key for the VMs (user sk8s)
+pki/ca.{crt,key}          services CA: registry, *.apps wildcard, Dex
+secrets/admin-password    the first admin's password
+secrets/...               console session key, OIDC client secret, kubeadm certificate key, Proxmox token
+kubeconfig                break-glass cluster-admin
+```

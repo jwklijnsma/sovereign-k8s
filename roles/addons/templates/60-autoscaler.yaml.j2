@@ -1,0 +1,152 @@
+# {{ ansible_managed }}
+# sk8s-autoscaler: runs NodePools (worker VMs on Proxmox VE, created when
+# pods can't be scheduled, deleted when idle) and approves kubelet serving
+# certificates of known nodes.
+{% set I = sk8s_manifest.images %}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sk8s-autoscaler
+  namespace: sk8s-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-autoscaler
+rules:
+  - apiGroups: [sk8s.io]
+    resources: [nodepools]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [sk8s.io]
+    resources: [nodepools/status]
+    verbs: [get, patch, update]
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch, patch, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/eviction]
+    verbs: [create]
+  - apiGroups: [certificates.k8s.io]
+    resources: [certificatesigningrequests]
+    verbs: [get, list, watch]
+  - apiGroups: [certificates.k8s.io]
+    resources: [certificatesigningrequests/approval]
+    verbs: [update]
+  - apiGroups: [certificates.k8s.io]
+    resources: [signers]
+    resourceNames: [kubernetes.io/kubelet-serving]
+    verbs: [approve]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-autoscaler
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sk8s-autoscaler}
+subjects: [{kind: ServiceAccount, name: sk8s-autoscaler, namespace: sk8s-system}]
+---
+# Join tokens are bootstrap-token Secrets in kube-system; the CA is read
+# from kube-root-ca.crt.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sk8s-autoscaler
+  namespace: kube-system
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kube-root-ca.crt]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sk8s-autoscaler
+  namespace: kube-system
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: sk8s-autoscaler}
+subjects: [{kind: ServiceAccount, name: sk8s-autoscaler, namespace: sk8s-system}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sk8s-autoscaler
+  namespace: sk8s-system
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: sk8s-autoscaler}
+  template:
+    metadata:
+      labels: {app: sk8s-autoscaler}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+    spec:
+      serviceAccountName: sk8s-autoscaler
+      priorityClassName: system-cluster-critical
+      # Runs on the control plane, so it never removes the node it runs on.
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: autoscaler
+          image: {{ sk8s_registry }}/{{ I['sk8s-autoscaler'].repo }}:{{ I['sk8s-autoscaler'].tag }}
+          args: [--listen=:8080]
+          env:
+            - {name: PVE_URL, value: "{{ proxmox.api_url }}"}
+            - {name: PVE_TOKEN_ID, value: "sk8s-{{ cluster_name }}@pve!autoscaler"}
+            - {name: PVE_INSECURE, value: "{{ proxmox.api_insecure | bool | lower }}"}
+            - {name: SK8S_API_ENDPOINT, value: "{{ sk8s_api_fqdn }}:6443"}
+            - name: PVE_TOKEN_SECRET
+              valueFrom: {secretKeyRef: {name: sk8s-proxmox, key: token-secret}}
+          ports: [{name: metrics, containerPort: 8080}]
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+{% if autoscale.enabled | bool %}
+---
+apiVersion: sk8s.io/v1alpha1
+kind: NodePool
+metadata:
+  name: {{ autoscale.pool_name }}
+spec:
+  replicas: {{ autoscale.min | int }}
+  autoscaling:
+    enabled: true
+    minReplicas: {{ autoscale.min | int }}
+    maxReplicas: {{ autoscale.max | int }}
+  template:
+    templateVMID: {{ sk8s_template_vmid }}
+    templateNode: {{ proxmox.template_node }}
+    placement: {{ proxmox.nodes | to_json }}
+    storage: {{ proxmox.storage }}
+{% if proxmox.pool %}
+    pool: {{ proxmox.pool }}
+{% endif %}
+    namePrefix: "{{ cluster_name }}-{{ autoscale.pool_name }}-"
+    cores: {{ autoscale.cores | int }}
+    memoryMiB: {{ autoscale.memory_mib | int }}
+    diskSize: {{ autoscale.disk }}
+    network:
+      cidr: {{ network.cidr }}
+      gateway: {{ network.gateway }}
+      rangeStart: {{ autoscale.range_start }}
+      rangeEnd: {{ autoscale.range_end }}
+      nameservers: {{ network.nameservers | to_json }}
+      searchDomain: {{ network.search_domain }}
+{% endif %}

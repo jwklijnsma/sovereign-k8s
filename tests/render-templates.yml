@@ -1,0 +1,67 @@
+---
+# Renders every template with a fake bundle and checks that the result is
+# valid YAML/TOML (no Proxmox or cluster needed). Used by CI:
+#   ansible-playbook tests/render-templates.yml
+- name: Render all templates
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all/cluster.yml
+    - ../group_vars/all/derived.yml
+    - render-overrides.yml
+  vars:
+    ansible_host: 192.168.1.21
+    inventory_hostname: lab-cp-1
+    ansible_default_ipv4: {interface: ens18}
+    sk8s_kubevip_kubeconfig: /etc/kubernetes/admin.conf
+    sk8s_join_token: abcdef.0123456789abcdef
+    sk8s_ca_hash: "sha256:{{ '0' * 64 }}"
+    sk8s_admin_hash: "$2b$12$abcdefghijklmnopqrstuuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012"
+  tasks:
+    - name: State directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: ["{{ out }}", "{{ sk8s_pki }}", "{{ sk8s_secrets }}"]
+
+    - name: PKI role
+      ansible.builtin.include_role:
+        name: pki
+
+    - name: Fake secrets
+      ansible.builtin.copy:
+        content: "dummy"
+        dest: "{{ sk8s_secrets }}/proxmox-token-secret"
+        mode: "0600"
+
+    - name: Generated secrets
+      ansible.builtin.set_fact:
+        sk8s_console_client_secret: x
+        sk8s_session_key: y
+        sk8s_certificate_key: "{{ 'a' * 64 }}"
+
+    - name: Load role variables
+      ansible.builtin.include_vars:
+        file: "{{ sk8s_repo_dir }}/roles/{{ item }}"
+      loop: [addons/vars/main.yml, addons/defaults/main.yml, registry/defaults/main.yml, proxmox_access/defaults/main.yml]
+
+    - name: Find the templates
+      ansible.builtin.find:
+        paths: "{{ sk8s_repo_dir }}/roles"
+        patterns: "*.j2"
+        recurse: true
+      register: _tpls
+
+    - name: Render
+      ansible.builtin.template:
+        src: "{{ sk8s_repo_dir }}/roles/{{ item }}"
+        dest: "{{ out }}/{{ item | replace('/', '_') | regex_replace('\\.j2$', '') }}"
+        mode: "0600"
+      loop: "{{ _tpls.files | map(attribute='path') | map('regex_replace', '^.*/roles/', '') | sort }}"
+
+    - name: Check the result parses
+      ansible.builtin.command:
+        cmd: python3 {{ playbook_dir }}/check_rendered.py {{ out }}
+      changed_when: false

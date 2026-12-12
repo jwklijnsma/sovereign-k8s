@@ -1,0 +1,73 @@
+# {{ ansible_managed }}
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+certificateKey: "{{ hostvars['localhost'].sk8s_certificate_key }}"
+localAPIEndpoint:
+  advertiseAddress: {{ ansible_host }}
+  bindPort: 6443
+nodeRegistration:
+  name: {{ inventory_hostname }}
+  criSocket: unix:///run/containerd/containerd.sock
+  imagePullPolicy: IfNotPresent
+  kubeletExtraArgs:
+    - name: node-ip
+      value: {{ ansible_host }}
+# kube-router runs the service proxy; no kube-proxy image is needed.
+skipPhases:
+  - addon/kube-proxy
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+clusterName: {{ cluster_name }}
+kubernetesVersion: {{ sk8s_k8s_version }}
+controlPlaneEndpoint: {{ sk8s_api_fqdn }}:6443
+# Every control-plane image comes from the cluster registry.
+imageRepository: {{ sk8s_registry }}/k8s
+networking:
+  podSubnet: {{ kubernetes.pod_cidr }}
+  serviceSubnet: {{ kubernetes.service_cidr }}
+  dnsDomain: {{ kubernetes.dns_domain }}
+etcd:
+  local:
+    imageRepository: {{ sk8s_registry }}/{{ sk8s_manifest.images.etcd.repo | dirname }}
+    imageTag: {{ sk8s_manifest.images.etcd.tag }}
+dns:
+  imageRepository: {{ sk8s_registry }}/{{ sk8s_manifest.images.coredns.repo | dirname }}
+  imageTag: {{ sk8s_manifest.images.coredns.tag }}
+apiServer:
+  certSANs:
+    - {{ sk8s_api_fqdn }}
+    - {{ api_vip }}
+  extraArgs:
+    - name: authentication-config
+      value: /etc/kubernetes/sk8s/authn.yaml
+    - name: profiling
+      value: "false"
+  extraVolumes:
+    - name: sk8s
+      hostPath: /etc/kubernetes/sk8s
+      mountPath: /etc/kubernetes/sk8s
+      readOnly: true
+      pathType: Directory
+controllerManager:
+  extraArgs:
+    - name: bind-address
+      value: 0.0.0.0
+    - name: profiling
+      value: "false"
+scheduler:
+  extraArgs:
+    - name: bind-address
+      value: 0.0.0.0
+    - name: profiling
+      value: "false"
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd
+# Kubelets get serving certificates from the cluster CA (sk8s-autoscaler
+# approves them), so metrics-server and kubectl logs can verify them.
+serverTLSBootstrap: true
+rotateCertificates: true
+containerLogMaxSize: 50Mi
+protectKernelDefaults: false

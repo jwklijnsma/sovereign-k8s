@@ -1,0 +1,5 @@
+---
+# Set to true (-e sk8s_rebuild_template=true) to rebuild the golden template,
+# e.g. after importing a new bundle. Existing VMs keep running.
+sk8s_rebuild_template: false
+sk8s_template_disk: 20G

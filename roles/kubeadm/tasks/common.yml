@@ -1,0 +1,12 @@
+---
+- name: OIDC configuration for the API server
+  ansible.builtin.template:
+    src: authn.yaml.j2
+    dest: /etc/kubernetes/sk8s/authn.yaml
+    mode: "0600"
+
+- name: Kube-vip static pod for the API VIP and LoadBalancer services
+  ansible.builtin.template:
+    src: kube-vip.yaml.j2
+    dest: /etc/kubernetes/manifests/kube-vip.yaml
+    mode: "0600"
