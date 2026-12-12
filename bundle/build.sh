@@ -120,11 +120,14 @@ build_calico() {
   cp -a "$SRC/libbpf" "$F/bpf-gpl/libbpf"
   touch "$F/bpf-gpl/.libbpf-$(git -C "$SRC/libbpf" describe --tags --exact-match 2>/dev/null || echo pinned)"
   make -s -j"$(nproc)" -C "$F/bpf-gpl/libbpf/src" BUILD_STATIC_ONLY=1 OBJDIR=amd64 EXTRA_CFLAGS=-fPIC
+  # libbpf's headers as <bpf/...>, like in Calico's build image (private dir, not /usr)
+  make -s -C "$F/bpf-gpl/libbpf/src" install_headers DESTDIR="$CB/libbpf-headers" PREFIX=/ INCLUDEDIR=/include >/dev/null
   # BPF programs. clang -target bpf doesn't search the multiarch include
   # dir, where Debian keeps asm/types.h; Calico's build image links it.
   local multiarch; multiarch=$(gcc -dumpmachine)
-  CPATH="/usr/include/$multiarch" make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 all
-  CPATH="/usr/include/$multiarch" make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 all map-objs
+  local bpf_cpath="$CB/libbpf-headers/include:/usr/include/$multiarch"
+  CPATH="$bpf_cpath" make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 all
+  CPATH="$bpf_cpath" make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 all map-objs
   cp "$F"/bpf-gpl/bin/*.o "$F"/bpf-apache/bin/*.o "$CB/bpf/"
   # Go binaries
   local cl="-s -w -buildid= -X github.com/projectcalico/calico/pkg/buildinfo.Version=$CALICO_VERSION"
