@@ -204,9 +204,10 @@ step_binaries() {
   for f in kubeadm kubelet kubectl containerd containerd-shim-runc-v2 ctr runc crictl registry regctl calicoctl; do cp "$B/$f" "$OUT/bin/"; done
 }
 
-rootfs() { # rootfs OUT.tar PACKAGES - a minimal Debian from the EU mirror
+rootfs() { # rootfs OUT.tar PACKAGES [HOOK] - a minimal Debian from the EU mirror
   sudo mmdebstrap --variant=minbase --include="$2" --mode=unshare \
     --aptopt='Acquire::Retries "3"' --customize-hook='rm -rf "$1"/var/lib/apt/lists/* "$1"/var/cache/apt/archives/*.deb' \
+    --customize-hook="${3:-true}" \
     "$DEBIAN_SUITE" "$1" "$DEBIAN_MIRROR" "deb $DEBIAN_SECURITY_MIRROR $DEBIAN_SUITE-security main"
 }
 
@@ -216,7 +217,10 @@ step_base() {
   rootfs "$W/base/base.tar" "ca-certificates,tzdata"
   rootfs "$W/base/base-net.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod"
   # calico-node: runit supervises felix, BIRD and confd, like upstream.
-  rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64"
+  # Debian's runit makes /etc/service a symlink; Calico ships it as a directory.
+  # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
+  rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64" \
+    'rm -f "$1/etc/service"'
   local env='ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
   docker import -c "$env" "$W/base/base.tar" "$IMG_PREFIX/base:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-net.tar" "$IMG_PREFIX/base-net:$BASE_TAG" >/dev/null
