@@ -66,6 +66,14 @@ def main():
         raise SystemExit("no OS image in " + str(os_dir))
     os_image = {"file": os_files[0].name, "sha1": file_hash(os_files[0], "sha1"), "sha256": file_hash(os_files[0], "sha256")}
 
+    # Root filesystem for LXC nodes (bundle/build.sh lxc); optional, so a
+    # VM-only bundle stays valid.
+    lxc_dir = pathlib.Path(args.out) / "lxc"
+    lxc_files = sorted(p for p in lxc_dir.glob("*.tar.*") if p.is_file()) if lxc_dir.is_dir() else []
+    lxc_image = None
+    if lxc_files:
+        lxc_image = {"file": lxc_files[0].name, "sha1": file_hash(lxc_files[0], "sha1"), "sha256": file_hash(lxc_files[0], "sha256")}
+
     manifest = {
         "schema": 1,
         "bundle_version": args.bundle_version,
@@ -83,6 +91,8 @@ def main():
         "images": images,
         "sources": sources,
     }
+    if lxc_image:
+        manifest["lxc_image"] = lxc_image
     pathlib.Path(args.out, "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"manifest.json: {len(images)} images, {len(sources)} sources, built in {manifest['provenance']['country']}")
 

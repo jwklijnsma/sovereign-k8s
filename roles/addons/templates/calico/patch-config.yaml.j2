@@ -1,0 +1,32 @@
+# {{ ansible_managed }}
+{% set C = cni.calico %}
+{% set ipam = {'type': 'calico-ipam'} if C.ipam == 'calico' else {'type': 'host-local', 'subnet': 'usePodCidr'} %}
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: calico-config
+  namespace: kube-system
+data:
+  typha_service_name: "{{ 'calico-typha' if (C.typha_replicas | int) > 0 else 'none' }}"
+  calico_backend: "{{ C.backend }}"
+  veth_mtu: "{{ C.mtu | int }}"
+  cni_network_config: |-
+    {
+      "name": "k8s-pod-network",
+      "cniVersion": "1.0.0",
+      "plugins": [
+        {
+          "type": "calico",
+          "log_level": "info",
+          "log_file_path": "/var/log/calico/cni/cni.log",
+          "datastore_type": "kubernetes",
+          "nodename": "__KUBERNETES_NODE_NAME__",
+          "mtu": __CNI_MTU__,
+          "ipam": {{ ipam | to_json }},
+          "policy": {"type": "k8s"},
+          "kubernetes": {"kubeconfig": "__KUBECONFIG_FILEPATH__"}
+        },
+        {"type": "portmap", "snat": true, "capabilities": {"portMappings": true}},
+        {"type": "bandwidth", "capabilities": {"bandwidth": true}}
+      ]
+    }

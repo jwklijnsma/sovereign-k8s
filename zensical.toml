@@ -24,6 +24,9 @@ nav = [
   ] },
   { "Configuration" = [
     { "cluster.yml" = "configuration/cluster.md" },
+    { "VMs or LXC containers" = "configuration/guests.md" },
+    { "Pod network (kube-router / Calico)" = "configuration/networking.md" },
+    { "HA addresses (keepalived / kube-vip)" = "configuration/ha.md" },
     { "Identity and login" = "configuration/identity.md" },
   ] },
   { "Console" = [

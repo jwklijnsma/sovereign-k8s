@@ -11,6 +11,11 @@ version = 3
     sandbox = "{{ sk8s_registry }}/{{ sk8s_manifest.images.pause.repo }}:{{ sk8s_manifest.images.pause.tag }}"
 
 [plugins.'io.containerd.cri.v1.runtime']
+{% if (sk8s_guest | default('vm')) == 'lxc' %}
+  # LXC node: the container runs unconfined and has no AppArmor tools of its
+  # own, so containerd must not try to load profiles for pods.
+  disable_apparmor = true
+{% endif %}
   [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc]
     runtime_type = "io.containerd.runc.v2"
     [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
