@@ -294,7 +294,7 @@ step_images() {
     "$CB/usr-bin:/usr/bin" "$CS/docker/calico/typha.cfg:/etc/calico/typha.cfg" "$CB/LICENSE:/licenses/LICENSE"
   IMAGE_EXTRA="ENV SVDIR=/etc/service/enabled" \
   image calico-node calico/node "$CALICO_VERSION" base-calico 0 cmd:start_runit \
-    "$CS/node/filesystem/etc:/etc" "$CS/node/filesystem/sbin:/usr/sbin" "$CS/node/filesystem/usr:/usr" \
+    "$CS/node/filesystem/etc:/etc" "$CS/node/filesystem/sbin:/usr/sbin" \
     "$CB/bpf:/usr/lib/calico/bpf" "$CB/calico-node:/usr/bin/calico" "$CB/mountns:/bin/mountns" \
     "$CB/bird:/bin/bird" "$CB/bird6:/bin/bird6" "$CB/bpftool:/bin/bpftool" \
     "$W/in-the-container:/in-the-container" "$CB/LICENSE:/licenses/LICENSE"
