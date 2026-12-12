@@ -176,6 +176,11 @@ step_binaries() {
 
   (cd "$SRC/kubernetes" && make -s WHAT="cmd/kubeadm cmd/kubelet cmd/kubectl cmd/kube-apiserver cmd/kube-controller-manager cmd/kube-scheduler cmd/kube-proxy" \
      KUBE_BUILD_PLATFORMS=linux/amd64 && cp _output/local/bin/linux/amd64/kube* "$B/")
+  # kubeadm pulls the pause tag it was built with; a different tag in the
+  # bundle makes "kubeadm init" fail its preflight on an air-gapped node.
+  local want
+  want="$("$B/kubeadm" config images list --kubernetes-version "$KUBERNETES_VERSION" 2>/dev/null | sed -n 's|.*/pause:||p')"
+  [ "$want" = "$PAUSE_VERSION" ] || die "kubeadm $KUBERNETES_VERSION wants pause $want; set PAUSE_VERSION=$want in versions.env"
   CGO_ENABLED=1 gcc -Os -static -DVERSION="v$PAUSE_VERSION-sk8s" -o "$B/pause" "$SRC/kubernetes/build/pause/linux/pause.c"
   (cd "$SRC/etcd/server" && go build -ldflags "$ld" -o "$B/etcd" .)
   (cd "$SRC/etcd/etcdctl" && go build -ldflags "$ld" -o "$B/etcdctl" .)
