@@ -18,7 +18,9 @@ One Linux machine **in the EU/EEA** with internet access. A self-hosted GitHub r
 well (the `bundle` workflow uses one). It needs:
 
 ```bash
-apt install git make gcc libc6-dev libseccomp-dev docker.io mmdebstrap openssl curl python3
+apt install git make gcc libc6-dev libseccomp-dev docker.io mmdebstrap openssl curl python3 \
+  clang llvm libelf-dev zlib1g-dev autoconf automake bison flex libcap-dev pkg-config
+apt install -t trixie-backports clang-21 llvm-21   # the LLVM version Calico pins
 ```
 
 and declares where it is, in its environment (for a GitHub runner: the runner's `.env`):
