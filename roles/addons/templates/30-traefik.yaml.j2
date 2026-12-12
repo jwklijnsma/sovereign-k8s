@@ -4,6 +4,9 @@
 # certificate for *.{{ sk8s_apps_domain }} as default. No version checks or
 # usage statistics leave the cluster.
 {% set I = sk8s_manifest.images %}
+{% set hostnet = sk8s_router_hostnet | bool %}
+{% set web = 80 if hostnet else 8000 %}
+{% set websecure = 443 if hostnet else 8443 %}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -62,6 +65,30 @@ data:
             keyFile: /certs/tls.key
 ---
 apiVersion: apps/v1
+{% if hostnet %}
+# One router per ingress node (label sk8s.io/ingress), on the host network:
+# keepalived moves {{ apps_vip }} between these nodes.
+kind: DaemonSet
+metadata:
+  name: traefik
+  namespace: sk8s-ingress
+spec:
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 1}
+  selector:
+    matchLabels: {app: traefik}
+  template:
+    metadata:
+      labels: {app: traefik}
+    spec:
+      serviceAccountName: traefik
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector: {sk8s.io/ingress: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+{% else %}
 kind: Deployment
 metadata:
   name: traefik
@@ -75,6 +102,7 @@ spec:
       labels: {app: traefik}
     spec:
       serviceAccountName: traefik
+{% endif %}
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -86,11 +114,11 @@ spec:
         - name: traefik
           image: {{ sk8s_registry }}/{{ I.traefik.repo }}:{{ I.traefik.tag }}
           args:
-            - --entrypoints.web.address=:8000
-            - --entrypoints.web.http.redirections.entryPoint.to=websecure
+            - --entrypoints.web.address=:{{ web }}
+            # Clients reach websecure on 443 (in a pod it listens on 8443).
+            - --entrypoints.web.http.redirections.entryPoint.to=:443
             - --entrypoints.web.http.redirections.entryPoint.scheme=https
-            - --entrypoints.web.http.redirections.entryPoint.port=443
-            - --entrypoints.websecure.address=:8443
+            - --entrypoints.websecure.address=:{{ websecure }}
             - --entrypoints.websecure.http.tls=true
             - --providers.kubernetesingress=true
             - --providers.kubernetesingress.ingressendpoint.ip={{ apps_vip }}
@@ -103,8 +131,8 @@ spec:
             - --log.level=INFO
             - --accesslog=true
           ports:
-            - {name: web, containerPort: 8000}
-            - {name: websecure, containerPort: 8443}
+            - {name: web, containerPort: {{ web }}}
+            - {name: websecure, containerPort: {{ websecure }}}
             - {name: ping, containerPort: 8082}
           readinessProbe:
             httpGet: {path: /ping, port: 8082}
@@ -115,9 +143,16 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
+{% if hostnet %}
+            # Ports 80/443 on the host: root with only NET_BIND_SERVICE.
+            runAsNonRoot: false
+            runAsUser: 0
+            capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}
+{% else %}
             runAsNonRoot: true
             runAsUser: 65532
             capabilities: {drop: [ALL]}
+{% endif %}
             seccompProfile: {type: RuntimeDefault}
           volumeMounts:
             - {name: certs, mountPath: /certs, readOnly: true}
@@ -147,14 +182,11 @@ spec:
     - {name: websecure, port: 443, targetPort: websecure}
 {% else %}
 spec:
-  # keepalived puts {{ apps_vip }} on an ingress node; the service proxy sends
-  # it on to Traefik. The fixed NodePorts are for keepalived's health check.
-  type: NodePort
-  externalIPs: ["{{ apps_vip }}"]
-  externalTrafficPolicy: Cluster
+  # In-cluster name for the router; outside traffic reaches it on
+  # {{ apps_vip }} (keepalived) on the ingress nodes' host network.
+  type: ClusterIP
   selector: {app: traefik}
   ports:
-    - {name: web, port: 80, targetPort: web, nodePort: 30080}
-    - {name: websecure, port: 443, targetPort: websecure, nodePort: 30443}
-    - {name: ping, port: 8082, targetPort: ping, nodePort: 30082}
+    - {name: web, port: 80, targetPort: web}
+    - {name: websecure, port: 443, targetPort: websecure}
 {% endif %}

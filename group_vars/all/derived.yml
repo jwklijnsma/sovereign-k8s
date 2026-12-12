@@ -47,6 +47,11 @@ sk8s_keepalived: "{{ vip.provider == 'keepalived' }}"
 # Nodes that carry the apps VIP: the fixed workers, or the control plane
 # when there are none (the router runs there then).
 sk8s_ingress_role: "{{ 'worker' if (workers.count | int) > 0 else 'control-plane' }}"
+# With keepalived the router runs on the host network of the fixed ingress
+# nodes (like OpenShift's bare-metal router): the apps VIP reaches Traefik
+# directly, whatever the pod network and service proxy.
+sk8s_router_hostnet: "{{ vip.provider == 'keepalived' }}"
+sk8s_ingress_nodes: "{{ sk8s_vms | selectattr('role', 'eq', sk8s_ingress_role) | map(attribute='name') | list }}"
 
 # Network plugin and service proxy.
 sk8s_calico: "{{ cni.plugin == 'calico' }}"

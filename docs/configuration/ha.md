@@ -24,9 +24,10 @@ This is how OpenShift's on-prem platforms keep their API and ingress VIPs:
 - **API VIP**: a VRRP instance on every control-plane node. Health check: the local API server
   answers `https://127.0.0.1:6443/readyz`.
 - **Apps VIP**: a VRRP instance on every fixed worker (on the control plane when
-  `workers.count` is 0). Health check: Traefik answers its ping through the node's service
-  proxy (NodePort 30082). Traffic to the VIP goes to Traefik as a Service `externalIP`, so it
-  works with kube-router, kube-proxy and Calico eBPF alike.
+  `workers.count` is 0). Traefik runs as a DaemonSet on the host network of those nodes (label
+  `sk8s.io/ingress`), like OpenShift's bare-metal router, so traffic to the VIP reaches it
+  directly on ports 80/443 with kube-router, kube-proxy and Calico eBPF alike. Health check:
+  Traefik answers `http://127.0.0.1:8082/ping` on the node.
 - A failing check lowers the node's priority by 50, so a healthy node takes the address within
   a few seconds. A node that is alone keeps it (the API is still starting during `kubeadm init`).
 - VRRP runs by unicast between the known node addresses, with a generated password

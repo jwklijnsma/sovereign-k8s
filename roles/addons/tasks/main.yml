@@ -75,6 +75,19 @@
   ansible.builtin.include_tasks: calico.yml
   when: sk8s_calico | bool
 
+- name: Router nodes (host network, keepalived apps VIP)
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} label node {{ item }} sk8s.io/ingress= --overwrite
+  loop: "{{ sk8s_ingress_nodes }}"
+  when: sk8s_router_hostnet | bool
+  changed_when: false
+
+- name: Remove the router Deployment of older versions (now a DaemonSet)
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n sk8s-ingress delete deployment traefik --ignore-not-found"
+  when: sk8s_router_hostnet | bool
+  register: _olddep
+  changed_when: "'deleted' in _olddep.stdout"
+
 - name: Apply the addons
   ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/{{ item }}"
   loop: "{{ sk8s_addons }}"
@@ -94,7 +107,7 @@
   loop:
     - { ns: kube-system, obj: deployment/metrics-server }
     - { ns: sk8s-storage, obj: deployment/local-path-provisioner }
-    - { ns: sk8s-ingress, obj: deployment/traefik }
+    - { ns: sk8s-ingress, obj: "{{ 'daemonset' if sk8s_router_hostnet | bool else 'deployment' }}/traefik" }
     - { ns: sk8s-auth, obj: deployment/dex }
     - { ns: sk8s-console, obj: deployment/sk8s-console }
     - { ns: sk8s-system, obj: deployment/sk8s-autoscaler }
