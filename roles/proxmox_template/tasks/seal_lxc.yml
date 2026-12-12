@@ -1,0 +1,16 @@
+---
+- name: Wait until the template container is off
+  ansible.builtin.command: pct status {{ sk8s_lxc_template_vmid }}
+  register: _st
+  until: "'stopped' in _st.stdout"
+  retries: 60
+  delay: 5
+  changed_when: false
+
+- name: Forget the build address (clones get their own net0)
+  ansible.builtin.command: pct set {{ sk8s_lxc_template_vmid }} --delete net0
+  changed_when: true
+
+- name: Turn the container into a template
+  ansible.builtin.command: pct template {{ sk8s_lxc_template_vmid }}
+  changed_when: true

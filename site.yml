@@ -3,6 +3,7 @@
 # bundle of EU-built software.
 #   ansible-playbook site.yml                 # everything
 #   ansible-playbook site.yml --tags addons   # one stage: template, vms, registry, kubernetes, addons
+# Nodes are VMs or LXC containers: guest.type in group_vars/all/cluster.yml.
 
 - name: Preflight, keys and certificates
   hosts: localhost
@@ -45,7 +46,51 @@
       when: sk8s_template_needed | default(false) | bool
   tags: [template]
 
-- name: Cluster VMs
+# LXC nodes (guest.type / guest.roles: lxc) share the Proxmox kernel.
+- name: Proxmox nodes - kernel modules and settings for LXC nodes
+  hosts: proxmox[0]
+  gather_facts: false
+  tasks:
+    - name: Prepare
+      ansible.builtin.include_role:
+        name: proxmox_lxc_host
+      when: sk8s_lxc | bool
+  tags: [template, vms]
+
+- name: Golden LXC template - create
+  hosts: proxmox[0]
+  gather_facts: false
+  tasks:
+    - name: Create
+      ansible.builtin.include_role:
+        name: proxmox_template
+        tasks_from: lxc.yml
+      when: sk8s_lxc | bool
+  tags: [template]
+
+- name: Golden LXC template - install the node software
+  hosts: sk8s_lxc_template_builder
+  gather_facts: true
+  become: true
+  pre_tasks:
+    - name: Wait for the template container
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+  roles: [node_base]
+  tags: [template]
+
+- name: Golden LXC template - seal
+  hosts: proxmox[0]
+  gather_facts: false
+  tasks:
+    - name: Seal
+      ansible.builtin.include_role:
+        name: proxmox_template
+        tasks_from: seal_lxc.yml
+      when: sk8s_lxc_template_needed | default(false) | bool
+  tags: [template]
+
+- name: Cluster VMs and containers
   hosts: proxmox[0]
   gather_facts: false
   roles: [proxmox_vms]
@@ -85,6 +130,19 @@
         timeout: 900
   roles: [registry]
   tags: [registry]
+
+- name: HA addresses (keepalived, like OpenShift on-prem)
+  hosts: sk8s_nodes
+  gather_facts: true
+  become: true
+  pre_tasks:
+    - name: Wait for the VM
+      ansible.builtin.wait_for_connection:
+        timeout: 900
+  roles:
+    - role: keepalived
+      when: sk8s_keepalived | bool
+  tags: [kubernetes, keepalived]
 
 - name: Kubernetes - control plane
   hosts: sk8s_control_plane

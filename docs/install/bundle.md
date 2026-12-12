@@ -13,6 +13,7 @@ sk8s-bundle-<version>/
 ├── debs/                node packages and their dependencies (qemu-guest-agent, conntrack, ...)
 ├── images/              every container image (docker archive), built from source
 └── os/                  the VM image (Debian genericcloud)
+└── lxc/                 the root filesystem for LXC nodes (guest.type: lxc)
 ```
 
 ## One-time: the signing key
