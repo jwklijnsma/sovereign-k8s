@@ -19,7 +19,7 @@ well (the `bundle` workflow uses one). It needs:
 
 ```bash
 apt install git make gcc libc6-dev libseccomp-dev docker.io mmdebstrap openssl curl python3 \
-  clang llvm libelf-dev zlib1g-dev libpcap-dev autoconf automake bison flex libcap-dev pkg-config
+  clang llvm libelf-dev zlib1g-dev libpcap-dev libssl-dev autoconf automake bison flex libcap-dev pkg-config
 apt install -t trixie-backports clang-21 llvm-21   # the LLVM version Calico pins
 ```
 

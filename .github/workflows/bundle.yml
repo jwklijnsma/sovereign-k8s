@@ -8,7 +8,7 @@ name: bundle
 # One-time setup:
 #   - runner .env:            SK8S_BUILD_COUNTRY=NL  (and SK8S_BUILDER_NAME=...)
 #   - runner packages:        git make gcc libc6-dev libseccomp-dev docker mmdebstrap openssl curl python3
-#                             clang llvm libelf-dev zlib1g-dev libpcap-dev autoconf automake bison flex
+#                             clang llvm libelf-dev zlib1g-dev libpcap-dev libssl-dev autoconf automake bison flex
 #                             libcap-dev pkg-config, and clang-21 llvm-21 (trixie-backports)
 #   - secret SK8S_SIGNING_KEY: the builder's private key (openssl EC P-384, PEM);
 #                              its public half goes in keys/sk8s-builder.pub

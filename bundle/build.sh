@@ -158,7 +158,8 @@ build_calico() {
   [ -x "$CB/bird" ] || die "BIRD did not build"
   (cd "$SRC/bird/obj" && ln -sf bird "$CB/bird6")
   # bpftool
-  make -s -j"$(nproc)" -C "$SRC/bpftool/src" >/dev/null && cp "$SRC/bpftool/src/bpftool" "$CB/bpftool"
+  make -s -j"$(nproc)" -C "$SRC/bpftool/src" >/dev/null || die "bpftool did not build (libssl-dev, libelf-dev, libcap-dev?)"
+  cp "$SRC/bpftool/src/bpftool" "$CB/bpftool"
   # Calico's own manifest for this tag (with Typha); sovereign-k8s layers its
   # settings on top with kustomize at deploy time.
   mkdir -p "$OUT/manifests/calico"
