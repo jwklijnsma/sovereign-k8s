@@ -1,15 +1,15 @@
 ---
-# Deletes every VM of the cluster - including autoscaled workers (tag
-# sk8s-pool-*) and the template. Asks for the cluster name as confirmation:
+# Deletes every VM and container of the cluster - including autoscaled
+# workers (tag sk8s-pool-*) and the templates. Asks for the cluster name as confirmation:
 #   ansible-playbook destroy.yml -e confirm_destroy=<cluster_name>
-- name: Destroy the cluster VMs
+- name: Destroy the cluster VMs and containers
   hosts: proxmox[0]
   gather_facts: false
   tasks:
     - name: Confirmation
       ansible.builtin.assert:
         that: confirm_destroy | default('') == cluster_name
-        fail_msg: "Run with -e confirm_destroy={{ cluster_name }} to delete every VM of this cluster."
+        fail_msg: "Run with -e confirm_destroy={{ cluster_name }} to delete every VM and container of this cluster."
 
     - name: VMs in the Proxmox cluster
       ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
@@ -20,7 +20,7 @@
       ansible.builtin.set_fact:
         _victims: >-
           {{ (_res.stdout | from_json)
-             | selectattr('vmid', 'in', (sk8s_vms | map(attribute='vmid') | list) + [sk8s_template_vmid | int])
+             | selectattr('vmid', 'in', (sk8s_vms | map(attribute='vmid') | list) + [sk8s_template_vmid | int, sk8s_lxc_template_vmid | int])
              | list
            + (_res.stdout | from_json)
              | selectattr('name', 'defined')
@@ -28,7 +28,7 @@
              | list }}
 
     - name: Stop
-      ansible.builtin.command: pvesh create /nodes/{{ item.node }}/qemu/{{ item.vmid }}/status/stop
+      ansible.builtin.command: pvesh create /nodes/{{ item.node }}/{{ item.type }}/{{ item.vmid }}/status/stop
       loop: "{{ _victims | unique }}"
       loop_control:
         label: "{{ item.name | default(item.vmid) }}"
@@ -36,7 +36,7 @@
       changed_when: true
 
     - name: Delete
-      ansible.builtin.command: pvesh delete /nodes/{{ item.node }}/qemu/{{ item.vmid }} --purge 1 --destroy-unreferenced-disks 1
+      ansible.builtin.command: pvesh delete /nodes/{{ item.node }}/{{ item.type }}/{{ item.vmid }} --purge 1 --destroy-unreferenced-disks 1
       loop: "{{ _victims | unique }}"
       loop_control:
         label: "{{ item.name | default(item.vmid) }}"

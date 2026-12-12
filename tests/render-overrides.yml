@@ -2,3 +2,6 @@
 out: "{{ lookup('ansible.builtin.env', 'RENDER_OUT') | default('/tmp/sk8s-render', true) }}"
 bundle_dir: "{{ playbook_dir }}/fixtures/bundle"
 state_dir: "{{ out }}/state"
+# keepalived role facts (set per node at deploy time)
+sk8s_ka_api: true
+sk8s_ka_apps: true

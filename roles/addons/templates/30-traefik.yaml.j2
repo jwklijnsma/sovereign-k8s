@@ -1,6 +1,6 @@
 # {{ ansible_managed }}
 # The router (OpenShift "Routes" are plain Ingresses here): Traefik, on the
-# LoadBalancer VIP {{ apps_vip }} (kube-vip), with the cluster's wildcard
+# apps VIP {{ apps_vip }} ({{ vip.provider }}), with the cluster's wildcard
 # certificate for *.{{ sk8s_apps_domain }} as default. No version checks or
 # usage statistics leave the cluster.
 {% set I = sk8s_manifest.images %}
@@ -105,6 +105,7 @@ spec:
           ports:
             - {name: web, containerPort: 8000}
             - {name: websecure, containerPort: 8443}
+            - {name: ping, containerPort: 8082}
           readinessProbe:
             httpGet: {path: /ping, port: 8082}
           livenessProbe:
@@ -135,6 +136,7 @@ kind: Service
 metadata:
   name: traefik
   namespace: sk8s-ingress
+{% if vip.provider == 'kube-vip' %}
   annotations:
     kube-vip.io/loadbalancerIPs: "{{ apps_vip }}"
 spec:
@@ -143,3 +145,16 @@ spec:
   ports:
     - {name: web, port: 80, targetPort: web}
     - {name: websecure, port: 443, targetPort: websecure}
+{% else %}
+spec:
+  # keepalived puts {{ apps_vip }} on an ingress node; the service proxy sends
+  # it on to Traefik. The fixed NodePorts are for keepalived's health check.
+  type: NodePort
+  externalIPs: ["{{ apps_vip }}"]
+  externalTrafficPolicy: Cluster
+  selector: {app: traefik}
+  ports:
+    - {name: web, port: 80, targetPort: web, nodePort: 30080}
+    - {name: websecure, port: 443, targetPort: websecure, nodePort: 30443}
+    - {name: ping, port: 8082, targetPort: ping, nodePort: 30082}
+{% endif %}
