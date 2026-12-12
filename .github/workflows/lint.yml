@@ -16,9 +16,12 @@ on:
 permissions:
   contents: read
 
+# Runners: GitHub-hosted (no secrets are used here). To use your own runner,
+# set the repository variable SK8S_RUNNER, e.g. ["self-hosted","projects"].
+# The bundle build never runs on GitHub-hosted runners (see bundle.yml).
 jobs:
   go:
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,7 +42,7 @@ jobs:
         run: node --check web/static/app.js
 
   ansible:
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,6 +69,10 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           RENDER_OUT="$RUNNER_TEMP/render" ansible-playbook tests/render-templates.yml
+      - name: Render again with Calico (eBPF, BGP peers, WireGuard, Typha, every option)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          RENDER_OUT="$RUNNER_TEMP/render-calico" EXPECT_CALICO=1 ansible-playbook tests/render-templates.yml -e @tests/render-calico.yml
       - name: Bundle signature round trip (sign, tamper, verify)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"

@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: calico-typha
+  namespace: kube-system
+spec:
+  replicas: {{ cni.calico.typha_replicas | int }}

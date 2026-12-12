@@ -79,6 +79,79 @@ kubernetes:
   service_cidr: 10.96.0.0/12
   dns_domain: cluster.local
 
+# Pod network (CNI). Chosen at install time; switching a running cluster
+# from one to the other is not supported.
+#   kube-router - small: routing, NetworkPolicy and the service proxy in one DaemonSet
+#   calico      - Calico (built from source like everything else), every option below
+cni:
+  plugin: kube-router
+  calico:
+    # Dataplane: iptables | nftables | bpf. With bpf Calico also replaces
+    # kube-proxy; with iptables or nftables kube-proxy runs in the same mode.
+    dataplane: iptables
+    # Routing between nodes: bird (BGP) | vxlan (no BGP) | none (policy only)
+    backend: bird
+    # Encapsulation of the default pool: IPIP | IPIPCrossSubnet | VXLAN | VXLANCrossSubnet | None
+    encapsulation: IPIPCrossSubnet
+    mtu: 0                         # 0 = detect from the host interface
+    block_size: 26                 # IPAM block per node (/26 = 64 pod IPs)
+    nat_outgoing: true             # SNAT pod traffic leaving the pod network
+    ipam: calico                   # calico (blocks) | host-local (the node's podCIDR)
+    # How calico-node finds the node address: "cidr=<subnet>" (default: network.cidr),
+    # "interface=ens18", "can-reach=192.168.1.1", "first-found", "kubernetes-internal-ip"
+    ip_autodetection: ""
+    # Transparent encryption of pod traffic between nodes with WireGuard.
+    wireguard: false
+    wireguard_host_encryption: false   # also host-to-host traffic (needs care with control plane)
+    # Typha fans out datastore updates; recommended from ~50 nodes. 0 = off.
+    typha_replicas: 0
+    # eBPF dataplane settings (dataplane: bpf)
+    bpf:
+      external_service_mode: Tunnel  # Tunnel | DSR (direct server return)
+      connect_time_lb: TCP           # TCP | Enabled | Disabled
+      log_level: "Off"               # Off | Info | Debug
+      kube_proxy_iptables_cleanup: true
+      xdp: true                      # XDP acceleration for host-endpoint deny rules
+    # BGP (backend: bird)
+    bgp:
+      as_number: 64512
+      node_to_node_mesh: true        # full mesh; set false when every node peers with routers
+      listen_port: 179
+      # Announce Service IPs to your routers (needs bgp.peers):
+      advertise_cluster_ips: false   # the service CIDR
+      external_ips: []               # e.g. [192.168.10.0/24]
+      advertise_loadbalancer_ips: false   # LoadBalancer IPs (also kube-vip's apps VIP)
+      communities: []                # e.g. [{name: k8s, value: "64512:100"}]
+      # peers: [{name: tor-a, peer_ip: 192.168.1.2, as_number: 64500, node_selector: "all()",
+      #          extra: {keepOriginalNextHop: true}}]   # extra: any other BGPPeer spec field
+      peers: []
+    # Calico LoadBalancer IPAM (kube-controllers "loadbalancer"): an address
+    # range for Services of type LoadBalancer, announced by BGP. "" = off
+    # (kube-vip keeps serving LoadBalancer IPs).
+    loadbalancer_pool: ""
+    # Which Services get an address from that pool: RequestedServicesOnly
+    # (annotated projectcalico.org/ipv4pools) | AllServices
+    loadbalancer_assign: RequestedServicesOnly
+    # Felix
+    log_severity: Info               # Debug | Info | Warning | Error | Fatal
+    prometheus_metrics: true         # felix :9091, typha :9093, kube-controllers :9094
+    floating_ips: Disabled           # Enabled | Disabled
+    default_endpoint_to_host_action: Accept   # Accept | Drop | Return
+    # Automatic host endpoints for every node (protect the hosts with
+    # GlobalNetworkPolicies; the default profile allows everything).
+    auto_host_endpoints: false
+    # Extra pools, e.g. [{name: dmz, cidr: 10.250.0.0/16, encapsulation: VXLAN, node_selector: "zone == 'dmz'"}]
+    extra_ip_pools: []
+    # Calico GlobalNetworkPolicies / GlobalNetworkSets / Tiers (projectcalico.org/v3 YAML objects).
+    global_network_policies: []
+    global_network_sets: []
+    tiers: []
+    # Anything else: merged as-is into the default FelixConfiguration,
+    # BGPConfiguration and KubeControllersConfiguration specs.
+    felix_extra: {}
+    bgp_extra: {}
+    kube_controllers_extra: {}
+
 identity:
   # The first cluster-admin (a Dex local user). Its password is generated
   # and written to <state dir>/secrets/admin-password.

@@ -15,7 +15,9 @@
 |---|---|---|
 | kube-apiserver, controller-manager, scheduler, etcd, CoreDNS | Kubernetes | from scratch |
 | kube-vip | API VIP + LoadBalancer IPs (ARP) | from scratch |
-| kube-router | pod network, NetworkPolicy, service proxy (IPVS) | own Debian base with iptables/ipset |
+| kube-router (`cni.plugin: kube-router`) | pod network, NetworkPolicy, service proxy (IPVS) | own Debian base with iptables/ipset |
+| Calico (`cni.plugin: calico`) | pod network, Calico policies, eBPF/nftables/iptables, WireGuard, BGP | `calico`: from scratch; `node`: own Debian base with runit, BIRD, bpftool, BPF programs |
+| kube-proxy | service proxy with Calico iptables/nftables | own Debian base |
 | metrics-server | `kubectl top`, console usage | from scratch |
 | local-path-provisioner | default StorageClass | from scratch (helper: own Debian base) |
 | Traefik | router for Ingresses ("Routes"); no update checks, no usage statistics | from scratch |
