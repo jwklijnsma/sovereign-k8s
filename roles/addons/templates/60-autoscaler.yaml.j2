@@ -139,6 +139,7 @@ spec:
     pool: {{ proxmox.pool }}
 {% endif %}
     namePrefix: "{{ cluster_name }}-{{ autoscale.pool_name }}-"
+    vmidRange: {first: {{ sk8s_pool_vmid_first }}, last: {{ sk8s_pool_vmid_last }}}
     cores: {{ autoscale.cores | int }}
     memoryMiB: {{ autoscale.memory_mib | int }}
     diskSize: {{ autoscale.disk }}

@@ -2,9 +2,20 @@
 # Renders every template with a fake bundle and checks that the result is
 # valid YAML/TOML (no Proxmox or cluster needed). Used by CI:
 #   ansible-playbook tests/render-templates.yml
-- name: Render all templates
+- name: Fake control-plane node for the render
   hosts: localhost
   connection: local
+  gather_facts: false
+  tasks:
+    - name: Add lab-cp-1 (runs locally)
+      ansible.builtin.add_host:
+        name: lab-cp-1
+        ansible_connection: local
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      changed_when: false
+
+- name: Render all templates
+  hosts: lab-cp-1
   gather_facts: false
   vars_files:
     - ../group_vars/all/cluster.yml
@@ -12,7 +23,6 @@
     - render-overrides.yml
   vars:
     ansible_host: 192.168.1.21
-    inventory_hostname: lab-cp-1
     ansible_default_ipv4: {interface: ens18}
     sk8s_kubevip_kubeconfig: /etc/kubernetes/admin.conf
     sk8s_join_token: abcdef.0123456789abcdef
@@ -41,6 +51,9 @@
         sk8s_console_client_secret: x
         sk8s_session_key: y
         sk8s_certificate_key: "{{ 'a' * 64 }}"
+      # The deploy keeps them on localhost (hostvars['localhost']).
+      delegate_to: localhost
+      delegate_facts: true
 
     - name: Load role variables
       ansible.builtin.include_vars:

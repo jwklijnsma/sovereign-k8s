@@ -24,7 +24,7 @@ proxmox:
   # API address the in-cluster autoscaler uses (https, port 8006).
   api_url: https://192.168.1.10:8006
   api_insecure: true          # self-signed Proxmox certificate
-  vmid_base: 4100             # template = vmid_base, registry +1, LXC template +2, CPs +10.., workers +20..
+  vmid_base: 4100             # template = vmid_base, registry +1, LXC template +2, CPs +10.., workers +20.., autoscaled +50..+99
 
 # What the cluster's machines are on Proxmox VE - safe or light:
 #   vm  - QEMU/KVM virtual machines (default, safest). Every node has its own
@@ -108,6 +108,9 @@ autoscale:
   disk: 60G
   range_start: 192.168.1.100
   range_end: 192.168.1.119
+  # VMIDs for autoscaled workers; default vmid_base +50 .. +99.
+  # vmid_first: 4150
+  # vmid_last: 4199
 
 kubernetes:
   pod_cidr: 10.244.0.0/16
