@@ -24,6 +24,7 @@ nav = [
   ] },
   { "Configuration" = [
     { "cluster.yml" = "configuration/cluster.md" },
+    { "Pod network (kube-router / Calico)" = "configuration/networking.md" },
     { "Identity and login" = "configuration/identity.md" },
   ] },
   { "Console" = [

@@ -35,5 +35,29 @@ for path in sorted(glob.glob(os.path.join(out, "*"))):
     except Exception as e:  # noqa: BLE001
         bad += 1
         print(f"FAIL {name}: {e}")
+# Cross-checks for the Calico render pass.
+calico_cfg = os.path.join(out, "addons_templates_calico_calico-config.yaml")
+if os.path.exists(calico_cfg) and os.environ.get("EXPECT_CALICO"):
+    with open(calico_cfg) as f:
+        docs = [d for d in yaml.safe_load_all(f.read()) if d]
+    kinds = [d["kind"] for d in docs]
+    for want in ("IPPool", "FelixConfiguration", "BGPConfiguration", "BGPPeer", "KubeControllersConfiguration", "GlobalNetworkPolicy"):
+        if want not in kinds:
+            bad += 1
+            print(f"FAIL calico-config: no {want}")
+    felix = next(d for d in docs if d["kind"] == "FelixConfiguration")["spec"]
+    if not (felix.get("bpfEnabled") is True and felix.get("bpfExternalServiceMode") == "DSR" and felix.get("routeRefreshInterval") == "90s"):
+        bad += 1
+        print(f"FAIL felix spec: {felix}")
+    bgp = next(d for d in docs if d["kind"] == "BGPConfiguration")["spec"]
+    if {"cidr": "192.168.1.192/27"} not in bgp.get("serviceLoadBalancerIPs", []) or bgp.get("bindMode") != "NodeIP":
+        bad += 1
+        print(f"FAIL bgp spec: {bgp}")
+    with open(os.path.join(out, "kubeadm_templates_kubeadm-init.yaml")) as f:
+        init = f.read()
+    if "addon/kube-proxy" not in init or "KubeProxyConfiguration" in init:
+        bad += 1
+        print("FAIL kubeadm: eBPF dataplane must skip kube-proxy")
+    print("calico checks done")
 print(f"{docs_seen} Kubernetes documents")
 sys.exit(1 if bad else 0)

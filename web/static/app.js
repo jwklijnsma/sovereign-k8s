@@ -129,6 +129,30 @@
     limitranges: { title: "LimitRanges", kind: "LimitRange", v: "v1", plural: "limitranges", ns: true, cols: [] },
     crds: { title: "CustomResourceDefinitions", kind: "CustomResourceDefinition", g: "apiextensions.k8s.io", v: "v1", plural: "customresourcedefinitions", cols: [
       ["Group", (o) => esc(o.spec.group)], ["Scope", (o) => esc(o.spec.scope)]] },
+    // Calico (crd.projectcalico.org/v1, as stored by Calico without its API server)
+    ippools: { title: "IP pools", kind: "IPPool", g: "crd.projectcalico.org", v: "v1", plural: "ippools", calico: true, cols: [
+      ["CIDR", (o) => `<span class="mono">${esc(o.spec.cidr)}</span>`],
+      ["Encapsulation", (o) => esc(o.spec.vxlanMode && o.spec.vxlanMode !== "Never" ? `VXLAN ${o.spec.vxlanMode}` : o.spec.ipipMode && o.spec.ipipMode !== "Never" ? `IPIP ${o.spec.ipipMode}` : "None")],
+      ["NAT out", (o) => (o.spec.natOutgoing ? "Yes" : "No")], ["Use", (o) => esc((o.spec.allowedUses || ["Workload", "Tunnel"]).join(", "))],
+      ["Disabled", (o) => (o.spec.disabled ? "Yes" : "")]] },
+    globalnetworkpolicies: { title: "Global network policies", kind: "GlobalNetworkPolicy", g: "crd.projectcalico.org", v: "v1", plural: "globalnetworkpolicies", calico: true, cols: [
+      ["Tier", (o) => esc(o.spec.tier || "default")], ["Order", (o) => esc(o.spec.order ?? "")], ["Selector", (o) => `<span class="mono">${esc(o.spec.selector || "all()")}</span>`],
+      ["Types", (o) => esc((o.spec.types || []).join(", "))]] },
+    calicopolicies: { title: "Calico network policies", kind: "NetworkPolicy", g: "crd.projectcalico.org", v: "v1", plural: "networkpolicies", ns: true, calico: true, cols: [
+      ["Order", (o) => esc(o.spec.order ?? "")], ["Selector", (o) => `<span class="mono">${esc(o.spec.selector || "all()")}</span>`]] },
+    globalnetworksets: { title: "Global network sets", kind: "GlobalNetworkSet", g: "crd.projectcalico.org", v: "v1", plural: "globalnetworksets", calico: true, cols: [
+      ["Nets", (o) => esc((o.spec.nets || []).length)]] },
+    hostendpoints: { title: "Host endpoints", kind: "HostEndpoint", g: "crd.projectcalico.org", v: "v1", plural: "hostendpoints", calico: true, cols: [
+      ["Node", (o) => esc(o.spec.node)], ["Interface", (o) => esc(o.spec.interfaceName)]] },
+    bgppeers: { title: "BGP peers", kind: "BGPPeer", g: "crd.projectcalico.org", v: "v1", plural: "bgppeers", calico: true, cols: [
+      ["Peer", (o) => `<span class="mono">${esc(o.spec.peerIP || o.spec.peerSelector || "")}</span>`], ["AS", (o) => esc(o.spec.asNumber)],
+      ["Nodes", (o) => esc(o.spec.nodeSelector || o.spec.node || "all()")]] },
+    bgpconfigurations: { title: "BGP configuration", kind: "BGPConfiguration", g: "crd.projectcalico.org", v: "v1", plural: "bgpconfigurations", calico: true, cols: [
+      ["AS", (o) => esc(o.spec.asNumber)], ["Node mesh", (o) => (o.spec.nodeToNodeMeshEnabled === false ? "Off" : "On")],
+      ["Announced", (o) => esc([...(o.spec.serviceClusterIPs || []), ...(o.spec.serviceExternalIPs || []), ...(o.spec.serviceLoadBalancerIPs || [])].map((c) => c.cidr).join(", ") || "-")]] },
+    felixconfigurations: { title: "Felix configuration", kind: "FelixConfiguration", g: "crd.projectcalico.org", v: "v1", plural: "felixconfigurations", calico: true, cols: [
+      ["Dataplane", (o) => esc(o.spec.bpfEnabled ? "eBPF" : o.spec.nftablesMode === "Enabled" ? "nftables" : "iptables")],
+      ["WireGuard", (o) => (o.spec.wireguardEnabled ? "On" : "Off")], ["Log", (o) => esc(o.spec.logSeverityScreen || "")]] },
     events: { title: "Events", kind: "Event", v: "v1", plural: "events", ns: true, cols: [
       ["Type", (o) => badge(o.type === "Warning" ? "Warning" : "Normal")], ["Reason", (o) => esc(o.reason)],
       ["Object", (o) => esc(`${o.involvedObject.kind}/${o.involvedObject.name}`)], ["Message", (o) => esc(o.message)]] },
@@ -147,6 +171,9 @@
       ["Workloads", [["Pods", "#/r/pods"], ["Deployments", "#/r/deployments"], ["StatefulSets", "#/r/statefulsets"], ["DaemonSets", "#/r/daemonsets"],
         ["Jobs", "#/r/jobs"], ["CronJobs", "#/r/cronjobs"], ["ConfigMaps", "#/r/configmaps"], ["Secrets", "#/r/secrets"]]],
       ["Networking", [["Services", "#/r/services"], ["Routes", "#/r/ingresses"], ["NetworkPolicies", "#/r/networkpolicies"]]],
+      ["Calico", [["IP pools", "#/r/ippools"], ["Global network policies", "#/r/globalnetworkpolicies"], ["Calico network policies", "#/r/calicopolicies"],
+        ["Global network sets", "#/r/globalnetworksets"], ["Host endpoints", "#/r/hostendpoints"], ["BGP peers", "#/r/bgppeers"],
+        ["BGP configuration", "#/r/bgpconfigurations"], ["Felix configuration", "#/r/felixconfigurations"]]],
       ["Storage", [["PersistentVolumeClaims", "#/r/pvcs"], ["PersistentVolumes", "#/r/pvs"], ["StorageClasses", "#/r/storageclasses"]]],
       ["Compute", [["Nodes", "#/r/nodes"], ["NodePools", "#/r/nodepools"]]],
       ["User Management", [["Users & Groups", "#/access"], ["RoleBindings", "#/r/rolebindings"], ["ClusterRoleBindings", "#/r/clusterrolebindings"],
@@ -260,7 +287,9 @@
     const filter = q.get("q") || "";
     let data;
     try { data = await k8s(listPath(r, state.ns)); } catch (e) {
-      view(header(r.title) + `<div class="empty">${esc(e.status === 403 ? "You don't have access to " + r.title + (r.ns && state.ns ? " in " + state.ns : "") + "." : e.message)}</div>`);
+      const why = e.status === 404 && r.calico ? "Calico is not the network plugin of this cluster (cni.plugin: kube-router)."
+        : e.status === 403 ? "You don't have access to " + r.title + (r.ns && state.ns ? " in " + state.ns : "") + "." : e.message;
+      view(header(r.title) + `<div class="empty">${esc(why)}</div>`);
       return;
     }
     let items = data.items || [];

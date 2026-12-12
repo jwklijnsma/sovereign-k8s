@@ -17,6 +17,7 @@ talks to is in `inventory/hosts.yml`.
 | `registry`, `control_plane`, `workers` | Sizes; `control_plane.count` is 1 or 3 |
 | `autoscale.*` | The `workers` NodePool: min/max, VM size, address range |
 | `kubernetes.*` | Pod and service CIDRs, DNS domain |
+| `cni.*` | Pod network: `kube-router` or `calico` with all its options; see [Pod network](networking.md) |
 | `identity.*` | First admin, self-service projects, extra Dex connectors; see [Identity](identity.md) |
 | `bundle_dir`, `bundle_public_key`, `state_dir` | Where the bundle, the trusted key and generated state live |
 

@@ -66,6 +66,10 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           RENDER_OUT="$RUNNER_TEMP/render" ansible-playbook tests/render-templates.yml
+      - name: Render again with Calico (eBPF, BGP peers, WireGuard, Typha, every option)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          RENDER_OUT="$RUNNER_TEMP/render-calico" EXPECT_CALICO=1 ansible-playbook tests/render-templates.yml -e @tests/render-calico.yml
       - name: Bundle signature round trip (sign, tamper, verify)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
