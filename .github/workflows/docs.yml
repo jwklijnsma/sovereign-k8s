@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -42,7 +42,7 @@ jobs:
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
     permissions:
       pages: write
       id-token: write
