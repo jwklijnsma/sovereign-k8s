@@ -10,11 +10,12 @@ talks to is in `inventory/hosts.yml`.
 | `proxmox.nodes` | Nodes to spread VMs over (round-robin); several nodes need shared storage |
 | `proxmox.storage`, `bridge`, `vlan`, `pool` | Where disks go, which bridge/VLAN, optional resource pool |
 | `proxmox.api_url`, `api_insecure` | Proxmox API for the in-cluster autoscaler |
-| `proxmox.vmid_base` | Template = base, registry = base+1, control plane = base+10…, workers = base+20… |
+| `proxmox.vmid_base` | VM template = base, registry = base+1, LXC template = base+2, control plane = base+10…, workers = base+20… |
+| `guest.type`, `guest.roles` | Machines as VMs (`vm`, safe, default) or LXC containers (`lxc`, light), per role if you like; see [VMs or LXC containers](guests.md) |
 | `network.*` | Subnet, gateway, DNS servers, search domain, `manage_etc_hosts` |
 | `api_vip`, `apps_vip` | HA addresses for the API and the router (Traefik) |
 | `vip.*` | Who holds them: `keepalived` (VRRP, like OpenShift) or `kube-vip`; see [HA addresses](ha.md) |
-| `template_build_ip` | Short-lived address while the template is built |
+| `template_build_ip` | Short-lived address while a template (VM or LXC) is built |
 | `registry`, `control_plane`, `workers` | Sizes; `control_plane.count` is 1 or 3 |
 | `autoscale.*` | The `workers` NodePool: min/max, VM size, address range |
 | `kubernetes.*` | Pod and service CIDRs, DNS domain |
@@ -27,7 +28,7 @@ talks to is in `inventory/hosts.yml`.
 `.work/state/<cluster>/` (keep it, back it up, keep it private):
 
 ```text
-ssh/id_ed25519            key for the VMs (user sk8s)
+ssh/id_ed25519            key for the VMs and containers (user sk8s)
 pki/ca.{crt,key}          services CA: registry, *.apps wildcard, Dex
 secrets/admin-password    the first admin's password
 secrets/...               console session key, OIDC client secret, kubeadm certificate key, Proxmox token

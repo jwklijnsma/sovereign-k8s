@@ -7,8 +7,9 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "${t:?}"' EXIT
 export SK8S_WORK="$t/build" SK8S_BUNDLE_VERSION=test SK8S_BUILD_COUNTRY=NL
-mkdir -p "$SK8S_WORK/bundle/os" "$SK8S_WORK/bundle/images" "$SK8S_WORK/bundle/bin"
+mkdir -p "$SK8S_WORK/bundle/os" "$SK8S_WORK/bundle/lxc" "$SK8S_WORK/bundle/images" "$SK8S_WORK/bundle/bin"
 echo vm > "$SK8S_WORK/bundle/os/debian-13-genericcloud-amd64.qcow2"
+echo ct > "$SK8S_WORK/bundle/lxc/debian-trixie-sk8s-lxc-amd64.tar.zst"
 echo img > "$SK8S_WORK/bundle/images/pause.tar"
 echo bin > "$SK8S_WORK/bundle/bin/kubeadm"
 echo "pause k8s/pause 3.10.1" > "$SK8S_WORK/images.txt"
@@ -17,6 +18,9 @@ echo "kubernetes v1.37.4 $(printf 'a%.0s' $(seq 40))" > "$SK8S_WORK/sources.txt"
 python3 "$repo/bundle/manifest.py" --versions "$repo/bundle/versions.env" --images "$SK8S_WORK/images.txt" \
   --digests "$SK8S_WORK/digests.txt" --sources "$SK8S_WORK/sources.txt" --out "$SK8S_WORK/bundle" \
   --bundle-version test --sk8s-version test --source-commit deadbeef
+python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["lxc_image"]["file"].endswith(".tar.zst"), m' \
+  "$SK8S_WORK/bundle/manifest.json" || { echo "FAIL: no lxc_image in the manifest"; exit 1; }
+echo "ok: manifest lists the LXC image"
 
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$t/key.pem" 2>/dev/null
 SK8S_SIGNING_KEY_FILE="$t/key.pem" "$repo/bundle/build.sh" sign >/dev/null

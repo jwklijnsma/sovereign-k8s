@@ -73,6 +73,10 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           RENDER_OUT="$RUNNER_TEMP/render-calico" EXPECT_CALICO=1 ansible-playbook tests/render-templates.yml -e @tests/render-calico.yml
+      - name: Render again with LXC container nodes (and a VM registry)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          RENDER_OUT="$RUNNER_TEMP/render-lxc" EXPECT_LXC=1 ansible-playbook tests/render-templates.yml -e @tests/render-lxc.yml
       - name: Bundle signature round trip (sign, tamper, verify)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"

@@ -1,10 +1,12 @@
 ---
-# Runs once, inside the template VM. Everything comes from the bundle: the
-# VM never needs the internet (apt sources are switched off).
+# Runs once, inside the template VM or container (sk8s_guest: vm | lxc).
+# Everything comes from the bundle: it never needs the internet (apt sources
+# are switched off).
 - name: Wait for cloud-init to finish
   ansible.builtin.command: cloud-init status --wait
   changed_when: false
   failed_when: false
+  when: sk8s_guest == 'vm'
 
 - name: Switch off the online apt sources (air-gapped)
   ansible.builtin.shell:
@@ -76,7 +78,9 @@
   loop: [/etc/sk8s/ca.crt, /usr/local/share/ca-certificates/sk8s-services-ca.crt]
   notify: Update CA certificates
 
+# In a container the Proxmox host loads them (roles/proxmox_lxc_host).
 - name: Kernel modules
+  when: sk8s_guest == 'vm'
   ansible.builtin.copy:
     dest: /etc/modules-load.d/sk8s.conf
     mode: "0644"
@@ -93,7 +97,19 @@
       wireguard
       xt_set
 
+# A container can only set its own network namespace's settings; the global
+# ones are set on the Proxmox host (roles/proxmox_lxc_host).
+- name: Kernel settings (container)
+  when: sk8s_guest == 'lxc'
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-sk8s.conf
+    mode: "0644"
+    content: |
+      net.ipv4.ip_forward = 1
+      net.ipv4.conf.all.rp_filter = 0
+
 - name: Kernel settings
+  when: sk8s_guest == 'vm'
   ansible.builtin.copy:
     dest: /etc/sysctl.d/90-sk8s.conf
     mode: "0644"
@@ -133,7 +149,7 @@
       {{ api_vip }} {{ sk8s_api_fqdn }}
       {{ registry.ip }} {{ sk8s_registry_fqdn }}
       {{ apps_vip }} {{ sk8s_oauth_fqdn }} {{ sk8s_console_fqdn }}
-  loop: [/etc/hosts, /etc/cloud/templates/hosts.debian.tmpl]
+  loop: "{{ ['/etc/hosts'] + (['/etc/cloud/templates/hosts.debian.tmpl'] if sk8s_guest == 'vm' else []) }}"
   when: network.manage_etc_hosts | bool
 
 - name: Services
@@ -141,7 +157,7 @@
     name: "{{ item }}"
     enabled: true
     daemon_reload: true
-  loop: [containerd, kubelet, qemu-guest-agent]
+  loop: "{{ ['containerd', 'kubelet'] + (['qemu-guest-agent'] if sk8s_guest == 'vm' else []) }}"
 
 - name: Keepalived stays off until a node is given a VIP (roles/keepalived)
   ansible.builtin.systemd_service:
@@ -171,12 +187,12 @@
   ansible.builtin.debug:
     msg: "{{ _ver.results | map(attribute='stdout_lines') | map('first') | list }}"
 
-- name: Generalize the VM (new machine-id and SSH host keys per clone) and power off
+- name: Generalize (new machine-id and SSH host keys per clone) and power off
   ansible.builtin.shell:
     cmd: |
       set -e
       rm -rf /opt/sk8s/debs
-      cloud-init clean --logs --seed
+      if command -v cloud-init >/dev/null; then cloud-init clean --logs --seed; fi
       truncate -s 0 /etc/machine-id
       rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*
       sync

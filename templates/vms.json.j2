@@ -1,4 +1,6 @@
-{#- Builds the VM list from cluster.yml. IPv4: the last octet counts up. -#}
+{#- Builds the machine list from cluster.yml. IPv4: the last octet counts up.
+    type: vm (QEMU/KVM) or lxc (container), from guest.type and guest.roles;
+    api: the Proxmox API path for it (qemu or lxc). -#}
 {%- macro ipadd(ip, n) -%}
 {%- set o = ip.split('.') -%}
 {{ o[0] }}.{{ o[1] }}.{{ o[2] }}.{{ (o[3] | int) + n }}
@@ -6,16 +8,25 @@
 {%- set nodes = proxmox.nodes -%}
 {%- set base = proxmox.vmid_base | int -%}
 {%- set vms = [] -%}
+{%- set gt = guest | default({}) -%}
+{%- set gr = gt.roles | default({}) -%}
+{%- set types = {} -%}
+{%- for r in ['registry', 'control_plane', 'workers'] -%}
+{%-   set _ = types.update({r: gr.get(r) or gt.type | default('vm')}) -%}
+{%- endfor -%}
 {%- set _ = vms.append({'name': cluster_name ~ '-registry', 'vmid': base + 1, 'ip': registry.ip, 'role': 'registry',
-      'cores': registry.cores, 'memory': registry.memory_mib, 'disk': registry.disk, 'node': nodes[0]}) -%}
+      'cores': registry.cores, 'memory': registry.memory_mib, 'disk': registry.disk, 'node': nodes[0],
+      'type': types.registry, 'api': 'lxc' if types.registry == 'lxc' else 'qemu'}) -%}
 {%- for i in range(control_plane.count | int) -%}
 {%-   set _ = vms.append({'name': cluster_name ~ '-cp-' ~ (i + 1), 'vmid': base + 10 + i, 'ip': ipadd(control_plane.first_ip, i),
         'role': 'control-plane', 'cores': control_plane.cores, 'memory': control_plane.memory_mib, 'disk': control_plane.disk,
-        'node': nodes[i % (nodes | length)]}) -%}
+        'node': nodes[i % (nodes | length)], 'type': types.control_plane,
+        'api': 'lxc' if types.control_plane == 'lxc' else 'qemu'}) -%}
 {%- endfor -%}
 {%- for i in range(workers.count | int) -%}
 {%-   set _ = vms.append({'name': cluster_name ~ '-worker-' ~ (i + 1), 'vmid': base + 20 + i, 'ip': ipadd(workers.first_ip, i),
         'role': 'worker', 'cores': workers.cores, 'memory': workers.memory_mib, 'disk': workers.disk,
-        'node': nodes[(i + (control_plane.count | int)) % (nodes | length)]}) -%}
+        'node': nodes[(i + (control_plane.count | int)) % (nodes | length)], 'type': types.workers,
+        'api': 'lxc' if types.workers == 'lxc' else 'qemu'}) -%}
 {%- endfor -%}
 {{ vms | to_json }}

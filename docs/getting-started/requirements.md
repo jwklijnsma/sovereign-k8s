@@ -8,7 +8,7 @@
 | Machine running Ansible | the Proxmox host itself, or any Linux box that can SSH to it as root; `ansible-core` ≥ 2.16, `openssl`, `python3` |
 | Addresses | one subnet with: API VIP, apps VIP, registry IP, one IP per control-plane node and fixed worker, a range for autoscaled workers, one short-lived address for building the template |
 | DNS (recommended) | `api.<cluster>.<domain>` → API VIP, `*.apps.<cluster>.<domain>` → apps VIP, `registry.<cluster>.<domain>` → registry IP. Without DNS, sovereign-k8s writes these names into `/etc/hosts` on every node; your own machine needs them too |
-| Resources (3 CP + 2 workers) | ≈ 22 vCPU, 46 GiB RAM, 360 GB disk, plus the autoscaled workers |
+| Resources (3 CP + 2 workers) | ≈ 22 vCPU, 46 GiB RAM, 360 GB disk, plus the autoscaled workers. With `guest.type: lxc` the nodes have no kernel of their own and need much less; see [VMs or LXC containers](../configuration/guests.md) |
 
 No collection, pip package or container image is downloaded on site: only `ansible.builtin` is used.
 
@@ -18,7 +18,7 @@ One Linux machine **in the EU/EEA** with internet access. A self-hosted GitHub r
 well (the `bundle` workflow uses one). It needs:
 
 ```bash
-apt install git make gcc libc6-dev libseccomp-dev docker.io mmdebstrap openssl curl python3 \
+apt install git make gcc libc6-dev libseccomp-dev docker.io mmdebstrap zstd openssl curl python3 \
   clang llvm libelf-dev zlib1g-dev libpcap-dev libssl-dev autoconf automake bison flex libcap-dev pkg-config
 apt install -t trixie-backports clang-21 llvm-21   # the LLVM version Calico pins
 ```
