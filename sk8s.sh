@@ -12,13 +12,13 @@ Usage: ./sk8s.sh <command> [args]
   bundle-import FILE   unpack and verify a bundle (sk8s-bundle-*.tar) into .work/bundle
   bundle-info          show what is in the unpacked bundle
   deploy [STAGE]       install or update the cluster; STAGE = template|vms|registry|kubernetes|addons
-  rebuild-template     build the golden VM template again (after a new bundle)
+  rebuild-template     build the golden template(s) again (after a new bundle)
   status               nodes, node pools and platform pods
   scale POOL N         set the number of machines of a NodePool
   autoscale POOL MIN MAX | off
   password             print the first admin's password
   kubeconfig           print the path of the break-glass admin kubeconfig
-  destroy              delete every VM of the cluster (asks for the cluster name)
+  destroy              delete every VM/container of the cluster (asks for the cluster name)
 
 Settings: group_vars/all/cluster.yml   Docs: docs/ or https://jwklijnsma.github.io/sovereign-k8s/
 EOF
@@ -56,7 +56,7 @@ p = m["provenance"]
 print(f"bundle {m['bundle_version']}  built {p['built_at']} in {p['country']} by {p['builder']} (commit {p.get('source_commit','?')[:12]})")
 for k, v in sorted(m["versions"].items()):
     print(f"  {k:26} {v}")
-print(f"  {len(m['images'])} images, OS image {m['os_image']['file']}")
+print(f"  {len(m['images'])} images, OS image {m['os_image']['file']}" + (f", LXC image {m['lxc_image']['file']}" if "lxc_image" in m else ", no LXC image"))
 EOF
     ;;
   deploy)

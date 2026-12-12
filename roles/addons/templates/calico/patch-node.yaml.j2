@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+{% set C = cni.calico %}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: calico-node
+  namespace: kube-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: calico-node
+          env:
+            # sovereign-k8s makes the pools itself (calicoctl, see calico-config.yaml)
+            - {name: NO_DEFAULT_POOLS, value: "true"}
+            - {name: IP_AUTODETECTION_METHOD, value: "{{ sk8s_calico_ip_autodetection }}"}
+            - {name: CLUSTER_TYPE, value: "{{ 'k8s,bgp' if C.backend == 'bird' else 'k8s' }}"}
+            - {name: FELIX_BPFENABLED, value: "{{ (C.dataplane == 'bpf') | lower }}"}
+            - {name: FELIX_NFTABLESMODE, value: "{{ 'Enabled' if C.dataplane == 'nftables' else 'Disabled' }}"}
+            - {name: FELIX_LOGSEVERITYSCREEN, value: "{{ C.log_severity }}"}
+            - {name: FELIX_PROMETHEUSMETRICSENABLED, value: "{{ C.prometheus_metrics | bool | lower }}"}

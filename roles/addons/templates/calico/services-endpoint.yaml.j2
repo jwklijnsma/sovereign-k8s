@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+# Calico talks to the API server directly (by VIP, so it works before
+# cluster DNS and without kube-proxy).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubernetes-services-endpoint
+  namespace: kube-system
+data:
+  KUBERNETES_SERVICE_HOST: "{{ api_vip }}"
+  KUBERNETES_SERVICE_PORT: "6443"

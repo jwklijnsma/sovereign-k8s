@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+# Calico's own manifest for {{ sk8s_manifest.images.calico.tag }} (from the bundle), with images from the
+# cluster registry and the sovereign-k8s settings on top.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - upstream.yaml
+  - services-endpoint.yaml
+images:
+{% for key, name in [('calico', 'quay.io/calico/calico'), ('calico-node', 'quay.io/calico/node'), ('calico-cni-plugins', 'quay.io/calico/third-party-cni-plugins')] %}
+  - name: {{ name }}
+    newName: {{ sk8s_registry }}/{{ sk8s_manifest.images[key].repo }}
+    newTag: "{{ sk8s_manifest.images[key].tag }}"
+{% endfor %}
+patches:
+  - path: patch-config.yaml
+  - path: patch-node.yaml
+  - path: patch-typha.yaml
