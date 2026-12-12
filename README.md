@@ -47,6 +47,10 @@ air-gapped site                                               ▼
   eBPF, nftables or iptables dataplane, BGP to your routers, VXLAN/IPIP, WireGuard encryption,
   Typha, LoadBalancer IPAM, host protection, global policies and tiers.
   [Pod network](docs/configuration/networking.md)
+- **Safe or light: VMs or LXC containers** — every node a QEMU/KVM VM with its own kernel
+  (default), or a privileged LXC container that shares the Proxmox kernel for a fraction of the
+  overhead; per role if you like (e.g. a container registry next to VM nodes).
+  [VMs or LXC containers](docs/configuration/guests.md)
 - **Autoscaling workers** — `NodePool` = MachineSet + ClusterAutoscaler: pending pods clone a
   worker VM from the golden template and join it through the QEMU guest agent (no SSH, no state
   file); idle workers are drained and deleted.

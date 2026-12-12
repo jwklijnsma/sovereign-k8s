@@ -10,8 +10,8 @@
 #   SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
 #
 # Steps (run one with: bundle/build.sh <step>): toolchain sources binaries
-# base images debs os manifest sign pack.  Needs: git make gcc (with static
-# libc and libseccomp-dev) docker mmdebstrap openssl python3 curl.
+# base images debs os lxc manifest sign pack.  Needs: git make gcc (with static
+# libc and libseccomp-dev) docker mmdebstrap zstd openssl python3 curl.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
@@ -312,6 +312,40 @@ step_os() {
   curl -fsSL "$OS_IMAGE_SUMS_URL" | grep " $f\$" | sed "s#  .*#  $OUT/os/$f#" | sha512sum -c -
 }
 
+step_lxc() {
+  log "LXC image (Debian $DEBIAN_SUITE root filesystem for container nodes)"
+  "$here/assert-eu-builder.sh"
+  mkdir -p "$OUT/lxc" "$W/lxc"
+  local f="$OUT/lxc/debian-$DEBIAN_SUITE-sk8s-lxc-amd64.tar.zst"
+  rm -f "$f"
+  # Clones of the LXC template get fresh SSH host keys on their first boot
+  # (the VM image does this with cloud-init).
+  cat > "$W/lxc/sk8s-ssh-hostkeys.service" <<'UNIT'
+[Unit]
+Description=sovereign-k8s: SSH host keys for this clone
+Before=ssh.service
+ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  # Proxmox configures the network (ifupdown2), hostname, DNS and the root
+  # SSH key of a Debian container; Ansible needs python3 and sudo.
+  sudo mmdebstrap --variant=minbase --mode=unshare --include="$LXC_PACKAGES" \
+    --aptopt='Acquire::Retries "3"' \
+    --customize-hook="copy-in $W/lxc/sk8s-ssh-hostkeys.service /etc/systemd/system" \
+    --customize-hook='chroot "$1" systemctl enable sk8s-ssh-hostkeys.service' \
+    --customize-hook='rm -rf "$1"/var/lib/apt/lists/* "$1"/var/cache/apt/archives/*.deb "$1"/etc/ssh/ssh_host_*' \
+    --customize-hook=': > "$1"/etc/machine-id' \
+    "$DEBIAN_SUITE" "$f" "$DEBIAN_MIRROR" "deb $DEBIAN_SECURITY_MIRROR $DEBIAN_SUITE-security main"
+  sudo chown "$(id -u):$(id -g)" "$f"
+  echo "  $(basename "$f") ($(du -h "$f" | cut -f1))"
+}
+
 step_manifest() {
   log "Manifest and image digests"
   # The digest each image gets when it is imported into a registry: pushed
@@ -358,7 +392,7 @@ step_pack() {
 
 mkdir -p "$W"
 case "${1:-all}" in
-  all) for s in toolchain sources binaries base images debs os manifest sign pack; do "step_$s"; done ;;
-  toolchain|sources|binaries|base|images|debs|os|manifest|sign|pack) "step_$1" ;;
+  all) for s in toolchain sources binaries base images debs os lxc manifest sign pack; do "step_$s"; done ;;
+  toolchain|sources|binaries|base|images|debs|os|lxc|manifest|sign|pack) "step_$1" ;;
   *) die "unknown step $1" ;;
 esac

@@ -24,7 +24,27 @@ proxmox:
   # API address the in-cluster autoscaler uses (https, port 8006).
   api_url: https://192.168.1.10:8006
   api_insecure: true          # self-signed Proxmox certificate
-  vmid_base: 4100             # template = vmid_base, registry +1, CPs +10.., workers +20..
+  vmid_base: 4100             # template = vmid_base, registry +1, LXC template +2, CPs +10.., workers +20..
+
+# What the cluster's machines are on Proxmox VE - safe or light:
+#   vm  - QEMU/KVM virtual machines (default, safest). Every node has its own
+#         kernel: a container escape stays inside that VM, the Proxmox host is
+#         not touched, and every pod network option works.
+#   lxc - privileged LXC containers (lightest). No kernel or firmware per
+#         node: far less RAM and CPU, smaller disks, nodes start in seconds.
+#         They share the Proxmox host's kernel and run without AppArmor and
+#         with all capabilities, so an escape from a pod is an escape to the
+#         host; sovereign-k8s also loads kernel modules and sets a few kernel
+#         settings on those Proxmox nodes. Calico's eBPF dataplane needs VMs.
+#         Details and the full list: docs/configuration/guests.md
+# Autoscaled workers are always VMs (they join through the QEMU guest agent).
+guest:
+  type: vm
+  # Per role, overriding guest.type, e.g. a light registry next to VM nodes:
+  #   roles: {registry: lxc}
+  # or light workers with a VM control plane:
+  #   roles: {registry: lxc, workers: lxc}
+  roles: {}
 
 network:
   cidr: 192.168.1.0/24
@@ -53,7 +73,7 @@ vip:
     unicast: true            # unicast VRRP between the nodes (no multicast needed)
     advert_int: 1
 
-# Short-lived VM used once to build the golden template.
+# Short-lived VM (and/or container) used once to build the golden template(s).
 template_build_ip: 192.168.1.59
 
 registry:
