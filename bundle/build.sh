@@ -120,9 +120,11 @@ build_calico() {
   cp -a "$SRC/libbpf" "$F/bpf-gpl/libbpf"
   touch "$F/bpf-gpl/.libbpf-$(git -C "$SRC/libbpf" describe --tags --exact-match 2>/dev/null || echo pinned)"
   make -s -j"$(nproc)" -C "$F/bpf-gpl/libbpf/src" BUILD_STATIC_ONLY=1 OBJDIR=amd64 EXTRA_CFLAGS=-fPIC
-  # BPF programs
-  make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 all
-  make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 all map-objs
+  # BPF programs. clang -target bpf doesn't search the multiarch include
+  # dir, where Debian keeps asm/types.h; Calico's build image links it.
+  local multiarch; multiarch=$(gcc -dumpmachine)
+  CPATH="/usr/include/$multiarch" make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 all
+  CPATH="/usr/include/$multiarch" make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 all map-objs
   cp "$F"/bpf-gpl/bin/*.o "$F"/bpf-apache/bin/*.o "$CB/bpf/"
   # Go binaries
   local cl="-s -w -buildid= -X github.com/projectcalico/calico/pkg/buildinfo.Version=$CALICO_VERSION"
@@ -168,7 +170,7 @@ step_binaries() {
   (cd "$SRC/coredns" && go build -ldflags "$ld -X github.com/coredns/coredns/coremain.GitCommit=$(git rev-parse --short HEAD)" -o "$B/coredns" .)
   (cd "$SRC/containerd" && make -s STATIC=1 BUILDTAGS="no_btrfs no_devmapper no_zfs" VERSION="$CONTAINERD_VERSION" \
      bin/containerd bin/containerd-shim-runc-v2 bin/ctr && cp bin/containerd bin/containerd-shim-runc-v2 bin/ctr "$B/")
-  (cd "$SRC/runc" && CGO_ENABLED=1 make -s static VERSION="${RUNC_VERSION#v}" && cp runc "$B/")
+  (cd "$SRC/runc" && CGO_ENABLED=1 make -s static RUNC_BUILDTAGS=-libpathrs VERSION="${RUNC_VERSION#v}" && cp runc "$B/")
   (cd "$SRC/cni-plugins" && ./build_linux.sh -ldflags "$ld" >/dev/null && cp bin/* "$OUT/cni/")
   (cd "$SRC/cri-tools" && go build -ldflags "$ld -X sigs.k8s.io/cri-tools/pkg/version.Version=$CRI_TOOLS_VERSION" -o "$B/crictl" ./cmd/crictl)
   (cd "$SRC/kube-router" && go build -ldflags "$ld -X github.com/cloudnativelabs/kube-router/v2/pkg/version.Version=$KUBE_ROUTER_VERSION" \
