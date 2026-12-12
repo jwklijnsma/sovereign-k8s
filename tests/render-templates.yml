@@ -61,6 +61,12 @@
         mode: "0600"
       loop: "{{ _tpls.files | map(attribute='path') | map('regex_replace', '^.*/roles/', '') | sort }}"
 
+    - name: The machine list (VM or LXC per machine)
+      ansible.builtin.copy:
+        content: "{{ sk8s_vms | to_nice_json }}"
+        dest: "{{ out }}/machines.json"
+        mode: "0600"
+
     - name: Check the result parses
       ansible.builtin.command:
         cmd: python3 {{ playbook_dir }}/check_rendered.py {{ out }}

@@ -13,6 +13,9 @@
   "os_image": {
     "file": "debian-13-genericcloud-amd64.qcow2"
   },
+  "lxc_image": {
+    "file": "debian-trixie-sk8s-lxc-amd64.tar.zst"
+  },
   "images": {
     "kube-apiserver": {
       "repo": "k8s/kube-apiserver",

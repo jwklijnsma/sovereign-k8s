@@ -65,5 +65,25 @@ if os.path.exists(calico_cfg) and os.environ.get("EXPECT_CALICO"):
         bad += 1
         print("FAIL kubeadm: eBPF dataplane must skip kube-proxy")
     print("calico checks done")
+# Machine list: VM or LXC per machine (guest.type / guest.roles).
+machines_file = os.path.join(out, "machines.json")
+if os.path.exists(machines_file):
+    with open(machines_file) as f:
+        machines = json.load(f)
+    want = "lxc" if os.environ.get("EXPECT_LXC") else "vm"
+    for m in machines:
+        expect = "vm" if (os.environ.get("EXPECT_LXC") and m["role"] == "registry") else want
+        api = "lxc" if expect == "lxc" else "qemu"
+        if m.get("type") != expect or m.get("api") != api:
+            bad += 1
+            print(f"FAIL machine {m['name']}: type {m.get('type')}/{m.get('api')}, want {expect}/{api}")
+    print(f"machines: {', '.join(m['name'] + '=' + m['type'] for m in machines)}")
+containerd = os.path.join(out, "node_base_templates_containerd-config.toml")
+if os.path.exists(containerd):
+    with open(containerd) as f:
+        cri = tomllib.loads(f.read())["plugins"]["io.containerd.cri.v1.runtime"]
+    if bool(cri.get("disable_apparmor")) != bool(os.environ.get("EXPECT_LXC")):
+        bad += 1
+        print(f"FAIL containerd disable_apparmor = {cri.get('disable_apparmor')}")
 print(f"{docs_seen} Kubernetes documents")
 sys.exit(1 if bad else 0)
