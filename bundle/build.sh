@@ -9,7 +9,7 @@
 #
 #   SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
 #
-# Steps (run one with: bundle/build.sh <step>): toolchain sources binaries
+# Steps (run some with: bundle/build.sh <step>...): toolchain sources binaries
 # base images debs os lxc manifest sign pack.  Needs: git make gcc (with static
 # libc and libseccomp-dev) docker mmdebstrap zstd openssl python3 curl.
 set -euo pipefail
@@ -120,9 +120,22 @@ build_calico() {
   cp -a "$SRC/libbpf" "$F/bpf-gpl/libbpf"
   touch "$F/bpf-gpl/.libbpf-$(git -C "$SRC/libbpf" describe --tags --exact-match 2>/dev/null || echo pinned)"
   make -s -j"$(nproc)" -C "$F/bpf-gpl/libbpf/src" BUILD_STATIC_ONLY=1 OBJDIR=amd64 EXTRA_CFLAGS=-fPIC
-  # BPF programs
-  make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 all
-  make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 all map-objs
+  # libbpf's headers as <bpf/...>, like in Calico's build image (private dir, not /usr)
+  make -s -C "$F/bpf-gpl/libbpf/src" install_headers DESTDIR="$CB/libbpf-headers" PREFIX=/ INCLUDEDIR=/include >/dev/null
+  # BPF programs. clang -target bpf doesn't search the multiarch include
+  # dir, where Debian keeps asm/types.h; Calico's build image links it.
+  local multiarch; multiarch=$(gcc -dumpmachine)
+  local bpf_cpath="$CB/libbpf-headers/include:/usr/include/$multiarch"
+  # The LLVM major version Calico pins (metadata.mk): its BPF code and llc
+  # flags depend on it. Debian 13 has it in trixie-backports (clang-21, llvm-21).
+  local llvm; llvm=$(sed -nE 's/^LLVM_VERSION=([0-9]+)\..*/\1/p' "$C/metadata.mk")
+  local llvm_bin="/usr/lib/llvm-$llvm/bin"
+  if [ ! -x "$llvm_bin/clang" ] || [ ! -x "$llvm_bin/llc" ]; then
+    die "Calico needs LLVM $llvm: apt install -t trixie-backports clang-$llvm llvm-$llvm"
+  fi
+  # clang and llc of that version first in PATH for both BPF builds
+  PATH="$llvm_bin:$PATH" CPATH="$bpf_cpath" make -s -j"$(nproc)" -C "$F/bpf-apache" ARCH=amd64 all
+  PATH="$llvm_bin:$PATH" CPATH="$bpf_cpath" make -s -j"$(nproc)" -C "$F/bpf-gpl" ARCH=amd64 all map-objs
   cp "$F"/bpf-gpl/bin/*.o "$F"/bpf-apache/bin/*.o "$CB/bpf/"
   # Go binaries
   local cl="-s -w -buildid= -X github.com/projectcalico/calico/pkg/buildinfo.Version=$CALICO_VERSION"
@@ -145,7 +158,8 @@ build_calico() {
   [ -x "$CB/bird" ] || die "BIRD did not build"
   (cd "$SRC/bird/obj" && ln -sf bird "$CB/bird6")
   # bpftool
-  make -s -j"$(nproc)" -C "$SRC/bpftool/src" >/dev/null && cp "$SRC/bpftool/src/bpftool" "$CB/bpftool"
+  make -s -j"$(nproc)" -C "$SRC/bpftool/src" >/dev/null || die "bpftool did not build (libssl-dev, libelf-dev, libcap-dev?)"
+  cp "$SRC/bpftool/src/bpftool" "$CB/bpftool"
   # Calico's own manifest for this tag (with Typha); sovereign-k8s layers its
   # settings on top with kustomize at deploy time.
   mkdir -p "$OUT/manifests/calico"
@@ -162,13 +176,18 @@ step_binaries() {
 
   (cd "$SRC/kubernetes" && make -s WHAT="cmd/kubeadm cmd/kubelet cmd/kubectl cmd/kube-apiserver cmd/kube-controller-manager cmd/kube-scheduler cmd/kube-proxy" \
      KUBE_BUILD_PLATFORMS=linux/amd64 && cp _output/local/bin/linux/amd64/kube* "$B/")
+  # kubeadm pulls the pause tag it was built with; a different tag in the
+  # bundle makes "kubeadm init" fail its preflight on an air-gapped node.
+  local want
+  want="$("$B/kubeadm" config images list --kubernetes-version "$KUBERNETES_VERSION" 2>/dev/null | sed -n 's|.*/pause:||p')"
+  [ "$want" = "$PAUSE_VERSION" ] || die "kubeadm $KUBERNETES_VERSION wants pause $want; set PAUSE_VERSION=$want in versions.env"
   CGO_ENABLED=1 gcc -Os -static -DVERSION="v$PAUSE_VERSION-sk8s" -o "$B/pause" "$SRC/kubernetes/build/pause/linux/pause.c"
   (cd "$SRC/etcd/server" && go build -ldflags "$ld" -o "$B/etcd" .)
   (cd "$SRC/etcd/etcdctl" && go build -ldflags "$ld" -o "$B/etcdctl" .)
   (cd "$SRC/coredns" && go build -ldflags "$ld -X github.com/coredns/coredns/coremain.GitCommit=$(git rev-parse --short HEAD)" -o "$B/coredns" .)
   (cd "$SRC/containerd" && make -s STATIC=1 BUILDTAGS="no_btrfs no_devmapper no_zfs" VERSION="$CONTAINERD_VERSION" \
      bin/containerd bin/containerd-shim-runc-v2 bin/ctr && cp bin/containerd bin/containerd-shim-runc-v2 bin/ctr "$B/")
-  (cd "$SRC/runc" && CGO_ENABLED=1 make -s static VERSION="${RUNC_VERSION#v}" && cp runc "$B/")
+  (cd "$SRC/runc" && CGO_ENABLED=1 make -s static RUNC_BUILDTAGS=-libpathrs VERSION="${RUNC_VERSION#v}" && cp runc "$B/")
   (cd "$SRC/cni-plugins" && ./build_linux.sh -ldflags "$ld" >/dev/null && cp bin/* "$OUT/cni/")
   (cd "$SRC/cri-tools" && go build -ldflags "$ld -X sigs.k8s.io/cri-tools/pkg/version.Version=$CRI_TOOLS_VERSION" -o "$B/crictl" ./cmd/crictl)
   (cd "$SRC/kube-router" && go build -ldflags "$ld -X github.com/cloudnativelabs/kube-router/v2/pkg/version.Version=$KUBE_ROUTER_VERSION" \
@@ -190,9 +209,10 @@ step_binaries() {
   for f in kubeadm kubelet kubectl containerd containerd-shim-runc-v2 ctr runc crictl registry regctl calicoctl; do cp "$B/$f" "$OUT/bin/"; done
 }
 
-rootfs() { # rootfs OUT.tar PACKAGES - a minimal Debian from the EU mirror
+rootfs() { # rootfs OUT.tar PACKAGES [HOOK] - a minimal Debian from the EU mirror
   sudo mmdebstrap --variant=minbase --include="$2" --mode=unshare \
     --aptopt='Acquire::Retries "3"' --customize-hook='rm -rf "$1"/var/lib/apt/lists/* "$1"/var/cache/apt/archives/*.deb' \
+    --customize-hook="${3:-true}" \
     "$DEBIAN_SUITE" "$1" "$DEBIAN_MIRROR" "deb $DEBIAN_SECURITY_MIRROR $DEBIAN_SUITE-security main"
 }
 
@@ -202,7 +222,10 @@ step_base() {
   rootfs "$W/base/base.tar" "ca-certificates,tzdata"
   rootfs "$W/base/base-net.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod"
   # calico-node: runit supervises felix, BIRD and confd, like upstream.
-  rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2"
+  # Debian's runit makes /etc/service a symlink; Calico ships it as a directory.
+  # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
+  rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64" \
+    'rm -f "$1/etc/service"'
   local env='ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
   docker import -c "$env" "$W/base/base.tar" "$IMG_PREFIX/base:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-net.tar" "$IMG_PREFIX/base-net:$BASE_TAG" >/dev/null
@@ -280,7 +303,7 @@ step_images() {
     "$CB/usr-bin:/usr/bin" "$CS/docker/calico/typha.cfg:/etc/calico/typha.cfg" "$CB/LICENSE:/licenses/LICENSE"
   IMAGE_EXTRA="ENV SVDIR=/etc/service/enabled" \
   image calico-node calico/node "$CALICO_VERSION" base-calico 0 cmd:start_runit \
-    "$CS/node/filesystem/etc:/etc" "$CS/node/filesystem/sbin:/usr/sbin" "$CS/node/filesystem/usr:/usr" \
+    "$CS/node/filesystem/etc:/etc" "$CS/node/filesystem/sbin:/usr/sbin" \
     "$CB/bpf:/usr/lib/calico/bpf" "$CB/calico-node:/usr/bin/calico" "$CB/mountns:/bin/mountns" \
     "$CB/bird:/bin/bird" "$CB/bird6:/bin/bird6" "$CB/bpftool:/bin/bpftool" \
     "$W/in-the-container:/in-the-container" "$CB/LICENSE:/licenses/LICENSE"
@@ -391,8 +414,11 @@ step_pack() {
 }
 
 mkdir -p "$W"
-case "${1:-all}" in
-  all) for s in toolchain sources binaries base images debs os lxc manifest sign pack; do "step_$s"; done ;;
-  toolchain|sources|binaries|base|images|debs|os|lxc|manifest|sign|pack) "step_$1" ;;
-  *) die "unknown step $1" ;;
-esac
+[ $# -gt 0 ] || set -- all
+[ "$*" = all ] && set -- toolchain sources binaries base images debs os lxc manifest sign pack
+for step in "$@"; do
+  case "$step" in
+    toolchain|sources|binaries|base|images|debs|os|lxc|manifest|sign|pack) "step_$step" ;;
+    *) die "unknown step $step" ;;
+  esac
+done

@@ -30,9 +30,14 @@
     dest: /opt/sk8s/debs/
     mode: "0644"
 
+# dpkg, not apt: the set is complete (every dependency is in it), and apt
+# without package lists fails on a large set of local files.
 - name: Install the packages offline
   ansible.builtin.shell:
-    cmd: set -o pipefail && apt-get install -y --no-download -o Dpkg::Options::=--force-confold /opt/sk8s/debs/*.deb 2>&1 | tail -5
+    cmd: >-
+      set -o pipefail &&
+      dpkg --skip-same-version --force-confold -i /opt/sk8s/debs/*.deb 2>&1 | tail -5 &&
+      dpkg --audit
     executable: /bin/bash
   environment:
     DEBIAN_FRONTEND: noninteractive
