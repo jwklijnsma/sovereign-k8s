@@ -13,6 +13,8 @@ lint:
 	shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh scripts/*.sh
 render:
 	ansible-playbook tests/render-templates.yml
+	EXPECT_CALICO=1 RENDER_OUT=/tmp/sk8s-render-calico ansible-playbook tests/render-templates.yml -e @tests/render-calico.yml
+	EXPECT_LXC=1 RENDER_OUT=/tmp/sk8s-render-lxc ansible-playbook tests/render-templates.yml -e @tests/render-lxc.yml
 bundle-test:
 	bash tests/bundle-roundtrip.sh
 docs:

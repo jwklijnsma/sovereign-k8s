@@ -8,9 +8,28 @@
       - network.cidr is search('/')
       - proxmox.nodes | length > 0
       - api_vip != apps_vip
+      - vip.provider in ['keepalived', 'kube-vip']
     fail_msg: >-
       cluster.yml: cluster_name must be a short DNS label, control_plane.count 1 or 3,
       network.cidr like 192.168.1.0/24, proxmox.nodes not empty, api_vip and apps_vip different.
+
+- name: Check the guest type (VMs or LXC containers)
+  ansible.builtin.assert:
+    that:
+      - (guest | default({})).type | default('vm') in ['vm', 'lxc']
+      - ((guest | default({})).roles | default({})).keys() | difference(['registry', 'control_plane', 'workers']) | length == 0
+      - ((guest | default({})).roles | default({})).values() | difference(['vm', 'lxc']) | length == 0
+    fail_msg: >-
+      cluster.yml: guest.type is vm or lxc; guest.roles may set registry, control_plane
+      and workers to vm or lxc.
+
+- name: LXC nodes and Calico's eBPF dataplane don't mix
+  ansible.builtin.assert:
+    that: not (sk8s_calico | bool and cni.calico.dataplane == 'bpf' and
+               (sk8s_vms | selectattr('type', 'equalto', 'lxc') | rejectattr('role', 'equalto', 'registry') | list | length > 0))
+    fail_msg: >-
+      Calico's eBPF dataplane loads its programs into the kernel of every node; LXC nodes share the
+      Proxmox host's kernel. Use VMs for the Kubernetes nodes, or cni.calico.dataplane iptables or nftables.
 
 - name: Make the state directories (keys, certificates, secrets)
   ansible.builtin.file:
@@ -72,6 +91,16 @@
       only bundles from an EU/EEA builder are accepted.
     quiet: true
 
+- name: Does the bundle have the LXC image?
+  ansible.builtin.assert:
+    that: sk8s_manifest.lxc_image is defined
+    fail_msg: >-
+      cluster.yml asks for LXC containers, but bundle {{ sk8s_manifest.bundle_version | default('?') }}
+      has no LXC root filesystem. Build a new bundle (bundle/build.sh all, or just the lxc step
+      before manifest/sign/pack) or use guest.type: vm.
+    quiet: true
+  when: sk8s_lxc | bool
+
 - name: SSH key for the cluster VMs
   ansible.builtin.command:
     cmd: ssh-keygen -q -t ed25519 -N '' -C sk8s-{{ cluster_name }} -f {{ sk8s_ssh_key | quote }}
@@ -83,11 +112,12 @@
     sk8s_console_client_secret: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/console-client-secret length=40 chars=ascii_letters,digits') }}"
     sk8s_session_key: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/console-session-key length=48 chars=ascii_letters,digits') }}"
     sk8s_certificate_key: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/kubeadm-certificate-key length=64 chars=hexdigits') | lower }}"
+    sk8s_vrrp_password: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/vrrp-password length=8 chars=ascii_letters,digits') }}"
   no_log: true
 
 - name: Show the plan
   ansible.builtin.debug:
     msg: >-
       {{ cluster_name }}: Kubernetes {{ sk8s_k8s_version }} from bundle {{ sk8s_manifest.bundle_version | default('?') }}
-      (built in {{ sk8s_manifest.provenance.country }}), VMs:
-      {{ sk8s_vms | map(attribute='name') | join(', ') }}
+      (built in {{ sk8s_manifest.provenance.country }}), machines:
+      {% for m in sk8s_vms %}{{ m.name }} ({{ m.type }}){{ ', ' if not loop.last else '' }}{% endfor %}

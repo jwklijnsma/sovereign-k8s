@@ -1,0 +1,3 @@
+---
+# vm or lxc: what the template being built is (set by roles/proxmox_template).
+sk8s_guest: vm

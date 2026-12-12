@@ -1,0 +1,55 @@
+---
+# Extra vars for the second render pass: Calico with (nearly) every option on.
+cni:
+  plugin: calico
+  calico:
+    dataplane: bpf
+    backend: bird
+    encapsulation: VXLANCrossSubnet
+    mtu: 1450
+    block_size: 26
+    nat_outgoing: true
+    ipam: host-local
+    ip_autodetection: "interface=ens18"
+    wireguard: true
+    wireguard_host_encryption: false
+    typha_replicas: 3
+    bpf:
+      external_service_mode: DSR
+      connect_time_lb: TCP
+      log_level: "Off"
+      kube_proxy_iptables_cleanup: true
+      xdp: true
+    bgp:
+      as_number: 64512
+      node_to_node_mesh: false
+      listen_port: 179
+      advertise_cluster_ips: true
+      external_ips: [192.168.10.0/24]
+      advertise_loadbalancer_ips: true
+      communities: [{name: k8s, value: "64512:100"}]
+      peers:
+        - {name: tor-a, peer_ip: 192.168.1.2, as_number: 64500}
+        - {name: tor-b, peer_ip: 192.168.1.3, as_number: 64500, node_selector: "rack == 'b'", extra: {keepOriginalNextHop: true}}
+    loadbalancer_pool: 192.168.1.192/27
+    loadbalancer_assign: AllServices
+    log_severity: Info
+    prometheus_metrics: true
+    floating_ips: Disabled
+    default_endpoint_to_host_action: Accept
+    auto_host_endpoints: true
+    extra_ip_pools:
+      - {name: dmz, cidr: 10.250.0.0/16, encapsulation: VXLAN, node_selector: "zone == 'dmz'"}
+    global_network_policies:
+      - apiVersion: projectcalico.org/v3
+        kind: GlobalNetworkPolicy
+        metadata: {name: allow-dns}
+        spec:
+          selector: all()
+          types: [Egress]
+          egress: [{action: Allow, protocol: UDP, destination: {ports: [53]}}]
+    global_network_sets: []
+    tiers: []
+    felix_extra: {routeRefreshInterval: 90s}
+    bgp_extra: {bindMode: NodeIP}
+    kube_controllers_extra: {}

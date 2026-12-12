@@ -53,7 +53,7 @@
     src: "{{ item }}.j2"
     dest: "{{ sk8s_addons_dir }}/{{ item }}"
     mode: "0600"
-  loop: "{{ sk8s_addons }}"
+  loop: "{{ ['00-namespaces.yaml'] + sk8s_addons }}"
 
 - name: Apply the namespaces and the NodePool CRD
   ansible.builtin.command: >-
@@ -67,6 +67,14 @@
   changed_when: true
   no_log: true
 
+- name: Apply the image policy first
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/05-image-policy.yaml"
+  changed_when: true
+
+- name: Calico
+  ansible.builtin.include_tasks: calico.yml
+  when: sk8s_calico | bool
+
 - name: Apply the addons
   ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/{{ item }}"
   loop: "{{ sk8s_addons }}"
@@ -76,9 +84,9 @@
   retries: 5
   delay: 10
 
-- name: Wait for the network (kube-router) and DNS
+- name: Wait for the network and DNS
   ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout=10m"
-  loop: [daemonset/kube-router, deployment/coredns]
+  loop: "{{ ([] if sk8s_calico else ['daemonset/kube-router']) + ['deployment/coredns'] }}"
   changed_when: false
 
 - name: Wait for the platform services

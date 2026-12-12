@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # {{ ansible_managed }}
-# Joins this VM to the cluster as a worker. Run by Ansible for the fixed
+# Joins this VM or container to the cluster as a worker. Run by Ansible for the fixed
 # workers and by sk8s-autoscaler (through the QEMU guest agent) for
 # autoscaled ones.
 #   sk8s-node-join --endpoint HOST:PORT --token ID.SECRET --ca-hash sha256:HEX
@@ -30,7 +30,7 @@ done
 if [ -f /etc/kubernetes/kubelet.conf ]; then
   echo "already joined"; exit 0
 fi
-hostnamectl set-hostname "$name"
+hostnamectl set-hostname "$name" 2>/dev/null || { echo "$name" > /etc/hostname; hostname "$name"; }
 ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 
 cfg=/etc/kubernetes/sk8s-join.yaml
