@@ -10,8 +10,23 @@ sk8s_console_fqdn: "console.{{ sk8s_apps_domain }}"
 sk8s_prefix: "{{ network.cidr.split('/')[1] }}"
 sk8s_template_vmid: "{{ proxmox.vmid_base | int }}"
 
-# Every VM of the cluster (registry, control plane, fixed workers).
+# Every machine of the cluster (registry, control plane, fixed workers), each
+# with type vm or lxc (guest.type / guest.roles in cluster.yml).
 sk8s_vms: "{{ lookup('ansible.builtin.template', sk8s_repo_dir + '/templates/vms.json.j2') | from_json }}"
+
+# VMs or LXC containers
+sk8s_guest_types: "{{ sk8s_vms | map(attribute='type') | unique | list }}"
+sk8s_lxc: "{{ 'lxc' in sk8s_guest_types }}"
+# The VM template is needed for VM nodes and for autoscaled workers (always VMs).
+sk8s_vm_template: "{{ 'vm' in sk8s_guest_types or (autoscale.enabled | bool) }}"
+sk8s_lxc_template_vmid: "{{ (proxmox.vmid_base | int) + 2 }}"
+# Bridge (and VLAN) part of a container's net0.
+sk8s_lxc_bridge: "bridge={{ proxmox.bridge }}{{ (',tag=' ~ proxmox.vlan) if proxmox.vlan else '' }}"
+# Proxmox nodes that run LXC nodes: they get the kernel modules and settings
+# the containers can't set themselves (roles/proxmox_lxc_host).
+sk8s_lxc_hosts: >-
+  {{ ((sk8s_vms | selectattr('type', 'equalto', 'lxc') | map(attribute='node') | list) + [proxmox.template_node])
+     | unique | list if (sk8s_lxc | bool) else [] }}
 
 # Versions and images in the bundle.
 sk8s_versions: "{{ sk8s_manifest.versions | default({}) }}"

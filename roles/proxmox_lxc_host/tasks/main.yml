@@ -1,0 +1,25 @@
+---
+# Kernel modules and global kernel settings on every Proxmox node that runs
+# LXC nodes of this cluster (they share its kernel). Runs on proxmox[0] and
+# reaches the other nodes of the Proxmox cluster over its root SSH trust,
+# like Proxmox itself does for migrations.
+- name: This node's name
+  ansible.builtin.command: hostname -s
+  register: _me
+  changed_when: false
+
+- name: Copy the preparation script
+  ansible.builtin.copy:
+    src: sk8s-lxc-host.sh
+    dest: /root/sk8s-lxc-host.sh
+    mode: "0700"
+
+- name: Prepare the Proxmox nodes
+  ansible.builtin.shell:
+    cmd: >-
+      {% if item == _me.stdout %}bash /root/sk8s-lxc-host.sh
+      {% else %}ssh -o BatchMode=yes root@{{ item | quote }} bash -s < /root/sk8s-lxc-host.sh{% endif %}
+    executable: /bin/bash
+  loop: "{{ sk8s_lxc_hosts }}"
+  register: _prep
+  changed_when: true

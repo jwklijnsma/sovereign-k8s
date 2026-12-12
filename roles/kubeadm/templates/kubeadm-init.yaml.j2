@@ -81,4 +81,10 @@ kind: KubeProxyConfiguration
 mode: {{ cni.calico.dataplane }}
 clusterCIDR: {{ kubernetes.pod_cidr }}
 metricsBindAddress: 0.0.0.0:10249
+{% if sk8s_lxc | bool %}
+# LXC nodes share the Proxmox kernel: the conntrack table size is global and
+# set on the host (roles/proxmox_lxc_host); kube-proxy leaves it alone.
+conntrack:
+  maxPerCore: 0
+{% endif %}
 {% endif %}
