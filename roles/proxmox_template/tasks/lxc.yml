@@ -18,14 +18,26 @@
     fail_msg: "VMID {{ sk8s_lxc_template_vmid }} (proxmox.vmid_base + 2) is a VM, not the LXC template; change proxmox.vmid_base."
     quiet: true
 
-- name: Remove the old LXC template (rebuild)
-  ansible.builtin.command: pvesh delete /nodes/{{ _lxctpl[0].node }}/lxc/{{ sk8s_lxc_template_vmid }} --purge 1
-  when: _lxctpl | length > 0 and (sk8s_rebuild_template | bool)
-  changed_when: true
-
+# A container with the template's VMID that is not a template is a build
+# that did not finish: it is replaced like on a rebuild.
 - name: LXC template status
   ansible.builtin.set_fact:
-    sk8s_lxc_template_needed: "{{ _lxctpl | length == 0 or (sk8s_rebuild_template | bool) }}"
+    sk8s_lxc_template_needed: >-
+      {{ _lxctpl | length == 0 or (sk8s_rebuild_template | bool) or (_lxctpl[0].template | default(0) | int) != 1 }}
+
+- name: Stop an unfinished template container
+  ansible.builtin.command: pvesh create /nodes/{{ _lxctpl[0].node }}/lxc/{{ sk8s_lxc_template_vmid }}/status/stop
+  when: _lxctpl | length > 0 and sk8s_lxc_template_needed | bool and _lxctpl[0].status | default('') == 'running'
+  changed_when: true
+
+- name: Remove the old LXC template
+  ansible.builtin.command: pvesh delete /nodes/{{ _lxctpl[0].node }}/lxc/{{ sk8s_lxc_template_vmid }} --purge 1
+  when: _lxctpl | length > 0 and sk8s_lxc_template_needed | bool
+  register: _dellxc
+  retries: 10
+  delay: 3
+  until: _dellxc.rc == 0
+  changed_when: true
 
 - name: Build the LXC template
   when: sk8s_lxc_template_needed | bool
