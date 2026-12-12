@@ -9,7 +9,7 @@
 #
 #   SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
 #
-# Steps (run one with: bundle/build.sh <step>): toolchain sources binaries
+# Steps (run some with: bundle/build.sh <step>...): toolchain sources binaries
 # base images debs os manifest sign pack.  Needs: git make gcc (with static
 # libc and libseccomp-dev) docker mmdebstrap openssl python3 curl.
 set -euo pipefail
@@ -371,8 +371,11 @@ step_pack() {
 }
 
 mkdir -p "$W"
-case "${1:-all}" in
-  all) for s in toolchain sources binaries base images debs os manifest sign pack; do "step_$s"; done ;;
-  toolchain|sources|binaries|base|images|debs|os|manifest|sign|pack) "step_$1" ;;
-  *) die "unknown step $1" ;;
-esac
+[ $# -gt 0 ] || set -- all
+[ "$*" = all ] && set -- toolchain sources binaries base images debs os manifest sign pack
+for step in "$@"; do
+  case "$step" in
+    toolchain|sources|binaries|base|images|debs|os|manifest|sign|pack) "step_$step" ;;
+    *) die "unknown step $step" ;;
+  esac
+done
