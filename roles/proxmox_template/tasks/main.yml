@@ -13,14 +13,25 @@
   ansible.builtin.set_fact:
     _tpl: "{{ _res.stdout | from_json | selectattr('vmid', 'equalto', sk8s_template_vmid | int) | list }}"
 
-- name: Remove the old template (rebuild)
-  ansible.builtin.command: pvesh delete /nodes/{{ _tpl[0].node }}/qemu/{{ sk8s_template_vmid }} --purge 1
-  when: _tpl | length > 0 and (sk8s_rebuild_template | bool)
-  changed_when: true
-
+# A VM with the template's VMID that is not a template is a build that
+# did not finish: it is replaced like on a rebuild.
 - name: Template status
   ansible.builtin.set_fact:
-    sk8s_template_needed: "{{ _tpl | length == 0 or (sk8s_rebuild_template | bool) }}"
+    sk8s_template_needed: "{{ _tpl | length == 0 or (sk8s_rebuild_template | bool) or (_tpl[0].template | default(0) | int) != 1 }}"
+
+- name: Stop an unfinished template VM
+  ansible.builtin.command: pvesh create /nodes/{{ _tpl[0].node }}/qemu/{{ sk8s_template_vmid }}/status/stop
+  when: _tpl | length > 0 and sk8s_template_needed | bool and _tpl[0].status | default('') == 'running'
+  changed_when: true
+
+- name: Remove the old template
+  ansible.builtin.command: pvesh delete /nodes/{{ _tpl[0].node }}/qemu/{{ sk8s_template_vmid }} --purge 1
+  when: _tpl | length > 0 and sk8s_template_needed | bool
+  register: _deltpl
+  retries: 10
+  delay: 3
+  until: _deltpl.rc == 0
+  changed_when: true
 
 - name: Build the template
   when: sk8s_template_needed | bool
