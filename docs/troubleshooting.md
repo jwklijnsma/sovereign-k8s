@@ -113,7 +113,7 @@ Check:
 openssl s_client -connect oauth.apps.<cluster>.<domain>:443 -servername oauth.apps.<cluster>.<domain> </dev/null
 kubectl -n sk8s-auth logs deploy/dex
 kubectl -n sk8s-console logs deploy/sk8s-console
-kubectl -n sk8s-ingress logs deploy/traefik
+kubectl -n sk8s-ingress logs -l app=traefik
 ```
 
 ## `kubectl logs` or `exec` fails with an x509 error for a node
