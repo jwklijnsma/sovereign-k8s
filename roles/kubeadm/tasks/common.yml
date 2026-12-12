@@ -10,3 +10,10 @@
     src: kube-vip.yaml.j2
     dest: /etc/kubernetes/manifests/kube-vip.yaml
     mode: "0600"
+  when: not (sk8s_keepalived | bool)
+
+- name: No kube-vip when keepalived holds the VIPs
+  ansible.builtin.file:
+    path: /etc/kubernetes/manifests/kube-vip.yaml
+    state: absent
+  when: sk8s_keepalived | bool

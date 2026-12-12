@@ -1,0 +1,60 @@
+# {{ ansible_managed }}
+{% set iface = ansible_default_ipv4.interface | default('eth0') %}
+{% set me = sk8s_vms | selectattr('name', 'equalto', inventory_hostname) | first %}
+global_defs {
+    router_id {{ inventory_hostname }}
+    enable_script_security
+    script_user root
+    vrrp_garp_master_refresh 60
+}
+
+vrrp_script chk_api {
+    script "/usr/local/sbin/sk8s-check-api"
+    interval 2
+    timeout 3
+    fall 3
+    rise 2
+    weight -50
+}
+
+vrrp_script chk_ingress {
+    script "/usr/local/sbin/sk8s-check-ingress"
+    interval 2
+    timeout 3
+    fall 3
+    rise 2
+    weight -50
+}
+{% for inst in [
+     {'name': 'api', 'on': sk8s_ka_api | bool, 'role': 'control-plane', 'vip': api_vip, 'vrid': vip.keepalived.router_id_api, 'check': 'chk_api'},
+     {'name': 'apps', 'on': sk8s_ka_apps | bool, 'role': sk8s_ingress_role, 'vip': apps_vip, 'vrid': vip.keepalived.router_id_apps, 'check': 'chk_ingress'},
+   ] if inst.on %}
+{%   set members = sk8s_vms | selectattr('role', 'equalto', inst.role) | list %}
+{%   set index = members | map(attribute='name') | list %}
+
+vrrp_instance sk8s_{{ cluster_name | replace('-', '_') }}_{{ inst.name }} {
+    state BACKUP
+    interface {{ iface }}
+    virtual_router_id {{ inst.vrid | int }}
+    priority {{ 150 - (index.index(inventory_hostname) if inventory_hostname in index else 0) }}
+    advert_int {{ vip.keepalived.advert_int | int }}
+    authentication {
+        auth_type PASS
+        auth_pass {{ hostvars['localhost'].sk8s_vrrp_password | default('sk8s') }}
+    }
+{%   if vip.keepalived.unicast | bool %}
+    unicast_src_ip {{ me.ip }}
+    unicast_peer {
+{%     for m in members if m.name != inventory_hostname %}
+        {{ m.ip }}
+{%     endfor %}
+    }
+{%   endif %}
+    virtual_ipaddress {
+        {{ inst.vip }}/{{ sk8s_prefix }} dev {{ iface }}
+    }
+    track_script {
+        {{ inst.check }}
+    }
+}
+{% endfor %}

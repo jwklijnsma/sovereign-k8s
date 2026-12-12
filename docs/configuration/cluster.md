@@ -12,7 +12,8 @@ talks to is in `inventory/hosts.yml`.
 | `proxmox.api_url`, `api_insecure` | Proxmox API for the in-cluster autoscaler |
 | `proxmox.vmid_base` | Template = base, registry = base+1, control plane = base+10…, workers = base+20… |
 | `network.*` | Subnet, gateway, DNS servers, search domain, `manage_etc_hosts` |
-| `api_vip`, `apps_vip` | kube-vip addresses for the API and the router (Traefik) |
+| `api_vip`, `apps_vip` | HA addresses for the API and the router (Traefik) |
+| `vip.*` | Who holds them: `keepalived` (VRRP, like OpenShift) or `kube-vip`; see [HA addresses](ha.md) |
 | `template_build_ip` | Short-lived address while the template is built |
 | `registry`, `control_plane`, `workers` | Sizes; `control_plane.count` is 1 or 3 |
 | `autoscale.*` | The `workers` NodePool: min/max, VM size, address range |

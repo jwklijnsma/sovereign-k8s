@@ -1,0 +1,3 @@
+#!/bin/sh
+# keepalived health check: the local API server answers /readyz.
+exec curl -fsk --max-time 2 -o /dev/null https://127.0.0.1:6443/readyz
