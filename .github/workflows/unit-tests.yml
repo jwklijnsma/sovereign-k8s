@@ -171,7 +171,7 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/venv"
           . "$RUNNER_TEMP/venv/bin/activate"
-          pip install -q pytest pyyaml ruff
+          pip install -q pytest pyyaml "ruff==0.17.7"
       - name: ruff
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
