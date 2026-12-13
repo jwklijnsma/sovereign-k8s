@@ -10,3 +10,4 @@ __pycache__/
 .DS_Store
 /sk8s-console
 /sk8s-autoscaler
+reports/
