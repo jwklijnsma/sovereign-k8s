@@ -13,6 +13,11 @@
       set -euo pipefail
       f=/etc/pve/nodes/{{ item.node }}/lxc/{{ item.vmid }}.conf
       [ -f "$f" ] || { echo "no $f" >&2; exit 1; }
+      # The modules go to usr/lib/modules: in Debian 13 (merged /usr) lib is a
+      # symlink, and LXC refuses to mount through it. Drop the old entry.
+      if grep -qx 'lxc.mount.entry: /lib/modules lib/modules none bind,ro,create=dir' "$f"; then
+        sed -i '\|^lxc.mount.entry: /lib/modules lib/modules |d' "$f"; echo "added: fixed modules mount"
+      fi
       while IFS= read -r line; do
         # Proxmox may write "key: " with a trailing space when it saves the file.
         awk -v l="$line" '{ sub(/[ \t]+$/, "") } $0 == l { found = 1 } END { exit !found }' "$f" \
@@ -23,7 +28,7 @@
       lxc.cgroup2.devices.allow: a
       lxc.mount.auto: proc:rw sys:rw
       lxc.mount.entry: /dev/kmsg dev/kmsg none defaults,bind,create=file
-      lxc.mount.entry: /lib/modules lib/modules none bind,ro,create=dir
+      lxc.mount.entry: /lib/modules usr/lib/modules none bind,ro,create=dir
       EOF
     executable: /bin/bash
   loop: "{{ _lxc_targets }}"
