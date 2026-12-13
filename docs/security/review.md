@@ -39,6 +39,7 @@ Status: **Fixed** (in this change, with a test), **Accepted** (residual risk, do
 | SK8S-SEC-021 | sk8s-operator (PR #35) is bound to cluster-admin | P2 | Open (in PR #35) |
 | SK8S-SEC-022 | Kubelet hardening relied on kubeadm defaults | P3 | Fixed |
 | SK8S-SEC-023 | Join tokens are passed as command-line arguments on nodes | P3 | Accepted |
+| SK8S-SEC-025 | Console used js-yaml 4.1.0 (prototype pollution and DoS in merge keys, GHSA-mh29-5h37-fv8m) | P2 | Fixed |
 | SK8S-SEC-024 | CI tested and released with the Go 1.24 standard library (31 known vulnerabilities); the bundle ships Go 1.27.5 | P2 | Fixed |
 
 ## Findings
@@ -246,6 +247,15 @@ short-lived, single-purpose, and `no_log` keeps them out of Ansible output.
 - **Fix:**
   - **Same toolchain:** `go.mod` gets `toolchain go1.27.5`, and govulncheck runs with the bundle's `GO_VERSION`.
   - **Moving together:** Renovate updates both in one PR, and `tests/check_security.py` fails if they differ.
+
+### SK8S-SEC-025: js-yaml in the console
+
+- **Evidence:** found by the new `npm audit` step. js-yaml 4.0.0–4.3.1 has prototype pollution through merge keys
+  (`<<`) and quadratic CPU use (GHSA-mh29-5h37-fv8m and four related advisories). The console parses YAML that
+  users paste (Import YAML, the YAML tab).
+- **Impact:** limited. Parsing happens in the user's own browser, on YAML the user pastes. A crafted manifest shared
+  with an admin could still pollute prototypes in the console page.
+- **Fix:** js-yaml 4.3.3, and `web/static` rebuilt. `npm audit --audit-level=high` in CI keeps it that way.
 
 ## Tests run
 

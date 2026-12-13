@@ -15,6 +15,7 @@
 | 2026-12-13 | SEC-012, SEC-022 | security-context regression test; explicit kubelet hardening | `tests/check_security.py` | — |
 | 2026-12-13 | SEC-013, SEC-014 | actions pinned to commit SHAs (Renovate keeps them); govulncheck, npm audit, gitleaks in CI | `tests/check_security.py`, CI `security` job | — |
 | 2026-12-13 | SEC-024 | `toolchain go1.27.5` in go.mod; govulncheck on the bundle's Go; Renovate groups both | `tests/check_security.py` | — |
+| 2026-12-13 | SEC-025 | js-yaml 4.1.0 → 4.3.3 in the console; `web/static` rebuilt | `npm audit`, Vitest, type check | found by the new CI scan |
 | 2026-12-13 | A.8.17 | `time.ntp_servers` for nodes; preflight warning | ansible-lint, renders | new package `systemd-timesyncd` in the next bundle |
 
 ## Rolling this out to an existing cluster
