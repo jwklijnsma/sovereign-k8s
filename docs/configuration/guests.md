@@ -97,6 +97,7 @@ lxc.cgroup2.devices.allow: a
 lxc.mount.auto: proc:rw sys:rw
 lxc.mount.entry: /dev/kmsg dev/kmsg none defaults,bind,create=file
 lxc.mount.entry: /lib/modules usr/lib/modules none bind,ro,create=dir
+lxc.mount.entry: /boot boot none bind,ro,create=dir
 ```
 
 Swap is off (`--swap 0`), and kube-proxy (Calico `iptables`/`nftables`) leaves the conntrack table
