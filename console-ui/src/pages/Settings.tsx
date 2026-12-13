@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  Alert, Card, CardBody, CardHeader, CardTitle, DescriptionList, DescriptionListDescription, DescriptionListGroup, DescriptionListTerm,
+  Alert, Button, Card, CardBody, CardHeader, CardTitle, DescriptionList, DescriptionListDescription, DescriptionListGroup, DescriptionListTerm,
   Flex, FlexItem, Grid, GridItem, Label, LabelGroup, Switch, Tab, TabTitleText, Tabs, Title,
 } from "@patternfly/react-core";
 import { CheckCircleIcon, ExclamationCircleIcon, InProgressIcon } from "@patternfly/react-icons";
@@ -8,7 +8,8 @@ import { k8s, mergePatch } from "../api";
 import { useLoad } from "../hooks";
 import { cond } from "../resources";
 import { useApp } from "../state";
-import { age } from "../util";
+import { age, updateView } from "../util";
+import { UpdateClusterModal } from "../components/Modals";
 import { go } from "../router";
 import { DataTable } from "../components/DataTable";
 import { Loading, PageHeader, Section } from "../components/Layout";
@@ -35,7 +36,43 @@ const coMessage = (co: any) => {
   return "";
 };
 
-function Details({ cv, cos }: { cv: any; cos: any[] }) {
+// Update card: what the installer host offers, the running update, or why
+// nothing can be offered.
+function UpdatePanel({ cv, reload }: { cv: any; reload: () => void }) {
+  const { me, modal } = useApp();
+  const u = updateView(cv);
+  const current = cv?.status?.desired?.version || "unknown";
+  const ask = () => modal(<UpdateClusterModal current={current} update={u.available} onDone={reload} />);
+  const admin = !!me?.isClusterAdmin;
+  if (u.state === "Running")
+    return <Alert isInline variant="info" customIcon={<InProgressIcon />} className="pf-v6-u-mt-md" title={`Updating to ${u.target}`}>
+      <span className="sk8s-mono sk8s-small">{u.message}</span></Alert>;
+  const failed = u.state === "Failed" && u.target !== current;
+  return <>
+    {failed && <Alert isInline variant="danger" className="pf-v6-u-mt-md" title={`Update to ${u.target} failed`}
+      actionLinks={u.available?.version === u.target && admin ? <Button variant="link" isInline onClick={ask}>Try again</Button> : undefined}>{u.message}</Alert>}
+    {u.agent === "none" ? (
+      <Alert isInline isPlain variant="info" className="pf-v6-u-mt-md" title="Updates come as signed bundles">
+        Import a new bundle on the installer host with <span className="sk8s-mono">./sk8s.sh bundle-import</span>. To update from here,
+        run <span className="sk8s-mono">./sk8s.sh update-agent install</span> there once; without it, run <span className="sk8s-mono">./sk8s.sh deploy</span> yourself.
+      </Alert>
+    ) : u.agent === "stale" ? (
+      <Alert isInline variant="warning" className="pf-v6-u-mt-md" title="The update agent is not reporting">
+        Nothing from the installer host for {age(cv?.status?.update?.heartbeat)}. Check <span className="sk8s-mono">systemctl status sk8s-update-agent</span> there.
+      </Alert>
+    ) : u.available && !failed ? (
+      <Alert isInline variant="custom" className="pf-v6-u-mt-md" title={`Update available: ${u.available.version}`}
+        actionLinks={admin ? <Button variant="primary" onClick={ask}>Update</Button> : <span className="sk8s-muted sk8s-small">A cluster-admin can update.</span>}>
+        {u.available.kubernetes && <>Kubernetes {u.available.kubernetes}, </>}built in {u.available.builtIn || "?"}
+        {u.available.builtAt && <> on {new Date(u.available.builtAt).toLocaleString()}</>}; imported and verified on the installer host.
+      </Alert>
+    ) : !failed && (
+      <div className="sk8s-small sk8s-muted pf-v6-u-mt-md">No newer bundle on the installer host. Import one with <span className="sk8s-mono">./sk8s.sh bundle-import</span> to update.</div>
+    )}
+  </>;
+}
+
+function Details({ cv, cos, reload }: { cv: any; cos: any[]; reload: () => void }) {
   const { config, me } = useApp();
   const { data: vap } = useLoad(() => k8s("/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicies").catch(() => null), []);
   const { data: version } = useLoad(() => k8s("/version").catch(() => ({})), []);
@@ -43,6 +80,7 @@ function Details({ cv, cos }: { cv: any; cos: any[] }) {
   const st = cv?.status || {};
   const ok = cos.filter((c) => coStatus(c) === "Available").length;
   const progressing = cond(cv, "Progressing") === "True", failing = cond(cv, "Failing") === "True";
+  const upd = updateView(cv);
   return (
     <Grid hasGutter>
       <GridItem>
@@ -55,7 +93,8 @@ function Details({ cv, cos }: { cv: any; cos: any[] }) {
             <FlexItem>
               <div className="sk8s-muted sk8s-small">Update status</div>
               <div className="sk8s-cv-status">
-                {failing ? <><ExclamationCircleIcon className="sk8s-bad" /> Failing</> : progressing ? <><InProgressIcon /> Rolling out</> : <><CheckCircleIcon className="sk8s-ok" /> Up to date</>}
+                {failing ? <><ExclamationCircleIcon className="sk8s-bad" /> Failing</> : upd.state === "Running" ? <><InProgressIcon /> Updating</> : progressing ? <><InProgressIcon /> Rolling out</>
+                  : upd.available ? <><ExclamationCircleIcon className="sk8s-warn" /> Update available</> : <><CheckCircleIcon className="sk8s-ok" /> Up to date</>}
               </div>
               <div className="sk8s-small sk8s-muted">{(st.conditions || []).find((c: any) => c.type === (failing ? "Failing" : "Progressing"))?.message}</div>
             </FlexItem>
@@ -68,9 +107,7 @@ function Details({ cv, cos }: { cv: any; cos: any[] }) {
               <div className="sk8s-cv-status">{cv?.spec?.channel || "stable"}</div>
             </FlexItem>
           </Flex>
-          <Alert isInline isPlain variant="info" className="pf-v6-u-mt-md" title="Updates come as signed bundles">
-            Build a new bundle on the EU builder, then run <span className="sk8s-mono">./sk8s.sh bundle-import</span> and <span className="sk8s-mono">./sk8s.sh deploy</span>. The cluster operators then roll the new version out; their progress shows here.
-          </Alert>
+          <UpdatePanel cv={cv} reload={reload} />
         </CardBody></Card>
       </GridItem>
       <GridItem lg={6}>
@@ -174,7 +211,7 @@ export function Settings({ tab }: { tab?: string }) {
       </Tabs>
       <Section fill>
         {!data ? <Loading /> : !data.cv && active !== "details" ? <Alert isInline variant="info" title="sk8s-operator is not running yet">Deploy the addons with ./sk8s.sh deploy addons.</Alert> : <>
-          {active === "details" && <Details cv={data.cv} cos={data.cos} />}
+          {active === "details" && <Details cv={data.cv} cos={data.cos} reload={reload} />}
           {active === "clusteroperators" && <Operators cos={data.cos} />}
           {active === "configuration" && <Configuration cv={data.cv} cos={data.cos} reload={reload} />}
         </>}

@@ -342,18 +342,56 @@ func (p *Platform) writeVersion(ctx context.Context, cv kube.Object, allOK, degr
 	if len(progressing) > 0 {
 		msg = fmt.Sprintf("Working towards %s: %d of %d done (%s rolling out)", version, total-len(progressing), total, strings.Join(progressing, ", "))
 	}
-	conds = setCondition(conds, Condition{Type: "Progressing", Status: tf(len(progressing) > 0), Reason: "AsExpected", Message: msg}, now)
-	failMsg := ""
+	avail, upd := p.updateInfo(ctx, version)
+	running := upd["state"] == "Running"
+	if running {
+		msg = fmt.Sprintf("Updating to %s: %s", upd["target"], upd["message"])
+	}
+	conds = setCondition(conds, Condition{Type: "Progressing", Status: tf(len(progressing) > 0 || running), Reason: "AsExpected", Message: msg}, now)
+	failing, failMsg, failReason := degraded, "", "AsExpected"
 	if degraded {
 		failMsg = "One or more cluster operators are degraded"
 	}
-	conds = setCondition(conds, Condition{Type: "Failing", Status: tf(degraded), Reason: "AsExpected", Message: failMsg}, now)
+	if upd["state"] == "Failed" && upd["target"] != version {
+		failing, failReason = true, "UpdateFailed"
+		failMsg = fmt.Sprintf("Update to %s failed: %s", upd["target"], upd["message"])
+	}
+	conds = setCondition(conds, Condition{Type: "Failing", Status: tf(failing), Reason: failReason, Message: failMsg}, now)
 	return p.M.UpdateStatus(ctx, cv, map[string]any{
-		"desired":    map[string]any{"version": version, "channels": []string{"stable"}},
-		"history":    hist,
-		"conditions": conds,
-		"components": versions,
+		"desired":          map[string]any{"version": version, "channels": []string{"stable"}},
+		"history":          hist,
+		"conditions":       conds,
+		"components":       versions,
+		"availableUpdates": avail,
+		"update":           upd,
 	})
+}
+
+// UpdateConfigMap is written by the update agent on the installer host
+// (./sk8s.sh update-agent): the bundle it has imported and verified, and the
+// state of an update it is running. The cluster cannot update itself (that
+// needs the Proxmox API and kubeadm on every node), so the console's Update
+// button only sets spec.desiredUpdate and the agent does the work.
+const UpdateConfigMap = "sk8s-update"
+
+func (p *Platform) updateInfo(ctx context.Context, current string) ([]any, map[string]any) {
+	avail, upd := []any{}, map[string]any{}
+	cm, err := p.M.Get(ctx, kube.Object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": UpdateConfigMap, "namespace": SystemNamespace}})
+	if err != nil {
+		return avail, upd
+	}
+	d, _ := cm["data"].(map[string]any)
+	s := func(k string) string { v, _ := d[k].(string); return v }
+	if v := s("available"); v != "" && v != current {
+		avail = append(avail, map[string]any{"version": v, "kubernetes": s("availableKubernetes"),
+			"sovereign-k8s": s("availableSovereign"), "builtIn": s("availableBuiltIn"), "builtAt": s("availableBuiltAt")})
+	}
+	for _, k := range []string{"state", "target", "message", "startedTime", "completionTime", "heartbeat"} {
+		if v := s(k); v != "" {
+			upd[k] = v
+		}
+	}
+	return avail, upd
 }
 
 func asObj(v any) map[string]any {

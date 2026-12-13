@@ -38,6 +38,16 @@ spec:
               description: Cluster-wide settings of the platform. There is one, named "version".
               properties:
                 channel: {type: string, description: Release channel (informational; updates come as signed bundles).}
+                desiredUpdate:
+                  type: object
+                  description: >-
+                    The release to update to (set by the console's Update button). The update agent on the
+                    installer host (./sk8s.sh update-agent) runs it, and only when this version is the signed
+                    bundle it has imported and verified; status.availableUpdates lists that bundle.
+                  required: [version]
+                  properties:
+                    version: {type: string, maxLength: 64, pattern: '^[0-9A-Za-z][0-9A-Za-z._+-]*$'}
+                    requestedTime: {type: string, description: When it was asked for; asking again retries a failed update.}
                 overrides:
                   type: array
                   description: Platform components the operator stops managing (like OpenShift CVO overrides).

@@ -31,6 +31,7 @@ render:
 	EXPECT_LXC=1 RENDER_OUT=/tmp/sk8s-render-lxc ansible-playbook tests/render-templates.yml -e @tests/render-lxc.yml
 bundle-test:
 	bash tests/bundle-roundtrip.sh
+	bash tests/update-agent.sh
 docs:
 	zensical serve
 # The console UI (React + PatternFly) is built into web/static and committed,

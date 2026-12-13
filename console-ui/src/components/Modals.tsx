@@ -153,3 +153,25 @@ export function LoginCommandModal({ cmd, expiry }: { cmd: string; expiry: string
     </Modal>
   );
 }
+
+// Update the cluster to a bundle the installer host has imported. Only sets
+// ClusterVersion spec.desiredUpdate; the update agent on the installer host
+// (./sk8s.sh update-agent) runs the deploy.
+export function UpdateClusterModal({ current, update, onDone }: { current: string; update: any; onDone?: () => void }) {
+  const { toast } = useApp();
+  return (
+    <FormModal title={`Update to ${update.version}`} submitLabel="Update"
+      description={<>
+        <p>From <b>{current}</b> to <b>{update.version}</b>{update.kubernetes && <> (Kubernetes {update.kubernetes})</>}.
+          Built in {update.builtIn || "?"}{update.builtAt && <> on {new Date(update.builtAt).toLocaleString()}</>}, signature verified on the installer host.</p>
+        <p className="pf-v6-u-mt-sm">The control plane and then the workers are upgraded one node at a time; pods move while a node is drained.
+          This takes 15 to 45 minutes. Progress shows on this page.</p>
+      </>}
+      onSubmit={async () => {
+        await k8s("/apis/config.sk8s.io/v1/clusterversions/version",
+          mergePatch({ spec: { desiredUpdate: { version: update.version, requestedTime: new Date().toISOString() } } }));
+        toast(`Update to ${update.version} requested`, "info");
+        onDone?.();
+      }} />
+  );
+}

@@ -41,3 +41,12 @@ export const store = {
   get(k: string, d = ""): string { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
+
+// What the update agent on the installer host reports (ClusterVersion status).
+export type UpdateView = { available: any | null; state: string; target: string; message: string; agent: "none" | "stale" | "ok" };
+export function updateView(cv: any, now = Date.now()): UpdateView {
+  const st = cv?.status || {}, u = st.update || {};
+  const hb = u.heartbeat ? Date.parse(u.heartbeat) : NaN;
+  const agent = isNaN(hb) ? "none" : now - hb > 3 * 60_000 ? "stale" : "ok";
+  return { available: (st.availableUpdates || [])[0] || null, state: u.state || "", target: u.target || "", message: u.message || "", agent };
+}
