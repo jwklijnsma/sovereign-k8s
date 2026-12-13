@@ -449,7 +449,8 @@ step_sign() {
 step_pack() {
   log "Pack"
   local name="sk8s-bundle-$BUNDLE_VERSION"
-  tar -C "$W" --transform "s#^bundle#$name#" -cf "$W/$name.tar" bundle
+  # Plain files only: bundle-import refuses links of any kind.
+  tar -C "$W" --hard-dereference --transform "s#^bundle#$name#" -cf "$W/$name.tar" bundle
   sha256sum "$W/$name.tar" | tee "$W/$name.tar.sha256"
   echo "bundle: $W/$name.tar"
 }

@@ -122,6 +122,13 @@ autoscale:
   # vmid_first: 4150
   # vmid_last: 4199
 
+# etcd snapshots on every control-plane node (systemd timer). Copy them off
+# the nodes with your own backup tooling (ISO 27001 A.8.13).
+backup:
+  etcd_schedule: daily        # systemd OnCalendar
+  etcd_keep_days: 14
+  etcd_dir: /var/backups/sk8s-etcd
+
 # Time sources for the nodes (ISO 27001 A.8.17: audit logs need correct
 # clocks). Air-gapped sites point these at their own NTP servers; empty
 # keeps Debian's default (which needs internet). LXC nodes use the host clock.

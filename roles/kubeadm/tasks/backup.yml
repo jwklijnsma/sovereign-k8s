@@ -1,0 +1,40 @@
+---
+# Scheduled etcd snapshots on every control-plane node.
+- name: The etcd backup script
+  ansible.builtin.template:
+    src: sk8s-etcd-backup.sh.j2
+    dest: /usr/local/sbin/sk8s-etcd-backup
+    mode: "0700"
+
+- name: The etcd backup service and timer
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: /etc/systemd/system/{{ item.name }}
+    mode: "0644"
+  loop:
+    - name: sk8s-etcd-backup.service
+      content: |
+        [Unit]
+        Description=sovereign-k8s etcd snapshot
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/sk8s-etcd-backup
+    - name: sk8s-etcd-backup.timer
+      content: |
+        [Unit]
+        Description=sovereign-k8s etcd snapshot ({{ sk8s_etcd_backup_schedule }})
+        [Timer]
+        OnCalendar={{ sk8s_etcd_backup_schedule }}
+        RandomizedDelaySec=30m
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Run etcd snapshots on schedule
+  ansible.builtin.systemd_service:
+    name: sk8s-etcd-backup.timer
+    enabled: true
+    state: started
+    daemon_reload: true
