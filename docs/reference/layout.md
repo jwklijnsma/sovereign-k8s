@@ -11,7 +11,8 @@ deploy/crds/                NodePool CRD
 bundle/                     the EU builder: build.sh, versions.env, manifest.py, assert-eu-builder.sh
 keys/                       your builder's public key
 cmd/ internal/ web/         Go: sk8s-console, sk8s-autoscaler (standard library only)
-tests/                      template rendering (default, Calico, LXC), bundle signature round trip (Go tests live next to the code)
+tests/                      template rendering (default, Calico, LXC), bundle signature round trip, CI helpers
+tests/unit/                 Python unit tests (pytest); Go tests live next to the code, UI tests in console-ui/src/*.test.ts(x)
 docs/ zensical.toml         this site
-.github/workflows/          lint, docs, bundle (EU builder), deploy, release, renovate, automerge, reviewdog
+.github/workflows/          lint, unit-tests, docs, bundle (EU builder), deploy, release, renovate, automerge, reviewdog
 ```
