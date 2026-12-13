@@ -90,6 +90,13 @@
         "golang-version"
       ],
       "groupName": "Go toolchain"
+    },
+    {
+      "description": "CoreDNS has old non-release tags (v011, v010, ...) that sort above v1.x; only follow real v1 releases",
+      "matchPackageNames": [
+        "coredns/coredns"
+      ],
+      "allowedVersions": "/^v1\\.\\d+\\.\\d+$/"
     }
   ]
 }

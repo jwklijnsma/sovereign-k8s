@@ -34,4 +34,9 @@ if got != want:
         if got.get(dep) != want.get(dep):
             print(f"FAIL {dep}: renovate sees {got.get(dep)}, file says {want.get(dep)}")
     sys.exit(1)
+# A version must look like one (catches upstream junk tags such as CoreDNS's
+# "v011" that Renovate once proposed as an "update").
+bad = [f"{d}={v}" for d, v in got.items() if not re.fullmatch(r"v?\d+\.\d+(\.\d+)?([-+.][\w.-]+)?", v)]
+if bad:
+    sys.exit("FAIL not a version: " + ", ".join(bad))
 print(f"ok   {len(got)} bundle components pair with their own version")
