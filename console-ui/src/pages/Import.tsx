@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Button, TextArea } from "@patternfly/react-core";
-import yaml from "js-yaml";
+import * as yaml from "js-yaml";
 import { k8s } from "../api";
 import { listPath, resolveKind } from "../resources";
 import { useApp } from "../state";
