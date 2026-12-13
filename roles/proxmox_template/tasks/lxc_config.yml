@@ -29,6 +29,7 @@
       lxc.mount.auto: proc:rw sys:rw
       lxc.mount.entry: /dev/kmsg dev/kmsg none defaults,bind,create=file
       lxc.mount.entry: /lib/modules usr/lib/modules none bind,ro,create=dir
+      lxc.mount.entry: /boot boot none bind,ro,create=dir
       EOF
     executable: /bin/bash
   loop: "{{ _lxc_targets }}"
@@ -36,3 +37,23 @@
     label: "{{ item.name }}"
   register: _lxcconf
   changed_when: "'added' in _lxcconf.stdout"
+
+# kubeadm's preflight reads the kernel config from /boot/config-<kernel>; the
+# host's /boot is mounted read-only (above), so it follows kernel upgrades.
+# Settings only take effect at start: restart running containers that changed.
+- name: Restart running containers whose settings changed
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      s=$(pvesh get /nodes/{{ item.item.node }}/lxc/{{ item.item.vmid }}/status/current --output-format json)
+      if [ "$(echo "$s" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')" = running ]; then
+        pvesh create /nodes/{{ item.item.node }}/lxc/{{ item.item.vmid }}/status/reboot >/dev/null
+        echo restarted
+      fi
+    executable: /bin/bash
+  loop: "{{ _lxcconf.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.changed
+  register: _lxcrestart
+  changed_when: "'restarted' in _lxcrestart.stdout"
