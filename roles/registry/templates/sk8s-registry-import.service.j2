@@ -5,3 +5,14 @@ Description=sovereign-k8s registry import instance (localhost only, started by A
 [Service]
 ExecStart=/usr/local/bin/registry serve /etc/sk8s-registry/import.yml
 Restart=no
+# The only writable path into the registry: loopback only, sandboxed, and it
+# stops by itself if a deploy dies before Ansible stops it.
+RuntimeMaxSec={{ sk8s_registry_import_max_runtime }}
+IPAddressAllow=localhost
+IPAddressDeny=any
+ProtectSystem=strict
+ReadWritePaths={{ sk8s_registry_root }}
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=

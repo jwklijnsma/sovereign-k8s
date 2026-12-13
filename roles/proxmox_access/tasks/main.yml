@@ -1,6 +1,8 @@
 ---
-# A Proxmox user and API token for the in-cluster autoscaler, with only the
-# rights it needs (clone, configure, start, stop, delete VMs; guest agent).
+# A Proxmox user and a privilege-separated API token for the in-cluster
+# autoscaler, with only the rights it needs, and only on the cluster's own
+# pool, VM storage, bridge and node status: not on "/". Also fetches the
+# Proxmox cluster CA, so the autoscaler can verify the API certificate.
 - name: Proxmox VE major version
   ansible.builtin.shell:
     cmd: set -o pipefail && pveversion | sed -E 's#^pve-manager/([0-9]+).*#\1#'
@@ -20,6 +22,39 @@
       SK8SAutoscaler -privs {{ (sk8s_pve_privs + (sk8s_pve9_privs if (_pvever.stdout | int) >= 9 else sk8s_pve8_privs)) | join(',') | quote }}
   changed_when: true
 
+- name: Create or update role SK8SAutoscalerInfra
+  ansible.builtin.command:
+    cmd: >-
+      pveum role {{ 'modify' if (_rolelist.stdout | from_json | selectattr('roleid', 'equalto', 'SK8SAutoscalerInfra') | list) else 'add' }}
+      SK8SAutoscalerInfra -privs {{ sk8s_pve_infra_privs | join(',') | quote }}
+  changed_when: true
+
+- name: Pools
+  ansible.builtin.command: pvesh get /pools --output-format json
+  register: _pools
+  changed_when: false
+
+- name: Create pool {{ sk8s_pve_pool }}
+  ansible.builtin.command: pveum pool add {{ sk8s_pve_pool | quote }} --comment {{ ('sovereign-k8s ' ~ cluster_name) | quote }}
+  when: _pools.stdout | from_json | selectattr('poolid', 'equalto', sk8s_pve_pool) | list | length == 0
+  changed_when: true
+
+# Guests of this cluster created before it had a pool (its VMID range) join it.
+- name: Guests in the cluster's VMID range
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  register: _guests
+  changed_when: false
+
+- name: Put the cluster's guests without a pool into {{ sk8s_pve_pool }}
+  ansible.builtin.command: pveum pool modify {{ sk8s_pve_pool | quote }} --vms {{ item.vmid }}
+  loop: >-
+    {{ _guests.stdout | from_json
+       | selectattr('vmid', 'ge', proxmox.vmid_base | int) | selectattr('vmid', 'le', (proxmox.vmid_base | int) + 99)
+       | rejectattr('pool', 'defined') | list }}
+  loop_control:
+    label: "{{ item.vmid }} {{ item.name | default('') }}"
+  changed_when: true
+
 - name: Users
   ansible.builtin.command: pveum user list --output-format json
   register: _users
@@ -30,8 +65,16 @@
   when: _users.stdout | from_json | selectattr('userid', 'equalto', sk8s_pve_user) | list | length == 0
   changed_when: true
 
-- name: Grant the role on /
-  ansible.builtin.command: pveum acl modify / --users {{ sk8s_pve_user }} --roles SK8SAutoscaler
+- name: ACLs of the autoscaler user
+  ansible.builtin.command: pvesh get /access/acl --output-format json
+  register: _acl
+  changed_when: false
+
+- name: Drop the old grant on / (earlier versions)
+  ansible.builtin.command: pveum acl delete / --users {{ sk8s_pve_user }} --roles SK8SAutoscaler
+  when: >-
+    _acl.stdout | from_json | selectattr('ugid', 'equalto', sk8s_pve_user)
+    | selectattr('path', 'equalto', '/') | list | length > 0
   changed_when: true
 
 - name: Is the local copy of the token secret there?
@@ -52,8 +95,8 @@
     - _tokens.stdout | from_json | selectattr('tokenid', 'equalto', sk8s_pve_token) | list | length > 0
   changed_when: true
 
-- name: Create the API token
-  ansible.builtin.command: pveum user token add {{ sk8s_pve_user }} {{ sk8s_pve_token }} --privsep 0 --output-format json
+- name: Create the API token (privilege-separated, only the ACLs below)
+  ansible.builtin.command: pveum user token add {{ sk8s_pve_user }} {{ sk8s_pve_token }} --privsep 1 --output-format json
   register: _newtok
   when: not _localtok.stat.exists
   changed_when: true
@@ -67,3 +110,30 @@
   delegate_to: localhost
   when: not _localtok.stat.exists
   no_log: true
+
+- name: Privilege separation on a token from an earlier version
+  ansible.builtin.command: pveum user token modify {{ sk8s_pve_user }} {{ sk8s_pve_token }} --privsep 1
+  when:
+    - _localtok.stat.exists
+    - _tokens.stdout | from_json | selectattr('tokenid', 'equalto', sk8s_pve_token) | selectattr('privsep', 'equalto', 0) | list | length > 0
+  changed_when: true
+
+- name: Grant SK8SAutoscaler on the pool, SK8SAutoscalerInfra on storage, bridge and nodes
+  ansible.builtin.command: >-
+    pveum acl modify {{ item.path | quote }} --roles {{ item.role }}
+    --users {{ sk8s_pve_user | quote }} --tokens {{ (sk8s_pve_user ~ '!' ~ sk8s_pve_token) | quote }}
+  loop:
+    - {path: "/pool/{{ sk8s_pve_pool }}", role: SK8SAutoscaler}
+    - {path: "/storage/{{ proxmox.storage }}", role: SK8SAutoscalerInfra}
+    - {path: "/sdn/zones/localnetwork/{{ proxmox.bridge }}", role: SK8SAutoscalerInfra}
+    - {path: "/nodes", role: SK8SAutoscalerInfra}
+  loop_control:
+    label: "{{ item.path }} {{ item.role }}"
+  changed_when: true
+
+- name: Proxmox cluster CA (signs the node certificates of the API)
+  ansible.builtin.fetch:
+    src: /etc/pve/pve-root-ca.pem
+    dest: "{{ sk8s_pki }}/proxmox-ca.crt"
+    flat: true
+    mode: "0644"

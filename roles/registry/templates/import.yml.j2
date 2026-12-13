@@ -5,6 +5,8 @@ log:
 storage:
   filesystem:
     rootdirectory: {{ sk8s_registry_root }}
+  # Deletes are needed to drop a quarantined image whose digest is wrong;
+  # this instance listens on 127.0.0.1 only and runs only during the import.
   delete:
     enabled: true
 http:

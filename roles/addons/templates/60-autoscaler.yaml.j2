@@ -94,6 +94,9 @@ spec:
       nodeSelector: {node-role.kubernetes.io/control-plane: ""}
       tolerations:
         - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      volumes:
+        - name: proxmox-ca
+          configMap: {name: sk8s-proxmox-ca}
       containers:
         - name: autoscaler
           image: {{ sk8s_registry }}/{{ I['sk8s-autoscaler'].repo }}:{{ I['sk8s-autoscaler'].tag }}
@@ -102,9 +105,12 @@ spec:
             - {name: PVE_URL, value: "{{ proxmox.api_url }}"}
             - {name: PVE_TOKEN_ID, value: "sk8s-{{ cluster_name }}@pve!autoscaler"}
             - {name: PVE_INSECURE, value: "{{ proxmox.api_insecure | bool | lower }}"}
+            - {name: PVE_CA_FILE, value: /etc/sk8s/proxmox-ca/ca.crt}
             - {name: SK8S_API_ENDPOINT, value: "{{ sk8s_api_fqdn }}:6443"}
             - name: PVE_TOKEN_SECRET
               valueFrom: {secretKeyRef: {name: sk8s-proxmox, key: token-secret}}
+          volumeMounts:
+            - {name: proxmox-ca, mountPath: /etc/sk8s/proxmox-ca, readOnly: true}
           ports: [{name: metrics, containerPort: 8080}]
           livenessProbe:
             httpGet: {path: /healthz, port: metrics}
@@ -118,6 +124,17 @@ spec:
             runAsUser: 65532
             capabilities: {drop: [ALL]}
             seccompProfile: {type: RuntimeDefault}
+---
+# The CA that signs the Proxmox API certificates (/etc/pve/pve-root-ca.pem, or
+# proxmox.api_ca_file): the autoscaler verifies the API against it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sk8s-proxmox-ca
+  namespace: sk8s-system
+data:
+  ca.crt: |
+    {{ lookup('ansible.builtin.file', proxmox.api_ca_file if (proxmox.api_ca_file | default('')) else sk8s_pki + '/proxmox-ca.crt') | indent(4) }}
 {% if autoscale.enabled | bool %}
 ---
 apiVersion: sk8s.io/v1alpha1
@@ -135,9 +152,7 @@ spec:
     templateNode: {{ proxmox.template_node }}
     placement: {{ proxmox.nodes | to_json }}
     storage: {{ proxmox.storage }}
-{% if proxmox.pool %}
-    pool: {{ proxmox.pool }}
-{% endif %}
+    pool: {{ sk8s_pve_pool }}
     namePrefix: "{{ cluster_name }}-{{ autoscale.pool_name }}-"
     vmidRange: {first: {{ sk8s_pool_vmid_first }}, last: {{ sk8s_pool_vmid_last }}}
     cores: {{ autoscale.cores | int }}

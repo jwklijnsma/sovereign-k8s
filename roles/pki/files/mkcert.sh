@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # mkcert.sh DIR NAME CN SAN...  - an ECDSA certificate signed by DIR/ca.{crt,key}
-# SAN entries: DNS:name or IP:address. Creates DIR/NAME.{key,crt} once.
+# SAN entries: DNS:name or IP:address. Creates DIR/NAME.{key,crt}, and makes
+# a new key and certificate when the old one expires within 30 days.
 set -euo pipefail
 dir=$1 name=$2 cn=$3; shift 3
-[ -s "$dir/$name.crt" ] && exit 0
+if [ -s "$dir/$name.crt" ] && openssl x509 -checkend $((30 * 86400)) -noout -in "$dir/$name.crt" >/dev/null; then
+  exit 0
+fi
+rm -f "$dir/$name.key" "$dir/$name.crt"
 umask 077
 sans=$(IFS=,; echo "$*")
 openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 \

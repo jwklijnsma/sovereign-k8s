@@ -16,7 +16,8 @@
   hosts: proxmox[0]
   gather_facts: false
   roles: [proxmox_access]
-  tags: [template, vms]
+  # addons too: the autoscaler's ACLs and the Proxmox CA it trusts
+  tags: [template, vms, addons]
 
 - name: Golden VM template - create
   hosts: proxmox[0]

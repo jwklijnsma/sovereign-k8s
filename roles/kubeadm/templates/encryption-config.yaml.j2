@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+# Secrets are encrypted in etcd (ISO 27001 A.8.24, BIO2 cryptography). The
+# first provider encrypts; "identity" lets the API server still read Secrets
+# written before encryption was switched on (./sk8s.sh reencrypt-secrets
+# rewrites them). Key rotation: docs/security/runbook.md.
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources: [secrets]
+    providers:
+      - secretbox:
+          keys:
+            - name: {{ sk8s_encryption_key_name }}
+              secret: {{ hostvars['localhost'].sk8s_encryption_key }}
+      - identity: {}

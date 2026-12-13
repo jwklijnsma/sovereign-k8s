@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Security baseline checks (docs/security/controls.md): runs on the
+rendered templates of tests/render-templates.yml and on the repository.
+
+    python3 tests/check_security.py RENDER_OUT [--lxc]
+
+Every check names the control it protects (SK8S-SEC-xxx, ISO 27001 Annex A,
+BIO2), so a failure says what would be weakened.
+"""
+import base64
+import glob
+import os
+import re
+import sys
+
+import yaml
+
+out = sys.argv[1]
+lxc = "--lxc" in sys.argv
+repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+fails = []
+
+
+def check(ok, what):
+    if not ok:
+        fails.append(what)
+
+
+def load(name):
+    with open(os.path.join(out, name)) as f:
+        return [d for d in yaml.safe_load_all(f) if d]
+
+
+def text(path):
+    with open(os.path.join(repo, path)) as f:
+        return f.read()
+
+
+# SK8S-SEC-003 admission: registry-only images, fail closed, debug containers too.
+pol = load("addons_templates_05-image-policy.yaml")
+policies = [d for d in pol if d["kind"] == "ValidatingAdmissionPolicy"]
+check(len(policies) >= 4, "SEC-003: image policies missing")
+for p in policies:
+    check(p["spec"].get("failurePolicy") == "Fail", f"SEC-003: {p['metadata']['name']} is not fail-closed (A.8.7, A.5.21)")
+pods = next(p for p in policies if p["metadata"]["name"].endswith("-pods"))
+res = pods["spec"]["matchConstraints"]["resourceRules"][0]["resources"]
+check("pods/ephemeralcontainers" in res, "SEC-003: kubectl debug (pods/ephemeralcontainers) bypasses the registry policy")
+for b in (d for d in pol if d["kind"] == "ValidatingAdmissionPolicyBinding"):
+    check(b["spec"].get("validationActions") == ["Deny"], f"SEC-003: {b['metadata']['name']} does not deny")
+
+# SK8S-SEC-008/009 API server: Secrets encrypted at rest, audit log; kubelet locked down.
+kadm = load("kubeadm_templates_kubeadm-init.yaml")
+cc = next(d for d in kadm if d["kind"] == "ClusterConfiguration")
+args = {a["name"]: a["value"] for a in cc["apiServer"]["extraArgs"]}
+for k in ("encryption-provider-config", "audit-policy-file", "audit-log-path", "authentication-config"):
+    check(k in args, f"SEC-008/009: kube-apiserver lacks --{k} (A.8.24 / A.8.15)")
+check(args.get("profiling") == "false", "kube-apiserver profiling on")
+check(args.get("anonymous-auth") != "true", "kube-apiserver anonymous auth on")
+check(int(args.get("audit-log-maxage", 0)) >= 90, "SEC-009: audit logs kept less than 90 days (BIO2 logging)")
+kl = next(d for d in kadm if d["kind"] == "KubeletConfiguration")
+check(kl.get("authentication", {}).get("anonymous", {}).get("enabled") is False, "kubelet allows anonymous requests")
+check(kl.get("authorization", {}).get("mode") == "Webhook", "kubelet authorization is not Webhook")
+check(kl.get("readOnlyPort", 1) == 0, "kubelet read-only port open")
+enc = load("kubeadm_templates_encryption-config.yaml")[0]
+prov = enc["resources"][0]["providers"]
+check("secretbox" in prov[0], "SEC-008: Secrets are not encrypted with secretbox first")
+key = prov[0].get("secretbox", {}).get("keys", [{}])[0].get("secret", "")
+check(len(base64.b64decode(key or "")) == 32, "SEC-008: encryption key is not 32 bytes")
+aud = load("kubeadm_templates_audit-policy.yaml")[0]
+for r in aud["rules"]:
+    for g in r.get("resources", []):
+        if "secrets" in g.get("resources", []):
+            check(r["level"] in ("None", "Metadata"), "SEC-009: the audit log would record Secret contents")
+
+# SK8S-SEC-002 registry: the writable importer is loopback-only, sandboxed, time-limited.
+imp = load("registry_templates_import.yml")[0]
+check(imp["http"]["addr"].startswith("127.0.0.1:"), "SEC-002: registry importer not bound to loopback")
+with open(os.path.join(out, "registry_templates_sk8s-registry-import.service")) as fh:
+    svc = fh.read()
+for want in ("RuntimeMaxSec=", "IPAddressDeny=any", "IPAddressAllow=localhost", "NoNewPrivileges=yes"):
+    check(want in svc, f"SEC-002: importer unit lacks {want}")
+serve = load("registry_templates_serve.yml")[0]
+check(serve["storage"]["delete"]["enabled"] is False and serve["storage"]["maintenance"]["readonly"]["enabled"] is True,
+      "SEC-002: serving registry is writable")
+check("tls" in serve["http"], "SEC-002: serving registry without TLS")
+tasks = text("roles/registry/tasks/main.yml")
+check("always:" in tasks and tasks.index("Start the import instance") < tasks.index("always:") < tasks.index("Stop the import instance"),
+      "SEC-002: importer is not stopped in an always: section")
+
+# SK8S-SEC-004/005 Proxmox: TLS verified, token privilege-separated and pool-scoped.
+auto = load("addons_templates_60-autoscaler.yaml")
+dep = next(d for d in auto if d["kind"] == "Deployment")
+env = {e["name"]: e.get("value") for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
+check(env.get("PVE_INSECURE") == "false", "SEC-004: autoscaler skips Proxmox TLS verification")
+check(env.get("PVE_CA_FILE"), "SEC-004: autoscaler has no Proxmox CA")
+np = [d for d in auto if d["kind"] == "NodePool"]
+check(all(d["spec"]["template"].get("pool") for d in np), "SEC-005: autoscaled VMs outside the cluster pool")
+acc = text("roles/proxmox_access/tasks/main.yml")
+check("--privsep 0" not in acc and "--privsep 1" in acc, "SEC-005: autoscaler token not privilege-separated")
+check(not re.search(r"pveum acl modify / ", acc), "SEC-005: autoscaler granted rights on / (whole Proxmox cluster)")
+cl = yaml.safe_load(text("group_vars/all/cluster.yml"))
+check(cl["proxmox"]["api_insecure"] is False and cl["proxmox"].get("allow_insecure_tls") is False,
+      "SEC-004: example cluster.yml turns Proxmox TLS verification off")
+
+# SK8S-SEC-006 LXC stays an explicit opt-in; VMs are the default.
+check(cl["guest"]["type"] == "vm", "SEC-006: default guest type is not vm")
+check(cl["guest"].get("accept_shared_kernel") is False, "SEC-006: shared-kernel LXC accepted by default")
+check("accept_shared_kernel" in text("roles/preflight/tasks/main.yml"), "SEC-006: preflight does not gate LXC")
+
+# SK8S-SEC-007 SSH host keys are verified everywhere.
+cfg = text("ansible.cfg")
+check("host_key_checking = True" in cfg and "StrictHostKeyChecking=accept-new" in cfg, "SEC-007: Ansible skips SSH host keys")
+for path in glob.glob(os.path.join(repo, "roles/**/*.yml"), recursive=True) + [os.path.join(repo, "site.yml")]:
+    with open(path) as fh:
+        t = fh.read()
+    check("StrictHostKeyChecking=no" not in t and "UserKnownHostsFile=/dev/null" not in t,
+          f"SEC-007: {os.path.relpath(path, repo)} disables SSH host key checks")
+
+# SK8S-SEC-001 bundle import verifies before it extracts.
+sk = text("sk8s.sh")
+imp_block = sk[sk.index("bundle-import)"):sk.index("bundle-info)")]
+check("verify-import.py" in imp_block and "tar -x" not in imp_block, "SEC-001: bundle-import extracts before verifying")
+
+# SK8S-SEC-012 workloads: no privilege escalation in sovereign-k8s' own pods.
+own = ["50-console", "60-autoscaler", "40-dex"]
+for f in own:
+    for d in load(f"addons_templates_{f}.yaml"):
+        if d.get("kind") in ("Deployment", "DaemonSet", "StatefulSet"):
+            for c in d["spec"]["template"]["spec"]["containers"]:
+                sc = c.get("securityContext", {})
+                check(sc.get("allowPrivilegeEscalation") is False and sc.get("runAsNonRoot") is True,
+                      f"SEC-012: {d['metadata']['name']}/{c['name']} may escalate or run as root")
+                check("ALL" in sc.get("capabilities", {}).get("drop", []), f"SEC-012: {d['metadata']['name']}/{c['name']} keeps capabilities")
+
+# SK8S-SEC-013 CI: third-party actions pinned to a commit.
+for wf in glob.glob(os.path.join(repo, ".github/workflows/*.yml")):
+    with open(wf) as fh:
+        wf_text = fh.read()
+    for m in re.finditer(r"uses:\s*([^\s#]+)", wf_text):
+        ref = m.group(1)
+        if ref.startswith("./"):
+            continue
+        check(re.search(r"@[0-9a-f]{40}$", ref), f"SEC-013: {os.path.basename(wf)} uses {ref} (not pinned to a commit SHA)")
+
+# SK8S-SEC-024 the Go toolchain of go.mod is the one the bundle ships with.
+gov = re.search(r"^GO_VERSION=([0-9.]+)", text("bundle/versions.env"), re.MULTILINE)
+tc = re.search(r"^toolchain go([0-9.]+)$", text("go.mod"), re.MULTILINE)
+check(gov and tc and gov.group(1) == tc.group(1),
+      "SEC-024: go.mod toolchain differs from GO_VERSION in bundle/versions.env (CI would test another standard library)")
+
+if fails:
+    print("\n".join("FAIL " + f for f in fails))
+    sys.exit(1)
+print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, CI pins)")
