@@ -200,6 +200,9 @@
       truncate -s 0 /etc/machine-id
       rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*
       sync
-      (sleep 2 && systemctl poweroff) >/dev/null 2>&1 &
+      # Power off from a transient systemd timer, outside this SSH session:
+      # a background job of the session gets killed with it, and in a
+      # container the session ends before Ansible has read the result.
+      systemd-run --quiet --no-block --on-active=3 systemctl poweroff
     executable: /bin/bash
   changed_when: true
