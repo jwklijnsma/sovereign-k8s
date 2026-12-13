@@ -12,6 +12,8 @@ export default defineConfig({
     assetsDir: "assets",
     sourcemap: false,
     chunkSizeWarningLimit: 4096,
+    // Third-party licenses of everything in the bundle, served with it.
+    license: { fileName: "licenses.md" },
   },
   server: {
     // npm run dev: proxy the console API to a running console (SK8S_CONSOLE_URL).
