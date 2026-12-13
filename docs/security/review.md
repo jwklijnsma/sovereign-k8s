@@ -188,7 +188,7 @@ out `main` only.
 
 ### SK8S-SEC-014: No vulnerability or secret scanning
 
-A new `security` job in `lint.yml` runs govulncheck (pinned to v1.1.4), `npm audit` (high and critical) and
+A new `security` job in `lint.yml` runs govulncheck (pinned to v1.11.0), `npm audit` (high and critical) and
 gitleaks (pinned; `.gitleaks.toml` exempts the test fixtures).
 
 ### SK8S-SEC-015: Open egress in projects. Accepted
