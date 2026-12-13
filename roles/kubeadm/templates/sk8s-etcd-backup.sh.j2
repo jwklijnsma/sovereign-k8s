@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# {{ ansible_managed }}
+# etcd snapshot of this control-plane node (ISO 27001 A.8.13, BIO2 8.13).
+# Runs etcdctl inside the local etcd static pod (it has the client certs),
+# keeps {{ sk8s_etcd_backup_keep_days }} days of snapshots in {{ sk8s_etcd_backup_dir }} (0700).
+# Secrets inside are encrypted (secretbox); copy the snapshots off the node
+# with your backup tooling - a snapshot on the node itself is no disaster copy.
+set -euo pipefail
+umask 077
+dir={{ sk8s_etcd_backup_dir }}
+mkdir -p "$dir" /var/lib/etcd/sk8s-backup
+cid=$(crictl ps --name '^etcd$' --state running -q | head -1)
+[ -n "$cid" ] || { echo "no running etcd container" >&2; exit 1; }
+name="etcd-$(hostname)-$(date -u +%Y%m%dT%H%M%SZ).db"
+crictl exec "$cid" etcdctl --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key snapshot save "/var/lib/etcd/sk8s-backup/$name" >/dev/null
+mv "/var/lib/etcd/sk8s-backup/$name" "$dir/$name"
+sha256sum "$dir/$name" > "$dir/$name.sha256"
+find "$dir" -name 'etcd-*.db*' -mtime +{{ sk8s_etcd_backup_keep_days }} -delete
+echo "snapshot $dir/$name ($(stat -c %s "$dir/$name") bytes)"
