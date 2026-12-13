@@ -21,11 +21,26 @@
         _victims: >-
           {{ (_res.stdout | from_json)
              | selectattr('vmid', 'in', (sk8s_vms | map(attribute='vmid') | list) + [sk8s_template_vmid | int, sk8s_lxc_template_vmid | int])
+             | selectattr('name', 'defined')
+             | selectattr('name', 'match', '^' ~ (cluster_name | regex_escape) ~ '-')
              | list
            + (_res.stdout | from_json)
              | selectattr('name', 'defined')
-             | selectattr('name', 'match', '^' ~ cluster_name ~ '-' ~ autoscale.pool_name ~ '-[0-9]+$')
+             | selectattr('name', 'match', '^' ~ (cluster_name | regex_escape) ~ '-' ~ (autoscale.pool_name | regex_escape) ~ '-[0-9]+$')
              | list }}
+
+    # Only guests named after this cluster: a VMID that belongs to something
+    # else (another cluster, a VM made by hand) is left alone and reported.
+    - name: Guests with this cluster's VMIDs that are not this cluster's
+      ansible.builtin.debug:
+        msg: "Left alone: VMID {{ item.vmid }} ({{ item.name | default('no name') }}) is not part of {{ cluster_name }}."
+      loop: >-
+        {{ (_res.stdout | from_json)
+           | selectattr('vmid', 'in', (sk8s_vms | map(attribute='vmid') | list) + [sk8s_template_vmid | int, sk8s_lxc_template_vmid | int])
+           | rejectattr('vmid', 'in', _victims | map(attribute='vmid') | list)
+           | list }}
+      loop_control:
+        label: "{{ item.vmid }}"
 
     - name: Stop
       ansible.builtin.command: pvesh create /nodes/{{ item.node }}/{{ item.type }}/{{ item.vmid }}/status/stop
