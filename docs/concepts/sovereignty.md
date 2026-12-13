@@ -5,17 +5,23 @@ compiled on a builder you declared to be in the EU/EEA, from source code you can
 and nothing else can run.** This page shows how each link of that chain is enforced.
 
 ```mermaid
-flowchart TB
-  V[bundle/versions.env<br/>upstream tags] --> G{assert-eu-builder.sh}
-  G -- "SK8S_BUILD_COUNTRY in EU/EEA<br/>and not a GitHub-hosted runner" --> B[compile binaries<br/>build images FROM scratch / own Debian base]
-  G -- otherwise --> X[stop]
-  B --> M[manifest.json<br/>provenance, versions, image digests]
-  M --> S[SHA256SUMS + openssl signature]
-  S --> I[bundle-import / preflight:<br/>signature, checksums, provenance.country]
-  I --> R[registry import:<br/>digest must match manifest]
-  R --> RO[registry serves read-only]
-  RO --> N[containerd: every registry → cluster registry]
-  N --> P[admission policy: images only from cluster registry]
+flowchart LR
+  subgraph build["On the EU builder"]
+    direction TB
+    V[bundle/versions.env<br/>upstream tags] --> G{assert-eu-builder.sh}
+    G -- "EU/EEA country,<br/>not GitHub-hosted" --> B[compile binaries<br/>images FROM scratch /<br/>own Debian base]
+    G -- otherwise --> X[stop]
+    B --> M[manifest.json<br/>provenance, digests]
+    M --> S[SHA256SUMS +<br/>openssl signature]
+  end
+  subgraph cluster["In the air-gapped cluster"]
+    direction TB
+    I[bundle-import / preflight:<br/>signature, checksums, country] --> R[registry import:<br/>digest must match manifest]
+    R --> RO[registry serves read-only]
+    RO --> N[containerd: every registry<br/>→ cluster registry]
+    N --> P[admission policy: images<br/>only from cluster registry]
+  end
+  build -- "signed bundle" --> cluster
 ```
 
 | Link | How it is enforced |
