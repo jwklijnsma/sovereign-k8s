@@ -10,6 +10,7 @@ lint:
 	node --check web/static/app.js
 	ansible-playbook site.yml --syntax-check
 	ansible-lint --offline site.yml destroy.yml roles/
+	python3 tests/check_renovate.py
 	shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh scripts/*.sh
 render:
 	ansible-playbook tests/render-templates.yml
