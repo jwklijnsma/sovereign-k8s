@@ -39,7 +39,8 @@
   when: _pools.stdout | from_json | selectattr('poolid', 'equalto', sk8s_pve_pool) | list | length == 0
   changed_when: true
 
-# Guests of this cluster created before it had a pool (its VMID range) join it.
+# Guests of this cluster created before it had a pool join it: its fixed
+# VMID block and the autoscaled workers' block (which may be elsewhere).
 - name: Guests in the cluster's VMID range
   ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
   register: _guests
@@ -48,9 +49,11 @@
 - name: Put the cluster's guests without a pool into {{ sk8s_pve_pool }}
   ansible.builtin.command: pveum pool modify {{ sk8s_pve_pool | quote }} --vms {{ item.vmid }}
   loop: >-
-    {{ _guests.stdout | from_json
-       | selectattr('vmid', 'ge', proxmox.vmid_base | int) | selectattr('vmid', 'le', (proxmox.vmid_base | int) + 99)
-       | rejectattr('pool', 'defined') | list }}
+    {{ (_guests.stdout | from_json
+        | selectattr('vmid', 'ge', proxmox.vmid_base | int) | selectattr('vmid', 'le', (proxmox.vmid_base | int) + 99) | list)
+       + (_guests.stdout | from_json
+        | selectattr('vmid', 'ge', sk8s_pool_vmid_first | int) | selectattr('vmid', 'le', sk8s_pool_vmid_last | int) | list)
+       | rejectattr('pool', 'defined') | unique(attribute='vmid') | list }}
   loop_control:
     label: "{{ item.vmid }} {{ item.name | default('') }}"
   changed_when: true

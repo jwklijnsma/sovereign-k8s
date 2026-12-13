@@ -57,7 +57,7 @@
 
     - name: Create the template VM
       ansible.builtin.command: >-
-        qm create {{ sk8s_template_vmid }} --name {{ cluster_name }}-template
+        qm create {{ sk8s_template_vmid }} --name {{ cluster_name }}-template --pool {{ sk8s_pve_pool }}
         --memory 4096 --cores 2 --cpu host --ostype l26 --machine q35
         --scsihw virtio-scsi-single --agent enabled=1 --serial0 socket --vga serial0
         --net0 virtio,bridge={{ proxmox.bridge }}{{ (',tag=' ~ proxmox.vlan) if proxmox.vlan else '' }}
