@@ -1,0 +1,35 @@
+---
+- name: Is the API server already running with encryption and an audit log?
+  ansible.builtin.command: grep -q -- '--encryption-provider-config=' /etc/kubernetes/manifests/kube-apiserver.yaml
+  register: _hardened
+  failed_when: false
+  changed_when: false
+
+- name: Regenerate the API server with encryption and the audit log
+  when: _hardened.rc != 0
+  throttle: 1
+  block:
+    - name: The kubeadm configuration of this node
+      ansible.builtin.template:
+        src: kubeadm-init.yaml.j2
+        dest: /etc/kubernetes/sk8s/kubeadm-node.yaml
+        mode: "0600"
+      no_log: true
+
+    - name: Write the new API server static pod (kubelet restarts it)
+      ansible.builtin.command: kubeadm init phase control-plane apiserver --config /etc/kubernetes/sk8s/kubeadm-node.yaml
+      changed_when: true
+
+    - name: Wait until this API server is ready again
+      ansible.builtin.command: >-
+        kubectl --kubeconfig /etc/kubernetes/admin.conf --server https://{{ ansible_host }}:6443
+        get --raw=/readyz
+      register: _up
+      until: _up.rc == 0
+      retries: 60
+      delay: 5
+      changed_when: false
+
+    - name: Store the new ClusterConfiguration for later joins
+      ansible.builtin.command: kubeadm init phase upload-config kubeadm --config /etc/kubernetes/sk8s/kubeadm-node.yaml
+      changed_when: true

@@ -40,6 +40,12 @@
       ansible.builtin.include_role:
         name: pki
 
+    - name: Fake Proxmox cluster CA (fetched from the Proxmox host on a real deploy)
+      ansible.builtin.copy:
+        content: "-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----\n"
+        dest: "{{ sk8s_pki }}/proxmox-ca.crt"
+        mode: "0644"
+
     - name: Fake secrets
       ansible.builtin.copy:
         content: "dummy"
@@ -51,6 +57,7 @@
         sk8s_console_client_secret: x
         sk8s_session_key: y
         sk8s_certificate_key: "{{ 'a' * 64 }}"
+        sk8s_encryption_key: "{{ ('k' * 32) | b64encode }}"
       # The deploy keeps them on localhost (hostvars['localhost']).
       delegate_to: localhost
       delegate_facts: true
@@ -58,7 +65,7 @@
     - name: Load role variables
       ansible.builtin.include_vars:
         file: "{{ sk8s_repo_dir }}/roles/{{ item }}"
-      loop: [addons/vars/main.yml, addons/defaults/main.yml, registry/defaults/main.yml, proxmox_access/defaults/main.yml]
+      loop: [addons/vars/main.yml, addons/defaults/main.yml, registry/defaults/main.yml, proxmox_access/defaults/main.yml, kubeadm/defaults/main.yml]
 
     - name: Find the templates
       ansible.builtin.find:

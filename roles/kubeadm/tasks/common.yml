@@ -17,3 +17,17 @@
     path: /etc/kubernetes/manifests/kube-vip.yaml
     state: absent
   when: sk8s_keepalived | bool
+
+- name: Audit policy and Secret encryption for the API server
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/kubernetes/sk8s/{{ item }}
+    mode: "0600"
+  loop: [audit-policy.yaml, encryption-config.yaml]
+  no_log: true
+
+- name: Audit log directory
+  ansible.builtin.file:
+    path: /var/log/kubernetes/audit
+    state: directory
+    mode: "0700"

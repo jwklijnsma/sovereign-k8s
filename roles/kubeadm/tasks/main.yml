@@ -12,3 +12,10 @@
 - name: Worker join
   ansible.builtin.include_tasks: join_worker.yml
   when: inventory_hostname in groups['sk8s_workers'] | default([])
+
+# Clusters installed before audit logging and Secret encryption: regenerate
+# each API server's static pod from the current kubeadm configuration, one
+# control-plane node at a time, so the API stays up.
+- name: Audit log and Secret encryption on existing control planes
+  ansible.builtin.include_tasks: harden.yml
+  when: inventory_hostname in groups['sk8s_control_plane']

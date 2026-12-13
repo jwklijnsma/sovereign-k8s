@@ -1,0 +1,3 @@
+---
+# Name of the active Secret encryption key (see the key rotation runbook).
+sk8s_encryption_key_name: key1

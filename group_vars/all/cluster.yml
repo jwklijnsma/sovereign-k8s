@@ -20,10 +20,16 @@ proxmox:
   image_dir: /var/lib/vz/template/sk8s   # on template_node: OS image upload
   bridge: vmbr0
   vlan: ""                    # VLAN tag for net0, "" = none
-  pool: ""                    # Proxmox resource pool, "" = none
-  # API address the in-cluster autoscaler uses (https, port 8006).
+  pool: ""                    # Proxmox resource pool for all guests, "" = sk8s-<cluster_name>
+  # API address the in-cluster autoscaler uses (https, port 8006). Its
+  # certificate is verified: against the Proxmox cluster CA
+  # (/etc/pve/pve-root-ca.pem, fetched by the installer) plus the system
+  # roots, or against api_ca_file. Use a name or address that is in the
+  # node certificate (the node's hostname or IP).
   api_url: https://192.168.1.10:8006
-  api_insecure: true          # self-signed Proxmox certificate
+  api_ca_file: ""             # PEM file on this machine, "" = the Proxmox cluster CA
+  api_insecure: false         # true skips TLS verification: labs only, needs allow_insecure_tls
+  allow_insecure_tls: false
   vmid_base: 4100             # template = vmid_base, registry +1, LXC template +2, CPs +10.., workers +20.., autoscaled +50..+99
 
 # What the cluster's machines are on Proxmox VE - safe or light:
@@ -40,6 +46,10 @@ proxmox:
 # Autoscaled workers are always VMs (they join through the QEMU guest agent).
 guest:
   type: vm
+  # LXC nodes are refused unless you accept, in writing, that pods then share
+  # the Proxmox kernel (an escape from a pod is an escape to the host). Set
+  # it only for a lab or for workloads you trust as much as the host.
+  accept_shared_kernel: false
   # Per role, overriding guest.type, e.g. a light registry next to VM nodes:
   #   roles: {registry: lxc}
   # or light workers with a VM control plane:
@@ -112,10 +122,23 @@ autoscale:
   # vmid_first: 4150
   # vmid_last: 4199
 
+# Time sources for the nodes (ISO 27001 A.8.17: audit logs need correct
+# clocks). Air-gapped sites point these at their own NTP servers; empty
+# keeps Debian's default (which needs internet). LXC nodes use the host clock.
+time:
+  ntp_servers: []
+
 kubernetes:
   pod_cidr: 10.244.0.0/16
   service_cidr: 10.96.0.0/12
   dns_domain: cluster.local
+  # API audit log on every control-plane node (/var/log/kubernetes/audit).
+  # BIO2/ISO 27001: keep logs as long as your logging policy says; ship them
+  # to a central log store from there.
+  audit:
+    max_age_days: 180
+    max_backups: 20
+    max_size_mb: 100
 
 # Pod network (CNI). Chosen at install time; switching a running cluster
 # from one to the other is not supported.

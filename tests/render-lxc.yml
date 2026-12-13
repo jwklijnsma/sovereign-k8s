@@ -2,6 +2,7 @@
 # Extra vars for the LXC render pass: container nodes, a VM registry (mixed).
 guest:
   type: lxc
+  accept_shared_kernel: true
   roles: {registry: vm}
 # What roles/proxmox_template sets on the LXC template builder.
 sk8s_guest: lxc
