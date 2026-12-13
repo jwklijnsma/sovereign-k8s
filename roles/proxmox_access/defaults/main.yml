@@ -1,12 +1,9 @@
 ---
 sk8s_pve_user: "sk8s-{{ cluster_name }}@pve"
 sk8s_pve_token: autoscaler
+# SK8SAutoscaler: what the autoscaler does to its own VMs. Granted only on
+# the cluster's pool (/pool/<sk8s_pve_pool>), so it cannot touch other guests.
 sk8s_pve_privs:
-  - Datastore.AllocateSpace
-  - Datastore.Audit
-  - Pool.Audit
-  - SDN.Use
-  - Sys.Audit
   - VM.Allocate
   - VM.Audit
   - VM.Clone
@@ -19,5 +16,10 @@ sk8s_pve_privs:
   - VM.Config.Network
   - VM.Config.Options
   - VM.PowerMgmt
+  - Pool.Audit
+# The guest agent runs "kubeadm join" in a new VM. On PVE 9 that needs
+# VM.GuestAgent.Unrestricted (on PVE 8: VM.Monitor); scoped to the pool too.
 sk8s_pve9_privs: [VM.GuestAgent.Audit, VM.GuestAgent.Unrestricted]
 sk8s_pve8_privs: [VM.Monitor]
+# SK8SAutoscalerInfra: disk space on the VM storage, the bridge, node status.
+sk8s_pve_infra_privs: [Datastore.AllocateSpace, Datastore.Audit, SDN.Use, Sys.Audit]

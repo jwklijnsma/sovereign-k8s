@@ -32,7 +32,7 @@ func main() {
 	var (
 		pveURL   = flag.String("pve-url", env("PVE_URL", ""), "Proxmox VE API, e.g. https://192.168.1.10:8006")
 		pveToken = flag.String("pve-token-id", env("PVE_TOKEN_ID", ""), "API token id, user@realm!name")
-		pveCA    = flag.String("pve-ca-file", env("PVE_CA_FILE", ""), "CA certificate of the Proxmox API (empty = system roots)")
+		pveCA    = flag.String("pve-ca-file", env("PVE_CA_FILE", ""), "CA certificate of the Proxmox API, added to the system roots (normally the Proxmox cluster CA)")
 		pveInsec = flag.Bool("pve-insecure", env("PVE_INSECURE", "") == "true", "skip TLS verification of the Proxmox API (labs only)")
 		endpoint = flag.String("api-endpoint", env("SK8S_API_ENDPOINT", ""), "control plane host:port for kubeadm join (empty = from cluster-info)")
 		interval = flag.Duration("interval", 20*time.Second, "reconcile interval")
@@ -55,7 +55,10 @@ func main() {
 		log.Error("PVE_URL, PVE_TOKEN_ID and PVE_TOKEN_SECRET are required")
 		os.Exit(2)
 	}
-	tr, err := kube.Transport(*pveCA, *pveInsec)
+	if *pveInsec {
+		log.Warn("TLS verification of the Proxmox API is OFF (proxmox.api_insecure): labs only")
+	}
+	tr, err := pve.Transport(*pveCA, *pveInsec)
 	if err != nil {
 		log.Error("Proxmox TLS", "err", err)
 		os.Exit(2)

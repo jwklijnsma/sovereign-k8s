@@ -43,7 +43,7 @@
     pvesh create /nodes/{{ proxmox.template_node }}/qemu/{{ sk8s_template_vmid }}/clone
     --newid {{ item.vmid }} --name {{ item.name }} --full 1 --storage {{ proxmox.storage }}
     {{ ('--target ' ~ item.node) if item.node != proxmox.template_node else '' }}
-    {{ ('--pool ' ~ proxmox.pool) if proxmox.pool else '' }}
+    --pool {{ sk8s_pve_pool }}
   loop: "{{ _vm_list }}"
   loop_control:
     label: "{{ item.name }} -> {{ item.node }}"
@@ -70,7 +70,7 @@
     pvesh create /nodes/{{ proxmox.template_node }}/lxc/{{ sk8s_lxc_template_vmid }}/clone
     --newid {{ item.vmid }} --hostname {{ item.name }} --full 1 --storage {{ proxmox.storage }}
     {{ ('--target ' ~ item.node) if item.node != proxmox.template_node else '' }}
-    {{ ('--pool ' ~ proxmox.pool) if proxmox.pool else '' }}
+    --pool {{ sk8s_pve_pool }}
   loop: "{{ _lxc_list }}"
   loop_control:
     label: "{{ item.name }} -> {{ item.node }}"
