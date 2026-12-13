@@ -25,7 +25,7 @@ import (
 // implements it; tests use a fake).
 type Cloud interface {
 	VMsWithTag(ctx context.Context, tag string) ([]pve.VM, error)
-	NextID(ctx context.Context) (int, error)
+	NextID(ctx context.Context, first, last int) (int, error)
 	Clone(ctx context.Context, s pve.CloneSpec) error
 	Config(ctx context.Context, node string, vmid int) (map[string]string, error)
 	SetConfig(ctx context.Context, node string, vmid int, cfg map[string]string) error
@@ -531,7 +531,7 @@ func (c *Controller) createMachine(ctx context.Context, p *NodePool, ip string, 
 	}
 
 	c.cloneMu.Lock()
-	vmid, err := c.Cloud.NextID(ctx)
+	vmid, err := c.Cloud.NextID(ctx, t.VMIDRange.First, t.VMIDRange.Last)
 	if err != nil {
 		c.cloneMu.Unlock()
 		return "", fmt.Errorf("next VMID: %w", err)

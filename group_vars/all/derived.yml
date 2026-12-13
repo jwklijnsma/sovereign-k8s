@@ -9,6 +9,10 @@ sk8s_oauth_fqdn: "oauth.{{ sk8s_apps_domain }}"
 sk8s_console_fqdn: "console.{{ sk8s_apps_domain }}"
 sk8s_prefix: "{{ network.cidr.split('/')[1] }}"
 sk8s_template_vmid: "{{ proxmox.vmid_base | int }}"
+# Autoscaled workers get VMIDs in the cluster's own block (vmid_base +50..+99
+# unless autoscale.vmid_first/vmid_last say otherwise).
+sk8s_pool_vmid_first: "{{ autoscale.vmid_first | default((proxmox.vmid_base | int) + 50) | int }}"
+sk8s_pool_vmid_last: "{{ autoscale.vmid_last | default((proxmox.vmid_base | int) + 99) | int }}"
 
 # Every machine of the cluster (registry, control plane, fixed workers), each
 # with type vm or lxc (guest.type / guest.roles in cluster.yml).

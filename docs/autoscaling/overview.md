@@ -20,6 +20,7 @@ spec:
     templateVMID: 4100
     templateNode: pve1
     placement: [pve1, pve2, pve3]   # round-robin; needs shared storage
+    vmidRange: {first: 4150, last: 4199}  # empty = Proxmox's next free VMID
     cores: 4
     memoryMiB: 8192
     diskSize: 60G

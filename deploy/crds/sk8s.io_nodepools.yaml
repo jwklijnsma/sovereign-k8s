@@ -69,6 +69,12 @@ spec:
                     linkedClone: {type: boolean}
                     pool: {type: string}
                     namePrefix: {type: string, pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?-?$", maxLength: 40}
+                    vmidRange:
+                      type: object
+                      description: Block of Proxmox VMIDs for this pool's VMs (inclusive); empty = next free VMID.
+                      properties:
+                        first: {type: integer, minimum: 100}
+                        last: {type: integer, minimum: 100}
                     cores: {type: integer, minimum: 1, maximum: 512}
                     memoryMiB: {type: integer, minimum: 1024}
                     diskSize: {type: string, pattern: "^[0-9]+[GT]$"}

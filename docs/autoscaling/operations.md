@@ -35,6 +35,7 @@ spec:
   template:
     templateVMID: 4100
     templateNode: pve1
+    vmidRange: {first: 4140, last: 4149}  # its own block, apart from the default pool
     cores: 16
     memoryMiB: 65536
     diskSize: 100G

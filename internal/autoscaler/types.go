@@ -78,17 +78,26 @@ type VMTemplate struct {
 	TemplateNode string `json:"templateNode"`
 	// Placement: Proxmox nodes to spread workers over (round-robin). Empty =
 	// the template's node. Other nodes need shared storage (Ceph, NFS).
-	Placement   []string          `json:"placement,omitempty"`
-	Storage     string            `json:"storage,omitempty"`
-	LinkedClone bool              `json:"linkedClone,omitempty"`
-	Pool        string            `json:"pool,omitempty"`
-	NamePrefix  string            `json:"namePrefix,omitempty"`
-	Cores       int               `json:"cores"`
-	MemoryMiB   int               `json:"memoryMiB"`
-	DiskSize    string            `json:"diskSize,omitempty"`
-	Network     Network           `json:"network"`
-	Labels      map[string]string `json:"labels,omitempty"`
-	Taints      []kube.Taint      `json:"taints,omitempty"`
+	Placement   []string `json:"placement,omitempty"`
+	Storage     string   `json:"storage,omitempty"`
+	LinkedClone bool     `json:"linkedClone,omitempty"`
+	Pool        string   `json:"pool,omitempty"`
+	NamePrefix  string   `json:"namePrefix,omitempty"`
+	// VMIDRange keeps the pool's VMs in a block of VMIDs (empty = the
+	// cluster's next free VMID).
+	VMIDRange VMIDRange         `json:"vmidRange,omitempty"`
+	Cores     int               `json:"cores"`
+	MemoryMiB int               `json:"memoryMiB"`
+	DiskSize  string            `json:"diskSize,omitempty"`
+	Network   Network           `json:"network"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	Taints    []kube.Taint      `json:"taints,omitempty"`
+}
+
+// VMIDRange is an inclusive range of Proxmox VMIDs.
+type VMIDRange struct {
+	First int `json:"first,omitempty"`
+	Last  int `json:"last,omitempty"`
 }
 
 // Network is the static addressing of pool workers (cloud-init ipconfig0).
@@ -158,6 +167,8 @@ func (p *NodePool) Validate() error {
 		return fmt.Errorf("spec.replicas must be >= 0")
 	case t.TemplateVMID <= 0 || t.TemplateNode == "":
 		return fmt.Errorf("spec.template.templateVMID and templateNode are required")
+	case t.VMIDRange.First != 0 && (t.VMIDRange.First < 100 || t.VMIDRange.Last < t.VMIDRange.First):
+		return fmt.Errorf("spec.template.vmidRange: first must be >= 100 and last >= first")
 	case t.Cores <= 0 || t.MemoryMiB <= 0:
 		return fmt.Errorf("spec.template.cores and memoryMiB are required")
 	}

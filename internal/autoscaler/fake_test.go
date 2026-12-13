@@ -251,9 +251,17 @@ func (c *fakeCloud) VMsWithTag(_ context.Context, tag string) ([]pve.VM, error) 
 	}
 	return out, nil
 }
-func (c *fakeCloud) NextID(context.Context) (int, error) {
+func (c *fakeCloud) NextID(_ context.Context, first, last int) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if first > 0 {
+		for id := first; id <= last; id++ {
+			if c.vms[id] == nil {
+				return id, nil
+			}
+		}
+		return 0, fmt.Errorf("no free VMID in %d-%d", first, last)
+	}
 	c.next++
 	return c.next, nil
 }
