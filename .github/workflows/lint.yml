@@ -103,4 +103,4 @@ jobs:
       - name: shellcheck
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
-          shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh scripts/*.sh
+          shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh

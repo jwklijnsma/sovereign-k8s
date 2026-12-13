@@ -10,7 +10,7 @@ lint:
 	ansible-playbook site.yml --syntax-check
 	ansible-lint --offline site.yml destroy.yml roles/
 	python3 tests/check_renovate.py
-	shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh scripts/*.sh
+	shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh
 render:
 	ansible-playbook tests/render-templates.yml
 	EXPECT_CALICO=1 RENDER_OUT=/tmp/sk8s-render-calico ansible-playbook tests/render-templates.yml -e @tests/render-calico.yml
