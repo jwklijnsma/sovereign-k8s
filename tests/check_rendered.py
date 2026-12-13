@@ -97,12 +97,18 @@ if os.path.exists(containerd):
     if bool(cri.get("disable_apparmor")) != bool(os.environ.get("EXPECT_LXC")):
         bad += 1
         print(f"FAIL containerd disable_apparmor = {cri.get('disable_apparmor')}")
-# GitHub runners (render-lxc.yml turns them on).
+# GitHub runners (render-lxc.yml turns them on; the GitHub App secret says so).
 runners_file = os.path.join(out, "addons_templates_70-github-runners.yaml")
+secrets_file = os.path.join(out, "addons_templates_secrets.yaml")
 if os.path.exists(runners_file):
     with open(runners_file) as f:
         rdocs = [d for d in yaml.safe_load_all(f.read()) if d]
-    if not os.environ.get("EXPECT_RUNNERS"):
+    with open(secrets_file) as f:
+        expect_runners = any(d and d["metadata"]["name"] == "github-app" for d in yaml.safe_load_all(f.read()))
+    if expect_runners != bool(os.environ.get("EXPECT_LXC")):
+        bad += 1
+        print("FAIL github runners: the LXC render pass (only) has github_runners.enabled")
+    if not expect_runners:
         if rdocs:
             bad += 1
             print("FAIL github runners rendered while github_runners.enabled is false")
