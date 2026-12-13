@@ -98,6 +98,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 
 ```bash
 make test lint render bundle-test   # Go tests, linters, template rendering, signature round trip
+make unit                           # unit tests: Go (coverage floors), console UI (Vitest), Python (pytest)
 zensical serve                      # docs preview (pip install -r requirements-docs.txt)
 ```
 

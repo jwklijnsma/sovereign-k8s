@@ -1,0 +1,100 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { age, clean, nodeRoles, nodeStatus, podStatus, ready, restarts, store, subjectList, tone } from "./util";
+
+describe("age", () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-10T12:00:00Z")); });
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    [undefined, ""],
+    ["2026-01-10T11:59:30Z", "30s"],
+    ["2026-01-10T11:58:01Z", "119s"],
+    ["2026-01-10T11:58:00Z", "2m"],
+    ["2026-01-10T10:00:01Z", "119m"],
+    ["2026-01-10T10:00:00Z", "2h"],
+    ["2026-01-08T12:00:01Z", "47h"],
+    ["2026-01-08T12:00:00Z", "2d"],
+    ["2026-01-11T00:00:00Z", "0s"], // clock skew: never negative
+  ])("age(%s) = %s", (ts, want) => expect(age(ts)).toBe(want));
+});
+
+describe("tone", () => {
+  it.each(["Running", "Ready", "Bound", "Succeeded", "True"])("%s is success", (s) => expect(tone(s)).toBe("success"));
+  it.each(["Pending", "ContainerCreating", "Terminating", "SchedulingDisabled", "Joining"])("%s is warning", (s) =>
+    expect(tone(s)).toBe("warning"));
+  it.each(["Failed", "CrashLoopBackOff", "NotReady", "NotReady, SchedulingDisabled", "ImagePullBackOff", "OOMKilled"])("%s is danger", (s) =>
+    expect(tone(s)).toBe("danger"));
+  it("anything else is custom", () => {
+    expect(tone("Unknown")).toBe("custom");
+    expect(tone("running")).toBe("custom");
+    expect(tone("Ready, SchedulingDisabled")).toBe("custom");
+  });
+});
+
+describe("pods", () => {
+  const pod = (status: any, metadata: any = {}) => ({ metadata, status });
+
+  it("podStatus prefers Terminating, then a waiting reason, then a terminated reason", () => {
+    expect(podStatus(pod({ phase: "Running" }, { deletionTimestamp: "x" }))).toBe("Terminating");
+    expect(podStatus(pod({ phase: "Pending", containerStatuses: [{ state: { waiting: { reason: "ImagePullBackOff" } } }] }))).toBe("ImagePullBackOff");
+    expect(podStatus(pod({ phase: "Running", containerStatuses: [{ state: { terminated: { reason: "OOMKilled" } } }] }))).toBe("OOMKilled");
+    expect(podStatus(pod({ phase: "Succeeded", containerStatuses: [{ state: { terminated: { reason: "Completed" } } }] }))).toBe("Succeeded");
+    expect(podStatus(pod({ phase: "Running", containerStatuses: [{ state: { running: {} } }] }))).toBe("Running");
+    expect(podStatus(pod(undefined))).toBe("Unknown");
+  });
+
+  it("ready and restarts count containers", () => {
+    const p = pod({ containerStatuses: [{ ready: true, restartCount: 2 }, { ready: false, restartCount: 3 }, { ready: true }] });
+    expect(ready(p)).toBe("2/3");
+    expect(restarts(p)).toBe(5);
+    expect(ready(pod({}))).toBe("0/0");
+    expect(restarts(pod({}))).toBe(0);
+  });
+});
+
+describe("nodes", () => {
+  it("nodeStatus reads the Ready condition and cordoning", () => {
+    expect(nodeStatus({ status: { conditions: [{ type: "Ready", status: "True" }] } })).toBe("Ready");
+    expect(nodeStatus({ status: { conditions: [{ type: "Ready", status: "Unknown" }] } })).toBe("NotReady");
+    expect(nodeStatus({ spec: { unschedulable: true }, status: { conditions: [{ type: "Ready", status: "True" }] } })).toBe("Ready, SchedulingDisabled");
+    expect(nodeStatus({})).toBe("NotReady");
+  });
+
+  it("nodeRoles lists node-role labels", () => {
+    expect(nodeRoles({ metadata: { labels: { "node-role.kubernetes.io/control-plane": "", "node-role.kubernetes.io/worker": "", "kubernetes.io/os": "linux" } } }))
+      .toBe("control-plane, worker");
+    expect(nodeRoles({ metadata: {} })).toBe("-");
+  });
+});
+
+it("subjectList formats RBAC subjects", () => {
+  expect(subjectList({ subjects: [{ kind: "User", name: "jan" }, { kind: "ServiceAccount", namespace: "ci", name: "builder" }] }))
+    .toEqual(["User: jan", "ServiceAccount: ci/builder"]);
+  expect(subjectList({})).toEqual([]);
+});
+
+it("clean drops managedFields without touching the original", () => {
+  const o = { metadata: { name: "a", managedFields: [{ manager: "kubectl" }] }, spec: { x: 1 } };
+  const c = clean(o);
+  expect(c.metadata.managedFields).toBeUndefined();
+  expect(c.spec).toEqual({ x: 1 });
+  expect(o.metadata.managedFields).toHaveLength(1);
+  expect(clean({ kind: "List" })).toEqual({ kind: "List" });
+});
+
+describe("store", () => {
+  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+
+  it("round-trips through localStorage with a default", () => {
+    expect(store.get("sk8s.ns", "default")).toBe("default");
+    store.set("sk8s.ns", "team-a");
+    expect(store.get("sk8s.ns")).toBe("team-a");
+  });
+
+  it("falls back to the default when storage throws (private mode)", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
+    expect(() => store.set("k", "v")).not.toThrow();
+    expect(store.get("k", "d")).toBe("d");
+  });
+});

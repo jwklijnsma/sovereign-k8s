@@ -3,8 +3,8 @@ import glob
 import json
 import os
 import sys
-
 import tomllib
+
 import yaml
 
 out = sys.argv[1]
