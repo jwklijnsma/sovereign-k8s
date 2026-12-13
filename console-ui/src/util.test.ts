@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { age, clean, nodeRoles, nodeStatus, podStatus, ready, restarts, store, subjectList, tone } from "./util";
+import { age, clean, nodeRoles, nodeStatus, podStatus, ready, restarts, store, subjectList, tone, updateView } from "./util";
 
 describe("age", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-10T12:00:00Z")); });
@@ -96,5 +96,19 @@ describe("store", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
     expect(() => store.set("k", "v")).not.toThrow();
     expect(store.get("k", "d")).toBe("d");
+  });
+});
+
+describe("updateView", () => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  it("has no agent without a heartbeat", () => {
+    expect(updateView({ status: {} }, now)).toMatchObject({ available: null, agent: "none", state: "" });
+  });
+  it("offers the imported bundle and sees a live agent", () => {
+    const cv = { status: { availableUpdates: [{ version: "2026.12.20" }], update: { state: "Idle", heartbeat: "2026-12-13T11:59:30Z" } } };
+    expect(updateView(cv, now)).toMatchObject({ available: { version: "2026.12.20" }, agent: "ok", state: "Idle" });
+  });
+  it("calls an agent stale after three minutes", () => {
+    expect(updateView({ status: { update: { heartbeat: "2026-12-13T11:50:00Z" } } }, now).agent).toBe("stale");
   });
 });

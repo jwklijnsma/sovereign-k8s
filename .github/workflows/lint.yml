@@ -102,10 +102,11 @@ jobs:
           python3 tests/check_security.py "$RUNNER_TEMP/render"
           python3 tests/check_security.py "$RUNNER_TEMP/render-calico"
           python3 tests/check_security.py "$RUNNER_TEMP/render-lxc" --lxc
-      - name: Bundle signature round trip (sign, tamper, verify)
+      - name: Bundle signature round trip (sign, tamper, verify) and update agent
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           bash tests/bundle-roundtrip.sh
+          bash tests/update-agent.sh
       - name: shellcheck
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
