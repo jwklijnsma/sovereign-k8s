@@ -35,10 +35,10 @@ Legend:
 | 8.8 Management of technical vulnerabilities | Supports | Renovate for every component, govulncheck and npm audit in CI. Patching means a new bundle and `./sk8s.sh deploy` | `renovate.json`, `lint.yml` |
 | 8.9 Configuration management | Provided | Everything as code (Ansible, templates), rendered and tested in CI. Template render checks and the security baseline test | `tests/check_security.py` |
 | 8.12 Data leakage prevention | Supports | Air gap: no internet egress by design. Projects isolate ingress (egress inside the cluster is open, SEC-015) | project template |
-| 8.13 Information backup | Supports | Runbook: encrypted backup of the state directory and etcd snapshots, restore test | [runbook](runbook.md) |
+| 8.13 Information backup | Provided (on-node) / Supports (off-site) | Daily etcd snapshots with checksums on every control plane (14 days). Off-site copies, the encrypted state directory backup and restore tests are yours | `roles/kubeadm/tasks/backup.yml`, [runbook](runbook.md) |
 | 8.14 Redundancy | Provided | 3 control planes, keepalived or kube-vip VIPs, 2 console replicas, autoscaled workers | `docs/configuration/ha.md` |
 | 8.15 Logging | Provided | Kubernetes API audit log (who, what, when, from where), JSON, 180 days by default, Secret contents never logged | `audit-policy.yaml.j2`, SEC-009 |
-| 8.16 Monitoring activities | Supports | Audit log, ClusterOperators (with the operators PR), Prometheus metrics endpoints. Shipping to a SIEM and alerting are up to you | runbook |
+| 8.16 Monitoring activities | Supports | Audit log, ClusterOperators and ClusterVersion (health of every platform component), Prometheus metrics endpoints. Shipping to a SIEM and alerting are up to you | runbook |
 | 8.17 Clock synchronisation | Provided | `time.ntp_servers` for the nodes (systemd-timesyncd). Preflight warns when none is set | `node_base`, `cluster.yml` |
 | 8.19 Installation of software on operational systems | Provided | Nodes install only packages and binaries from the verified bundle. apt sources and automatic updates are off | `node_base` |
 | 8.20 Networks security | Provided | TLS everywhere (API, registry, router, Proxmox API verified), host keys verified for SSH | SEC-004, SEC-007 |

@@ -39,6 +39,10 @@ Status: **Fixed** (in this change, with a test), **Accepted** (residual risk, do
 | SK8S-SEC-021 | sk8s-operator (PR #35) is bound to cluster-admin | P2 | Open (in PR #35) |
 | SK8S-SEC-022 | Kubelet hardening relied on kubeadm defaults | P3 | Fixed |
 | SK8S-SEC-023 | Join tokens are passed as command-line arguments on nodes | P3 | Accepted |
+| SK8S-SEC-026 | Template VM/LXC created outside the cluster pool: with the pool-scoped token the autoscaler could not clone it on a fresh install | P1 (functional) | Fixed |
+| SK8S-SEC-027 | Pool migration missed autoscaled VMs in a custom VMID range (`autoscale.vmid_first/last`) | P2 | Fixed |
+| SK8S-SEC-028 | `bundle/build.sh pack` could store hard links, which the new import refuses | P2 | Fixed |
+| SK8S-SEC-029 | No etcd backups at all | P1 | Fixed |
 | SK8S-SEC-025 | Console used js-yaml 4.1.0 (prototype pollution and DoS in merge keys, GHSA-mh29-5h37-fv8m) | P2 | Fixed |
 | SK8S-SEC-024 | CI tested and released with the Go 1.24 standard library (31 known vulnerabilities); the bundle ships Go 1.27.5 | P2 | Fixed |
 
@@ -256,6 +260,21 @@ short-lived, single-purpose, and `no_log` keeps them out of Ansible output.
 - **Impact:** limited. Parsing happens in the user's own browser, on YAML the user pastes. A crafted manifest shared
   with an admin could still pollute prototypes in the console page.
 - **Fix:** js-yaml 4.3.3, and `web/static` rebuilt. `npm audit --audit-level=high` in CI keeps it that way.
+
+## Second review (self-review of this PR)
+
+A second pass over the changes above found four more problems, now fixed and tested in `tests/check_security.py`:
+
+- **SEC-026:** `qm create` / `pct create` of the templates did not pass `--pool`. On a fresh install the template sat
+  outside the pool, the token had no `VM.Clone` on it, and autoscaling would have broken. Both templates are now
+  created in the pool.
+- **SEC-027:** existing autoscaled VMs are only moved into the pool if they fall in the fixed VMID block. Clusters
+  with their own `autoscale.vmid_first/last` (such as a home cluster on 4300–4399) would have left them outside,
+  where the autoscaler could no longer see or delete them. The autoscale range is now included.
+- **SEC-028:** `tar` stores files that share an inode as hard links. The pack step now uses `--hard-dereference`.
+- **SEC-029:** there was no etcd backup anywhere (A.8.13). A systemd timer on every control plane now takes a
+  daily `etcdctl snapshot` inside the etcd pod, with a SHA-256 file and 14 days kept in `/var/backups/sk8s-etcd`
+  (0700) (`backup.*` in `cluster.yml`). Copying the snapshots off the nodes remains your backup tooling's job.
 
 ## Tests run
 
