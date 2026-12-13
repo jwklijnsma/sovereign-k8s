@@ -78,3 +78,17 @@
 .sk8s-login-brand b { font-weight: var(--pf-t--global--font--weight--heading--bold); }
 .sk8s-login-text { color: rgba(255, 255, 255, .85); max-width: 34rem; }
 .sk8s-login-or { margin-block: var(--pf-t--global--spacer--lg); }
+
+/* OperatorHub */
+.sk8s-op-icon { border-radius: var(--pf-t--global--border--radius--small); object-fit: contain; flex: none; display: inline-flex; }
+.sk8s-op-initials { align-items: center; justify-content: center; background: var(--pf-t--global--color--brand--default); color: #fff; font-weight: 700; text-transform: uppercase; }
+.sk8s-tile { height: 100%; }
+.sk8s-tile-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--pf-t--global--font--size--sm); }
+.sk8s-filter-list { display: flex; flex-direction: column; gap: var(--pf-t--global--spacer--sm); align-items: flex-start; }
+.sk8s-filter-active { font-weight: var(--pf-t--global--font--weight--body--bold); }
+.sk8s-api-card { border: var(--pf-t--global--border--width--box--default) solid var(--pf-t--global--border--color--default); }
+.sk8s-install-progress { display: flex; flex-direction: column; align-items: center; text-align: center; padding-block: var(--pf-t--global--spacer--2xl); }
+.sk8s-install-bar { width: min(32rem, 100%); }
+.sk8s-ok { color: var(--pf-t--global--icon--color--status--success--default); }
+.sk8s-bad { color: var(--pf-t--global--icon--color--status--danger--default); }
+.sk8s-cv-status { display: inline-flex; align-items: center; gap: var(--pf-t--global--spacer--xs); font-size: var(--pf-t--global--font--size--lg); }

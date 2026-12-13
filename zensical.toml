@@ -33,6 +33,10 @@ nav = [
     { "Overview" = "console/overview.md" },
     { "Projects and RBAC" = "console/rbac.md" },
   ] },
+  { "Operators" = [
+    { "Platform operators" = "operators/platform.md" },
+    { "OperatorHub" = "operators/operatorhub.md" },
+  ] },
   { "Autoscaling" = [
     { "How it works" = "autoscaling/overview.md" },
     { "Day-2 operations" = "autoscaling/operations.md" },

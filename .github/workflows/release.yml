@@ -3,7 +3,7 @@ name: release
 # Tags a release of main and publishes a GitHub release with notes generated from
 # the merged PRs. sovereign-k8s releases are the tag plus the notes; the air-gap bundle for a
 # release is built by bundle.yml on the EU builder. The tag is only made on a
-# commit that passes the lint workflow.
+# commit that passes the lint and unit-tests workflows.
 #
 # Started by auto-release.yml (after your merged PRs, and weekly), or by hand:
 # Actions -> release -> Run workflow.
@@ -107,8 +107,15 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.sha }}
 
+  unit-tests:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
+    uses: ./.github/workflows/unit-tests.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
   github:
-    needs: [plan, lint]
+    needs: [plan, lint, unit-tests]
     if: needs.plan.outputs.skip != 'true'
     runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
     permissions:

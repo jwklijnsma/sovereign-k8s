@@ -80,7 +80,7 @@ def main():
         "provenance": {
             "country": os.environ["SK8S_BUILD_COUNTRY"],
             "builder": os.environ.get("SK8S_BUILDER_NAME") or socket.gethostname(),
-            "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "built_at": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "source_commit": args.source_commit,
             "ci_run": os.environ.get("GITHUB_SERVER_URL", "") and
             f"{os.environ.get('GITHUB_SERVER_URL')}/{os.environ.get('GITHUB_REPOSITORY')}/actions/runs/{os.environ.get('GITHUB_RUN_ID')}",

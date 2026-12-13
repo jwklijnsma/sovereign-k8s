@@ -1,0 +1,59 @@
+---
+# What sk8s-operator works from:
+#  - sk8s-release: the version of this platform (from the signed bundle);
+#  - one payload ConfigMap per platform component: the manifests the
+#    installer just applied, as JSON (the operator re-applies them when they
+#    drift) or, for Calico, only the workloads to watch;
+#  - the operator catalog of the bundle (OperatorHub).
+
+- name: Payload directory
+  ansible.builtin.file:
+    path: "{{ sk8s_addons_dir }}/payload"
+    state: directory
+    mode: "0700"
+
+- name: Read the rendered addon manifests
+  ansible.builtin.slurp:
+    src: "{{ sk8s_addons_dir }}/{{ item.file }}"
+  # network (kube-router) only without Calico; Calico gets a health-only payload
+  loop: >-
+    {{ sk8s_components | rejectattr('when_calico', 'defined') | list
+       + (sk8s_components | selectattr('when_calico', 'defined')
+          | selectattr('when_calico', 'equalto', sk8s_calico | bool) | list) }}
+  loop_control:
+    label: "{{ item.name }}"
+  register: _rendered
+
+- name: Payload ConfigMaps
+  ansible.builtin.template:
+    src: payload.yaml.j2
+    dest: "{{ sk8s_addons_dir }}/payload/payload.yaml"
+    mode: "0600"
+
+- name: Apply the release and the payload
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/payload/payload.yaml"
+  changed_when: true
+
+# The operator catalog, when the bundle has one. Bundles are gzipped JSON
+# (an operator's CRDs are bigger than a ConfigMap may be as plain text).
+- name: Operator catalog in the bundle
+  ansible.builtin.find:
+    paths: "{{ bundle_dir }}/catalog"
+    patterns: package.yaml
+    recurse: true
+  delegate_to: localhost
+  register: _packages
+
+- name: Catalog directory
+  ansible.builtin.file:
+    path: "{{ sk8s_addons_dir }}/catalog"
+    state: directory
+    mode: "0700"
+  when: _packages.files | length > 0
+
+- name: Catalog packages and bundles
+  ansible.builtin.include_tasks: catalog-package.yml
+  loop: "{{ _packages.files | map(attribute='path') | map('dirname') | list }}"
+  loop_control:
+    loop_var: _pkgdir
+    label: "{{ _pkgdir | basename }}"

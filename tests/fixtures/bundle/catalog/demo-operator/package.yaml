@@ -1,0 +1,20 @@
+# A tiny package for the template render test.
+name: demo-operator
+displayName: Demo Operator
+provider: Example
+shortDescription: Runs demo widgets.
+description: |
+  A **demo** operator.
+categories: [Developer Tools]
+suggestedNamespace: demo-system
+installModes: [AllNamespaces]
+defaultChannel: stable
+channels:
+  - {name: stable, currentCSV: demo-operator.v1.0.0}
+apis:
+  Widget: {displayName: Widget, description: A demo widget.}
+csvs:
+  demo-operator.v1.0.0:
+    version: 1.0.0
+    almExamples:
+      - {apiVersion: demo.example/v1, kind: Widget, metadata: {name: example}, spec: {size: 1}}

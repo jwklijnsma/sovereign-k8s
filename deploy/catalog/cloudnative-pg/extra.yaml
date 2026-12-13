@@ -1,0 +1,10 @@
+---
+# Added by sovereign-k8s: new clusters use the PostgreSQL image built from
+# Debian's packages on the EU builder (the operator reads this ConfigMap).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cnpg-controller-manager-config
+  namespace: cnpg-system
+data:
+  POSTGRES_IMAGE_NAME: SK8S_REGISTRY/cloudnative-pg/postgresql:@PG_TAG@

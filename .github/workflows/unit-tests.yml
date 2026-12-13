@@ -1,0 +1,210 @@
+name: Unit tests
+
+# Unit tests per language, each in its own job with a JUnit report and a
+# coverage summary on the run page: Go (two toolchains, race detector,
+# shuffled order, per-package coverage floors), a short fuzz pass, the
+# console UI (Vitest in jsdom) and the Python helpers (pytest). The single
+# "unit tests passed" job at the end is the one to mark as required.
+# No secrets, nothing deployed; safe for every push and PR.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  # Called by release.yml, so a release is only tagged on a commit that passes.
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-tests-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Runners: GitHub-hosted unless the repository variable SK8S_RUNNER names your
+# own (see lint.yml). Nothing here downloads anything beyond the language
+# toolchains and npm/pip packages.
+jobs:
+  go:
+    name: Go ${{ matrix.go }}
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # go.mod's version (what the bundle builds with) and the newest
+        # release, so a new toolchain's vet/test changes show up early.
+        go: [go.mod, stable]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ matrix.go == 'go.mod' && 'go.mod' || '' }}
+          go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
+          cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - name: go test (race, shuffled, coverage)
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          go test -json -race -shuffle=on -count=1 -timeout=10m \
+            -covermode=atomic -coverprofile=reports/coverage.out ./... \
+            | python3 tests/gojson_junit.py reports/junit.xml
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: python3 tests/junit_summary.py "Go ${{ matrix.go }} unit tests" reports/junit.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: Coverage per package (floors in tests/go_coverage.py)
+        if: ${{ !cancelled() && hashFiles('reports/coverage.out') != '' }}
+        run: python3 tests/go_coverage.py reports/coverage.out --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: go-${{ matrix.go }}-unit-test-reports
+          path: reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  go-fuzz:
+    name: Go fuzz (short)
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Every Fuzz* target for a short while. A crash leaves its input in
+      # testdata/fuzz/, which is uploaded so it can be committed as a test.
+      - name: Fuzz each target for 20s
+        run: |
+          found=0
+          while read -r pkg; do
+            while read -r fz; do
+              case "$fz" in Fuzz*) ;; *) continue ;; esac
+              found=1
+              echo "::group::$pkg $fz"
+              go test -run='^$' -fuzz="^${fz}\$" -fuzztime=20s "$pkg"
+              echo "::endgroup::"
+            done < <(go test -list '^Fuzz' "$pkg")
+          done < <(go list ./...)
+          [ "$found" = 1 ] || echo "::warning::no fuzz targets found"
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: go-fuzz-crashers
+          path: "**/testdata/fuzz/"
+          retention-days: 30
+
+  console-ui:
+    name: Console UI (Vitest)
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: console-ui
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: console-ui/.nvmrc
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - run: npm ci --no-audit --no-fund
+      - name: Type check (tests included)
+        run: npm run typecheck
+      - name: vitest (jsdom, coverage)
+        env:
+          CI: "true"
+        run: npm run test:coverage
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: |
+          python3 ../tests/junit_summary.py "Console UI unit tests" reports/junit.xml >> "$GITHUB_STEP_SUMMARY"
+          if [ -f reports/coverage/coverage-summary.json ]; then
+            python3 - >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          import json
+          t = json.load(open("reports/coverage/coverage-summary.json"))["total"]
+          print("| Coverage | % | Covered/Total |\n|---|---:|---:|")
+          for k in ("lines", "statements", "functions", "branches"):
+              print(f"| {k} | {t[k]['pct']}% | {t[k]['covered']}/{t[k]['total']} |")
+          EOF
+          fi
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: console-ui-unit-test-reports
+          path: console-ui/reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  python:
+    name: Python ${{ matrix.python }} (pytest)
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Debian 13 (the node OS and the EU builder) ships 3.13; CI lints on 3.15.
+        python: ["3.13", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Python venv with the tools
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
+          pip install -q pytest pyyaml "ruff==0.17.7"
+      - name: ruff
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          ruff check bundle/ tests/
+      - name: pytest (bundle manifest, render checks, CI helpers)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          mkdir -p reports
+          pytest -q tests/unit --junitxml=reports/junit.xml
+      - name: Test report
+        if: ${{ !cancelled() }}
+        run: python3 tests/junit_summary.py "Python ${{ matrix.python }} unit tests" reports/junit.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: python-${{ matrix.python }}-unit-test-reports
+          path: reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # One check to require in branch protection, whatever the matrix becomes.
+  passed:
+    name: unit tests passed
+    if: ${{ always() }}
+    needs: [go, go-fuzz, console-ui, python]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All unit test jobs succeeded
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -qE '"(failure|cancelled|skipped)"'; then
+            echo "::error::a unit test job did not pass"
+            exit 1
+          fi

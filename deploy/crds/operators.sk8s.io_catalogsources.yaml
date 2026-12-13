@@ -1,0 +1,50 @@
+# CatalogSource: a set of operator packages, like OLM operators.coreos.com/v1alpha1
+# CatalogSource. sovereign-k8s catalogs are ConfigMaps from the signed bundle.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: catalogsources.operators.sk8s.io
+spec:
+  group: operators.sk8s.io
+  scope: Namespaced
+  names:
+    kind: CatalogSource
+    listKind: CatalogSourceList
+    plural: catalogsources
+    singular: catalogsource
+    shortNames: [catsrc]
+    categories: [sk8s]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Display, type: string, jsonPath: .spec.displayName}
+        - {name: Publisher, type: string, jsonPath: .spec.publisher}
+        - {name: Packages, type: integer, jsonPath: .status.packages}
+        - {name: State, type: string, jsonPath: .status.state}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              properties:
+                displayName: {type: string}
+                publisher: {type: string}
+                description: {type: string}
+                priority: {type: integer}
+                sourceType:
+                  type: string
+                  enum: [ConfigMap]
+                  default: ConfigMap
+                  description: "Packages are ConfigMaps in the namespace of the CatalogSource, labelled operators.sk8s.io/catalog=<name>."
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true

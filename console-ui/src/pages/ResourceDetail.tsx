@@ -9,7 +9,7 @@ import { LogViewer, LogViewerSearch } from "@patternfly/react-log-viewer";
 import yaml from "js-yaml";
 import { k8s, mergePatch } from "../api";
 import { useLoad } from "../hooks";
-import { R, objPath, type Res } from "../resources";
+import { resource, objPath, type Res } from "../resources";
 import { useApp } from "../state";
 import { age, clean, nodeRoles, nodeStatus, podStatus, restarts } from "../util";
 import { go, enc } from "../router";
@@ -39,7 +39,7 @@ function Scaler({ value, onChange, label }: { value: number; onChange: (n: numbe
 }
 
 function Details({ rkey, o, reload }: { rkey: string; o: any; reload: () => void }) {
-  const r = R[rkey];
+  const r = resource(rkey)!;
   const m = o.metadata;
   const { modal, toast } = useApp();
   const scale = (path: string, msg?: (n: number) => string) => async (n: number) => {
@@ -127,6 +127,15 @@ function Details({ rkey, o, reload }: { rkey: string; o: any; reload: () => void
       </CardBody></Card>);
   }
 
+  if (!below && Array.isArray(o.status?.conditions) && o.status.conditions.length) {
+    below = (
+      <Card className="pf-v6-u-mt-md"><CardHeader><CardTitle>Conditions</CardTitle></CardHeader><CardBody>
+        <DataTable label="Conditions" rows={o.status.conditions} rowKey={(c: any) => c.type} cols={[
+          { title: "Type", cell: (c: any) => c.type }, { title: "Status", cell: (c: any) => c.status },
+          { title: "Reason", cell: (c: any) => c.reason || "-" }, { title: "Updated", cell: (c: any) => age(c.lastTransitionTime) },
+          { title: "Message", cell: (c: any) => c.message || "" }]} />
+      </CardBody></Card>);
+  }
   return (
     <>
       <Grid hasGutter>
@@ -149,7 +158,7 @@ function Details({ rkey, o, reload }: { rkey: string; o: any; reload: () => void
   );
 }
 
-function YamlTab({ r, o, reload }: { r: Res; o: any; reload: () => void }) {
+export function YamlTab({ r, o, reload }: { r: Res; o: any; reload: () => void }) {
   const { toast } = useApp();
   const [text, setText] = useState(() => yaml.dump(clean(o), { noRefs: true, lineWidth: 140 }));
   const [err, setErr] = useState("");
@@ -194,7 +203,7 @@ function LogsTab({ pod }: { pod: any }) {
   );
 }
 
-function EventsTab({ o }: { o: any }) {
+export function EventsTab({ o }: { o: any }) {
   const ns = o.metadata.namespace;
   const { data } = useLoad(() => k8s((ns ? `/api/v1/namespaces/${ns}/events` : "/api/v1/events") + `?fieldSelector=${encodeURIComponent(`involvedObject.name=${o.metadata.name}`)}`).catch(() => ({ items: [] })), [o.metadata.uid], 10000);
   if (!data) return <Loading />;
@@ -208,7 +217,7 @@ function EventsTab({ o }: { o: any }) {
 }
 
 export function ResourceDetail({ rkey, ns: nsPart, name, tab }: { rkey: string; ns: string; name: string; tab?: string }) {
-  const r = R[rkey];
+  const r = resource(rkey)!;
   const ns = nsPart === "_" ? "" : nsPart;
   const { modal, toast } = useApp();
   const [open, setOpen] = useState(false);

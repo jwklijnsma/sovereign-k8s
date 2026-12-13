@@ -1,9 +1,22 @@
 # sovereign-k8s developer targets (the cluster itself is deployed with ./sk8s.sh)
-.PHONY: build test lint render bundle-test docs console-ui console-ui-check
+.PHONY: build test unit unit-go unit-ui unit-py fuzz lint render bundle-test docs console-ui console-ui-check
 build:
 	CGO_ENABLED=0 go build -trimpath -o . ./cmd/...
 test:
 	go test -race -count=1 ./...
+# Everything the unit-tests workflow runs (reports land in ./reports).
+unit: unit-go unit-ui unit-py
+unit-go:
+	mkdir -p reports
+	go test -race -shuffle=on -count=1 -covermode=atomic -coverprofile=reports/coverage.out ./...
+	python3 tests/go_coverage.py reports/coverage.out
+unit-ui:
+	cd console-ui && npm ci --no-audit --no-fund && npm run typecheck && npm run test:coverage
+unit-py:
+	ruff check bundle/ tests/
+	pytest -q tests/unit
+fuzz:
+	go test -run='^$$' -fuzz=FuzzParseQuantities -fuzztime=30s ./internal/kube
 lint:
 	test -z "$$(gofmt -l .)"
 	go vet ./...
