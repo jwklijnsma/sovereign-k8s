@@ -35,10 +35,10 @@
     sk8s_admin_hash: "{{ lookup('ansible.builtin.file', sk8s_secrets + '/admin-password.bcrypt') }}"
   no_log: true
 
-- name: NodePool CRD
+- name: CRDs (NodePool, ClusterVersion, ClusterOperator, OperatorHub)
   ansible.builtin.copy:
-    src: "{{ sk8s_repo_dir }}/deploy/crds/sk8s.io_nodepools.yaml"
-    dest: "{{ sk8s_addons_dir }}/01-crd-nodepools.yaml"
+    src: "{{ sk8s_repo_dir }}/deploy/crds/"
+    dest: "{{ sk8s_addons_dir }}/crds/"
     mode: "0600"
 
 - name: Secrets (root-only on this node)
@@ -58,9 +58,17 @@
 - name: Apply the namespaces and the NodePool CRD
   ansible.builtin.command: >-
     {{ sk8s_kubectl }} apply --server-side --force-conflicts
-    -f {{ sk8s_addons_dir }}/00-namespaces.yaml -f {{ sk8s_addons_dir }}/01-crd-nodepools.yaml
+    -f {{ sk8s_addons_dir }}/00-namespaces.yaml -f {{ sk8s_addons_dir }}/crds/
   register: _ns
   changed_when: "'serverside-applied' in _ns.stdout and 'unchanged' not in _ns.stdout"
+
+- name: Wait until the CRDs are served
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} wait --for condition=established --timeout=120s
+    crd/nodepools.sk8s.io crd/clusterversions.config.sk8s.io crd/clusteroperators.config.sk8s.io
+    crd/catalogsources.operators.sk8s.io crd/packagemanifests.operators.sk8s.io
+    crd/subscriptions.operators.sk8s.io crd/clusterserviceversions.operators.sk8s.io
+  changed_when: false
 
 - name: Apply the secrets
   ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/secrets/secrets.yaml"
@@ -97,6 +105,9 @@
   retries: 5
   delay: 10
 
+- name: Release payload and operator catalog for sk8s-operator
+  ansible.builtin.include_tasks: operators.yml
+
 - name: Wait for the network and DNS
   ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout={{ rollout_timeout | default('20m') }}"
   loop: "{{ ([] if sk8s_calico else ['daemonset/kube-router']) + ['deployment/coredns'] }}"
@@ -111,4 +122,5 @@
     - { ns: sk8s-auth, obj: deployment/dex }
     - { ns: sk8s-console, obj: deployment/sk8s-console }
     - { ns: sk8s-system, obj: deployment/sk8s-autoscaler }
+    - { ns: sk8s-system, obj: deployment/sk8s-operator }
   changed_when: false

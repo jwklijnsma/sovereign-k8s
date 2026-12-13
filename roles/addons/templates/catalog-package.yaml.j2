@@ -1,0 +1,25 @@
+# {{ ansible_managed }}
+{# The provided APIs of each version come from the CRDs in its bundle; the
+   package may add a display name and a description per kind. #}
+{% set ns = namespace(csvs={}) %}
+{% for csv, info in _pkg.csvs.items() %}
+{%   set owned = [] %}
+{%   for c in _bundles[csv] if c.kind == 'CustomResourceDefinition' %}
+{%     set extra = (_pkg.apis | default({})).get(c.spec.names.kind, {}) %}
+{%     set _ = owned.append({'name': c.metadata.name, 'kind': c.spec.names.kind,
+                             'version': (c.spec.versions | selectattr('storage') | map(attribute='name') | first),
+                             'displayName': extra.displayName | default(c.spec.names.kind),
+                             'description': extra.description | default('')}) %}
+{%   endfor %}
+{%   set ns.csvs = ns.csvs | combine({csv: info | combine({'owned': owned})}) %}
+{% endfor %}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: package-{{ _pkg.name }}
+  namespace: sk8s-marketplace
+  labels:
+    operators.sk8s.io/catalog: sk8s-operators
+    operators.sk8s.io/type: package
+data:
+  package.json: {{ (_pkg | combine({'csvs': ns.csvs}) | dict2items | rejectattr('key', 'equalto', 'apis') | items2dict) | to_json | to_json }}

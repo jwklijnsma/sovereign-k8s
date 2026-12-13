@@ -1,0 +1,48 @@
+# {{ ansible_managed }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sk8s-release
+  namespace: sk8s-system
+  labels: {app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  version: {{ sk8s_manifest.bundle_version | string | to_json }}
+  sovereign-k8s: {{ sk8s_versions['sovereign-k8s'] | default('') | string | to_json }}
+  kubernetes: {{ sk8s_versions['kubernetes'] | default('') | string | to_json }}
+  builtIn: {{ sk8s_manifest.provenance.country | default('') | string | to_json }}
+  builtAt: {{ sk8s_manifest.provenance.built_at | default('') | string | to_json }}
+  network: {{ ('calico' if sk8s_calico | bool else 'kube-router') | to_json }}
+{% for r in _rendered.results %}
+{%   set objs = r.content | b64decode | from_yaml_all | select | rejectattr('kind', 'in', sk8s_payload_skip_kinds) | list %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payload-{{ r.item.name }}
+  namespace: sk8s-system
+  labels: {config.sk8s.io/payload: "true", app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  name: {{ r.item.name | to_json }}
+  version: {{ sk8s_versions[r.item.version] | default('') | string | to_json }}
+  apply: "true"
+  manifests.json: {{ objs | to_json | to_json }}
+{% endfor %}
+{% if sk8s_calico | bool %}
+---
+# Calico is installed with kustomize by the installer; the operator only
+# reports its health.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payload-network
+  namespace: sk8s-system
+  labels: {config.sk8s.io/payload: "true", app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  name: network
+  version: {{ sk8s_versions['calico'] | default('') | string | to_json }}
+  apply: "false"
+  workloads.json: {{ ([{'apiVersion': 'apps/v1', 'kind': 'DaemonSet', 'namespace': 'kube-system', 'name': 'calico-node'},
+                       {'apiVersion': 'apps/v1', 'kind': 'Deployment', 'namespace': 'kube-system', 'name': 'calico-kube-controllers'}]
+                      + ([{'apiVersion': 'apps/v1', 'kind': 'Deployment', 'namespace': 'kube-system', 'name': 'calico-typha'}] if (cni.calico.typha_replicas | int) > 0 else []))
+                     | to_json | to_json }}
+{% endif %}

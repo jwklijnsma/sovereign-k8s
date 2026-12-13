@@ -1,0 +1,60 @@
+---
+# One package of the operator catalog: package.yaml (metadata, channels)
+# and <csv>.yaml (the manifests of each version), from the bundle.
+- name: Read the package
+  ansible.builtin.set_fact:
+    _pkg: "{{ lookup('ansible.builtin.file', _pkgdir + '/package.yaml') | replace('SK8S_REGISTRY', sk8s_registry) | from_yaml }}"
+
+- name: Read the bundles
+  ansible.builtin.set_fact:
+    _bundles: >-
+      {{ _bundles | default({}) | combine({_csv: (lookup('ansible.builtin.file', _pkgdir + '/' + _csv + '.yaml')
+         | replace('SK8S_REGISTRY', sk8s_registry) | from_yaml_all | select | list)}) }}
+  loop: "{{ _pkg.csvs.keys() | list }}"
+  loop_control:
+    loop_var: _csv
+
+- name: Bundle objects as JSON
+  ansible.builtin.copy:
+    content: "{{ _bundles[_csv] | to_json }}"
+    dest: "{{ sk8s_addons_dir }}/catalog/{{ _csv }}.json"
+    mode: "0600"
+  loop: "{{ _pkg.csvs.keys() | list }}"
+  loop_control:
+    loop_var: _csv
+
+- name: Compress the bundles
+  ansible.builtin.command: "gzip -9nkf {{ sk8s_addons_dir }}/catalog/{{ _csv }}.json"
+  loop: "{{ _pkg.csvs.keys() | list }}"
+  loop_control:
+    loop_var: _csv
+  changed_when: true
+
+- name: Package metadata
+  ansible.builtin.template:
+    src: catalog-package.yaml.j2
+    dest: "{{ sk8s_addons_dir }}/catalog/{{ _pkg.name }}.yaml"
+    mode: "0600"
+
+- name: Apply the package
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/catalog/{{ _pkg.name }}.yaml"
+  changed_when: true
+
+- name: Apply the bundles
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      {{ sk8s_kubectl }} -n sk8s-marketplace create configmap bundle-{{ _csv | replace('.', '-') | truncate(240, true, '') }}
+      --from-file=objects.json.gz={{ sk8s_addons_dir }}/catalog/{{ _csv }}.json.gz --dry-run=client -o yaml
+      | {{ sk8s_kubectl }} label --local -f - -o yaml
+      operators.sk8s.io/catalog=sk8s-operators operators.sk8s.io/type=bundle operators.sk8s.io/csv={{ _csv }}
+      | {{ sk8s_kubectl }} apply --server-side --force-conflicts -f -
+    executable: /bin/bash
+  loop: "{{ _pkg.csvs.keys() | list }}"
+  loop_control:
+    loop_var: _csv
+  changed_when: true
+
+- name: Forget this package
+  ansible.builtin.set_fact:
+    _bundles: {}

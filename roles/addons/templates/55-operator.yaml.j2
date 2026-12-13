@@ -1,0 +1,73 @@
+# {{ ansible_managed }}
+# sk8s-operator: ClusterVersion and ClusterOperators (keeps the platform as
+# the installer left it, reports its health) and the operator lifecycle
+# manager behind OperatorHub. Like OpenShift's CVO and OLM it applies
+# arbitrary manifests (platform components, operator bundles with their
+# ClusterRoles), so it is bound to cluster-admin.
+{% set I = sk8s_manifest.images %}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sk8s-operator
+  namespace: sk8s-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-operator
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects: [{kind: ServiceAccount, name: sk8s-operator, namespace: sk8s-system}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sk8s-operator
+  namespace: sk8s-system
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: sk8s-operator}
+  template:
+    metadata:
+      labels: {app: sk8s-operator}
+    spec:
+      serviceAccountName: sk8s-operator
+      priorityClassName: system-cluster-critical
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: operator
+          image: {{ sk8s_registry }}/{{ I['sk8s-operator'].repo }}:{{ I['sk8s-operator'].tag }}
+          args: [--listen=:8080, --interval={{ sk8s_operator_interval }}]
+          ports: [{name: http, containerPort: 8080}]
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+---
+# The catalog that comes with the signed bundle (operators built from
+# source in the EU). More CatalogSources can be added next to it.
+apiVersion: operators.sk8s.io/v1
+kind: CatalogSource
+metadata:
+  name: sk8s-operators
+  namespace: sk8s-marketplace
+spec:
+  displayName: sovereign-k8s operators
+  publisher: sovereign-k8s (built from source in the EU)
+  description: Operators from the air-gap bundle, compiled from source on the EU builder.
+  priority: 100
+  sourceType: ConfigMap

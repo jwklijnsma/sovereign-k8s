@@ -14,6 +14,9 @@ import { Add } from "./pages/Add";
 import { Topology } from "./pages/Topology";
 import { Access } from "./pages/Access";
 import { Settings } from "./pages/Settings";
+import { OperatorHub } from "./pages/OperatorHub";
+import { OperatorInstall } from "./pages/OperatorInstall";
+import { InstalledOperators, OperatorDetail } from "./pages/InstalledOperators";
 
 export function App() {
   const route = useRoute();
@@ -43,12 +46,14 @@ export function App() {
     case "project": page = <ProjectDetail name={p1} />; break;
     case "r": page = p2 ? <ResourceDetail key={`${p1}/${p2}/${p3}`} rkey={p1} ns={p2} name={p3} tab={p4} />
       : <ResourceList key={p1} rkey={p1} initialQuery={route.query.get("q") || ""} />; break;
-    case "import": page = <Import key={route.query.get("template") || ""} template={route.query.get("template")} />; break;
+    case "import": page = <Import key={(route.query.get("template") || "") + (route.query.get("example") || "")} template={route.query.get("template")} example={route.query.get("example")} />; break;
+    case "operatorhub": page = p1 === "install" ? <OperatorInstall key={p2} name={p2} /> : <OperatorHub />; break;
+    case "operators": page = p1 ? <OperatorDetail key={`${p1}/${p2}`} ns={p1} name={p2} tab={p3} /> : <InstalledOperators />; break;
     case "add": page = <Add />; break;
     case "topology": page = <Topology />; break;
     case "access": page = <Access projectOnly={false} />; break;
     case "project-access": page = <Access projectOnly />; break;
-    case "settings": page = <Settings />; break;
+    case "settings": page = <Settings tab={p1} />; break;
     default: page = <Section><Empty kind="error" title="Page not found" body={<a href="#/overview">Go to the overview</a>} /></Section>;
   }
   return <Shell path={"/" + route.parts.join("/")}>{page}</Shell>;
