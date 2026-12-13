@@ -54,6 +54,6 @@
   loop: "{{ _lxcconf.results }}"
   loop_control:
     label: "{{ item.item.name }}"
-  when: item.changed
+  when: "'added' in item.stdout"
   register: _lxcrestart
   changed_when: "'restarted' in _lxcrestart.stdout"
