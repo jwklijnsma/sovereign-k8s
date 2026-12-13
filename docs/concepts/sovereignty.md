@@ -30,7 +30,7 @@ flowchart LR
 | From what | Every component is cloned at a pinned tag; the exact commits go into `manifest.json` (`sources`). |
 | How | Binaries are compiled with a checksum-verified Go toolchain (`GOTOOLCHAIN=local`, `-trimpath`). Images are `FROM scratch`, or from a Debian base made with `mmdebstrap` from an EU Debian mirror. `docker build --pull=false --network=none`: nothing is pulled. |
 | Integrity | `SHA256SUMS` over every file, signed with your builder's key (openssl, ECDSA P-384, offline - no transparency log hosted elsewhere). |
-| On import | Signature, checksums and `provenance.country` are checked before anything is used. Each image must get the digest the manifest promises. |
+| On import | The archive is checked before anything of it is unpacked: no links or stray paths, signature over `SHA256SUMS`, every file against its checksum (`bundle/verify-import.py`). Then `provenance.country` is checked, and each image must get the digest the manifest promises. |
 | In the cluster | The registry is read-only; only the import instance on `127.0.0.1` can write. containerd sends every registry name to the cluster registry. A ValidatingAdmissionPolicy rejects images from anywhere else. |
 
 ## What is *not* covered
@@ -44,3 +44,8 @@ Be precise when you explain this to others:
 - **The VM image** is Debian's official `genericcloud` image by default (`OS_IMAGE_URL`).
   Point it at an image you build yourself if you need that link covered too.
 - **Debian packages** come signed from an EU Debian mirror; they are built by Debian.
+
+!!! note "What the country field proves"
+    `provenance.country` is what the builder declares (`SK8S_BUILD_COUNTRY`), and the signature proves
+    that your builder key signed it. It does not prove where the machine physically was: that rests on
+    where you run the builder and who holds its key (see [Security review](../security/review.md), SK8S-SEC-019).

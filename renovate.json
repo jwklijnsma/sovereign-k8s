@@ -1,14 +1,22 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", ":dependencyDashboard"],
-  "labels": ["dependencies"],
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "labels": [
+    "dependencies"
+  ],
   "prHourlyLimit": 4,
   "prConcurrentLimit": 10,
   "customManagers": [
     {
       "description": "Component versions of the air-gap bundle (bundle/versions.env)",
       "customType": "regex",
-      "managerFilePatterns": ["/^bundle/versions\\.env$/"],
+      "managerFilePatterns": [
+        "/^bundle/versions\\.env$/"
+      ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)",
         "[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)[ \\t]+# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)"
@@ -18,33 +26,70 @@
   "packageRules": [
     {
       "description": "Bundle components: one PR per component; Kubernetes minors need a person",
-      "matchFileNames": ["bundle/versions.env"],
+      "matchFileNames": [
+        "bundle/versions.env"
+      ],
       "commitMessageTopic": "bundle component {{depName}}",
-      "labels": ["dependencies", "bundle"]
+      "labels": [
+        "dependencies",
+        "bundle"
+      ]
     },
     {
       "description": "Kubernetes: patch releases automerge, minors wait for review (upgrade path)",
-      "matchFileNames": ["bundle/versions.env"],
-      "matchPackageNames": ["kubernetes/kubernetes", "etcd-io/etcd"],
-      "matchUpdateTypes": ["minor", "major"],
-      "labels": ["dependencies", "bundle", "no-automerge"]
+      "matchFileNames": [
+        "bundle/versions.env"
+      ],
+      "matchPackageNames": [
+        "kubernetes/kubernetes",
+        "etcd-io/etcd"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "labels": [
+        "dependencies",
+        "bundle",
+        "no-automerge"
+      ]
     },
     {
       "description": "The docs site (requirements-docs.txt)",
-      "matchFileNames": ["requirements-docs.txt"],
+      "matchFileNames": [
+        "requirements-docs.txt"
+      ],
       "commitMessageTopic": "docs dependency {{depName}}"
     },
     {
       "description": "GitHub Actions: one PR for all minor and patch bumps",
-      "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["minor", "patch"],
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "groupName": "GitHub Actions"
     },
     {
       "description": "Console UI (React + PatternFly): one grouped PR, no automerge, since web/static must be rebuilt (make console-ui)",
-      "matchFileNames": ["console-ui/package.json"],
+      "matchFileNames": [
+        "console-ui/package.json"
+      ],
       "groupName": "console UI",
-      "labels": ["dependencies", "console", "no-automerge"]
+      "labels": [
+        "dependencies",
+        "console",
+        "no-automerge"
+      ]
+    },
+    {
+      "description": "Go toolchain: go.mod and bundle/versions.env move together (tests/check_security.py SEC-024)",
+      "matchDatasources": [
+        "golang-version"
+      ],
+      "groupName": "Go toolchain"
     }
   ]
 }

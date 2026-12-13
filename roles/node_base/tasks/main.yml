@@ -156,6 +156,29 @@
   loop: "{{ ['/etc/hosts'] + (['/etc/cloud/templates/hosts.debian.tmpl'] if sk8s_guest == 'vm' else []) }}"
   when: network.manage_etc_hosts | bool
 
+- name: Time servers (systemd-timesyncd)
+  when: sk8s_guest == 'vm'
+  block:
+    - name: Directory for the timesyncd setting
+      ansible.builtin.file:
+        path: /etc/systemd/timesyncd.conf.d
+        state: directory
+        mode: "0755"
+    - name: Use the site's NTP servers
+      ansible.builtin.copy:
+        content: |
+          # {{ ansible_managed }}
+          [Time]
+          NTP={{ (time | default({})).ntp_servers | default([]) | join(' ') }}
+        dest: /etc/systemd/timesyncd.conf.d/sk8s.conf
+        mode: "0644"
+      when: (time | default({})).ntp_servers | default([]) | length > 0
+    - name: Keep time synchronised
+      ansible.builtin.systemd_service:
+        name: systemd-timesyncd
+        enabled: true
+        state: restarted
+
 - name: Services
   ansible.builtin.systemd_service:
     name: "{{ item }}"

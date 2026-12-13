@@ -58,33 +58,37 @@
   loop_control:
     label: "{{ item.value.repo }}:{{ item.value.tag }}"
 
-- name: Start the import instance
-  ansible.builtin.systemd_service:
-    name: sk8s-registry-import
-    state: started
-    daemon_reload: true
+# The writable import instance only runs inside this block; "always" stops
+# it on success and on every failure (wait, import, interrupted loop).
+- name: Import the images through the localhost-only import instance
+  block:
+    - name: Start the import instance
+      ansible.builtin.systemd_service:
+        name: sk8s-registry-import
+        state: started
+        daemon_reload: true
 
-- name: Wait for the import instance
-  ansible.builtin.wait_for:
-    host: 127.0.0.1
-    port: 5001
-    timeout: 60
+    - name: Wait for the import instance
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 5001
+        timeout: 60
 
-- name: Import the images
-  ansible.builtin.script:
-    cmd: >-
-      import-image.sh {{ sk8s_images_dir | quote }}/{{ item.value.file | quote }}
-      {{ item.value.repo | quote }} {{ item.value.tag | quote }} {{ item.value.digest | default('') | quote }}
-  register: _imp
-  changed_when: "'imported' in _imp.stdout"
-  loop: "{{ sk8s_manifest.images | dict2items }}"
-  loop_control:
-    label: "{{ item.value.repo }}:{{ item.value.tag }}"
-
-- name: Stop the import instance (the registry is read-only again)
-  ansible.builtin.systemd_service:
-    name: sk8s-registry-import
-    state: stopped
+    - name: Import the images
+      ansible.builtin.script:
+        cmd: >-
+          import-image.sh {{ sk8s_images_dir | quote }}/{{ item.value.file | quote }}
+          {{ item.value.repo | quote }} {{ item.value.tag | quote }} {{ item.value.digest | default('') | quote }}
+      register: _imp
+      changed_when: "'imported' in _imp.stdout"
+      loop: "{{ sk8s_manifest.images | dict2items }}"
+      loop_control:
+        label: "{{ item.value.repo }}:{{ item.value.tag }}"
+  always:
+    - name: Stop the import instance (the registry is read-only again)
+      ansible.builtin.systemd_service:
+        name: sk8s-registry-import
+        state: stopped
 
 - name: Remove the archives (they are in the registry now)
   ansible.builtin.file:

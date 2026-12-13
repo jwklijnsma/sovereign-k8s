@@ -3,6 +3,7 @@ package autoscaler
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -100,10 +101,26 @@ func TestManualScaleDown(t *testing.T) {
 	}
 }
 
+// testClock is a clock the test moves while the controller's create
+// goroutines read it (a plain captured time.Time is a data race).
+type testClock struct{ ns atomic.Int64 }
+
+func newTestClock() *testClock {
+	c := &testClock{}
+	c.ns.Store(time.Now().UnixNano())
+	return c
+}
+func (c *testClock) now() time.Time      { return time.Unix(0, c.ns.Load()) }
+func (c *testClock) add(d time.Duration) { c.ns.Add(int64(d)) }
+
 func TestAutoScaleDownIdleNode(t *testing.T) {
 	api, cloud, ctl, done := setup()
 	defer done()
 	api.pools["w"] = testPool("w", 1, &Autoscaling{Enabled: true, MinReplicas: 0, MaxReplicas: 2, ScaleDownUnneededMinutes: 10})
+	// Set before any goroutine runs: the controller reads both while it creates VMs.
+	clk := newTestClock()
+	ctl.now = clk.now
+	ctl.JoinTimeout = time.Hour // the shifted clock must not mark the VM failed
 	if err := ctl.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -111,14 +128,11 @@ func TestAutoScaleDownIdleNode(t *testing.T) {
 		t.Fatal("worker expected")
 	}
 	time.Sleep(50 * time.Millisecond)
-	now := time.Now()
-	ctl.now = func() time.Time { return now }
 	_ = ctl.RunOnce(context.Background()) // starts the unneeded clock
 	if api.pool("w").Spec.Replicas != 1 {
 		t.Fatal("scaled down too early")
 	}
-	now = now.Add(11 * time.Minute)
-	ctl.JoinTimeout = time.Hour // the shifted clock must not mark the VM failed
+	clk.add(11 * time.Minute)
 	if err := ctl.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -134,17 +148,17 @@ func TestBusyNodeIsKept(t *testing.T) {
 	api, _, ctl, done := setup()
 	defer done()
 	api.pools["w"] = testPool("w", 1, &Autoscaling{Enabled: true, MinReplicas: 0, MaxReplicas: 2, ScaleDownUnneededMinutes: 1})
+	clk := newTestClock()
+	ctl.now = clk.now
+	ctl.JoinTimeout = time.Hour
 	_ = ctl.RunOnce(context.Background())
 	if err := waitUntil(func() bool { n, ok := api.node("w-9002"); return ok && n.Metadata.Labels[PoolLabel] == "w" }); err != nil {
 		t.Fatal("worker expected")
 	}
 	time.Sleep(50 * time.Millisecond)
 	api.addPod("app", "busy", "w-9002", "Running", "3", false) // 3 of 3.8 cores
-	now := time.Now()
-	ctl.now = func() time.Time { return now }
-	ctl.JoinTimeout = time.Hour
 	_ = ctl.RunOnce(context.Background())
-	now = now.Add(5 * time.Minute)
+	clk.add(5 * time.Minute)
 	_ = ctl.RunOnce(context.Background())
 	if got := api.pool("w").Spec.Replicas; got != 1 {
 		t.Fatalf("busy worker removed: replicas = %d", got)

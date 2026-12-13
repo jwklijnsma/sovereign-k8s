@@ -1,0 +1,12 @@
+# gitleaks: the default rules, minus test fixtures that hold made-up values
+# (fake kubeadm tokens, dummy hashes, throwaway keys made at test time).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "test fixtures and docs examples"
+paths = [
+  '''^tests/''',
+  '''^docs/.*\.md$''',
+  '''^plan\.md$''',
+]

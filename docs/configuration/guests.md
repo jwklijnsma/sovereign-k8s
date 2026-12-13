@@ -8,7 +8,14 @@ cluster, and per role if you like, with `guest` in `group_vars/all/cluster.yml`:
 guest:
   type: vm          # vm (safe, the default) or lxc (light)
   roles: {}         # per role: registry, control_plane, workers
+  accept_shared_kernel: false   # must be true before any lxc node is allowed
 ```
+
+!!! danger "LXC is a shared-kernel trust domain"
+    With LXC nodes, every pod shares the kernel of the Proxmox host. That is not a security boundary
+    between workloads you don't trust, or between them and the host. Preflight refuses LXC nodes until
+    you set `guest.accept_shared_kernel: true`, and then prints a warning on every deploy. Use VMs for
+    production (ISO 27001 A.8.27, see [Security](../security/compliance.md)).
 
 ## Which one?
 

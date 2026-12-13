@@ -35,6 +35,39 @@
       cluster.yml: guest.type is vm or lxc; guest.roles may set registry, control_plane
       and workers to vm or lxc.
 
+- name: LXC nodes share the Proxmox kernel - only when accepted explicitly
+  ansible.builtin.assert:
+    that: not (sk8s_lxc | bool) or ((guest | default({})).accept_shared_kernel | default(false) | bool)
+    fail_msg: >-
+      cluster.yml asks for LXC nodes. They are privileged containers on the Proxmox kernel: a
+      container escape from any pod is a compromise of the Proxmox host and every guest on it.
+      Use VMs (guest.type: vm) for production, or set guest.accept_shared_kernel: true to accept
+      this for a lab or for fully trusted workloads (docs/configuration/guests.md).
+
+- name: TLS verification of the Proxmox API stays on unless explicitly allowed
+  ansible.builtin.assert:
+    that: not (proxmox.api_insecure | default(false) | bool) or (proxmox.allow_insecure_tls | default(false) | bool)
+    fail_msg: >-
+      proxmox.api_insecure: true turns off certificate checks for the autoscaler's Proxmox API
+      calls (its API token could be stolen by anyone on the path). The installer now trusts the
+      Proxmox cluster CA by itself, so set api_insecure: false. For a lab only you can keep it with
+      proxmox.allow_insecure_tls: true.
+
+- name: Warn when no time servers are set
+  ansible.builtin.debug:
+    msg: >-
+      time.ntp_servers is empty: on an air-gapped site the nodes' clocks will drift and audit log
+      times become unreliable (ISO 27001 A.8.17). Set your site's NTP servers in cluster.yml.
+  when: (time | default({})).ntp_servers | default([]) | length == 0
+
+- name: Warn about lab-only settings
+  ansible.builtin.debug:
+    msg: >-
+      SECURITY WARNING: {{ ([] + (['LXC nodes share the Proxmox kernel'] if sk8s_lxc | bool else [])
+      + (['Proxmox API TLS verification is off'] if proxmox.api_insecure | default(false) | bool else [])) | join('; ') }}.
+      Not for production (ISO 27001 A.8.20/A.8.22, BIO2 network and segregation controls).
+  when: (sk8s_lxc | bool) or (proxmox.api_insecure | default(false) | bool)
+
 - name: LXC nodes and Calico's eBPF dataplane don't mix
   ansible.builtin.assert:
     that: not (sk8s_calico | bool and cni.calico.dataplane == 'bpf' and
@@ -124,7 +157,11 @@
     sk8s_console_client_secret: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/console-client-secret length=40 chars=ascii_letters,digits') }}"
     sk8s_session_key: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/console-session-key length=48 chars=ascii_letters,digits') }}"
     sk8s_certificate_key: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/kubeadm-certificate-key length=64 chars=hexdigits') | lower }}"
+    # keepalived's PASS authentication uses at most 8 characters; VRRP is
+    # kept to unicast between the node addresses (vip.keepalived.unicast).
     sk8s_vrrp_password: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/vrrp-password length=8 chars=ascii_letters,digits') }}"
+    # 32 random bytes for the secretbox provider that encrypts Secrets in etcd.
+    sk8s_encryption_key: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/etcd-encryption-key length=32 chars=ascii_letters,digits') | b64encode }}"
   no_log: true
 
 - name: Show the plan

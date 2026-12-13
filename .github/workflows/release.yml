@@ -50,7 +50,7 @@ jobs:
           echo "::error::Releases are cut from main; you started this on ${GITHUB_REF_NAME}. (Dry runs may use any branch.)"
           exit 1
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The branch tip when the job starts, not when the run was queued: runs can
           # wait for each other (concurrency), and an earlier one may have released.

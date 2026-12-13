@@ -17,10 +17,11 @@ FLOORS = {
     "internal/autoscaler": 70,
     "internal/console": 50,
     "internal/kube": 85,
+    "internal/operator": 75,
     "internal/pve": 60,
 }
 # main packages and the embed package have no logic worth a unit test.
-EXEMPT = {"cmd/sk8s-autoscaler", "cmd/sk8s-console", "web"}
+EXEMPT = {"cmd/sk8s-autoscaler", "cmd/sk8s-console", "cmd/sk8s-operator", "web"}
 
 
 def parse(lines):

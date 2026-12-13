@@ -23,10 +23,10 @@ jobs:
   go:
     runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: false
@@ -42,10 +42,10 @@ jobs:
   console-ui:
     runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: console-ui/.nvmrc
       - name: Type check and build the console (React + PatternFly)
@@ -61,10 +61,10 @@ jobs:
   ansible:
     runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15"
       # A venv that every step activates (on the self-hosted runner pip's
@@ -96,6 +96,12 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           RENDER_OUT="$RUNNER_TEMP/render-lxc" EXPECT_LXC=1 ansible-playbook tests/render-templates.yml -e @tests/render-lxc.yml
+      - name: Security baseline (admission, API server, registry, Proxmox, SSH, CI pins)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          python3 tests/check_security.py "$RUNNER_TEMP/render"
+          python3 tests/check_security.py "$RUNNER_TEMP/render-calico"
+          python3 tests/check_security.py "$RUNNER_TEMP/render-lxc" --lxc
       - name: Bundle signature round trip (sign, tamper, verify)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
@@ -104,3 +110,33 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh
+
+  # Known vulnerabilities in what we ship, and secrets in the history.
+  security:
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      # The toolchain the bundle builds the binaries with, so the scan
+      # covers the standard library that actually ships.
+      - name: Go version of the bundle
+        id: gov
+        run: echo "go=$(sed -nE 's/^GO_VERSION=([0-9.]+).*/\1/p' bundle/versions.env)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ steps.gov.outputs.go }}
+          cache: false
+      - name: govulncheck (Go code and standard library)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: console-ui/.nvmrc
+      - name: npm audit (console UI, high and critical)
+        working-directory: console-ui
+        run: npm audit --omit=dev --audit-level=high
+      - name: Secrets in the git history (gitleaks)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

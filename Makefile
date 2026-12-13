@@ -23,6 +23,7 @@ lint:
 	ansible-playbook site.yml --syntax-check
 	ansible-lint --offline site.yml destroy.yml roles/
 	python3 tests/check_renovate.py
+	ansible-playbook tests/render-templates.yml >/dev/null && python3 tests/check_security.py /tmp/sk8s-render
 	shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh
 render:
 	ansible-playbook tests/render-templates.yml

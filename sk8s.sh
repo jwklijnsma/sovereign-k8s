@@ -18,6 +18,8 @@ Usage: ./sk8s.sh <command> [args]
   autoscale POOL MIN MAX | off
   password             print the first admin's password
   kubeconfig           print the path of the break-glass admin kubeconfig
+  reencrypt-secrets    rewrite every Secret so it is stored with the current encryption key
+  cert-expiry          when the services CA and its certificates expire (registry, router)
   destroy              delete every VM/container of the cluster (asks for the cluster name)
 
 Settings: group_vars/all/cluster.yml   Docs: docs/ or https://jwklijnsma.github.io/sovereign-k8s/
@@ -32,19 +34,20 @@ need() { command -v "$1" >/dev/null || { echo "needs $1" >&2; exit 1; }; }
 cmd=${1:-help}; shift || true
 case "$cmd" in
   bundle-import)
+    # Nothing of the archive is trusted or unpacked outside a private staging
+    # directory until the signature and every checksum have been verified
+    # (bundle/verify-import.py). The previous bundle stays until then.
     f=${1:?bundle file}
-    need openssl
-    mkdir -p .work
-    tmp=$(mktemp -d .work/import.XXXXXX)
-    tar -xf "$f" -C "$tmp"
-    dir=$(find "$tmp" -maxdepth 2 -name manifest.json -printf '%h\n' | head -1)
-    [ -n "$dir" ] || { echo "no manifest.json in $f" >&2; rm -rf "$tmp"; exit 1; }
+    need openssl; need python3
     key="$PWD/keys/sk8s-builder.pub"
-    [ -f "$key" ] || { echo "put the EU builder's public key in keys/sk8s-builder.pub first" >&2; rm -rf "$tmp"; exit 1; }
-    (cd "$dir" && openssl dgst -sha384 -verify "$key" -signature SHA256SUMS.sig SHA256SUMS)
-    (cd "$dir" && sha256sum --quiet --strict -c SHA256SUMS)
-    rm -rf .work/bundle && mv "$dir" .work/bundle && rm -rf "$tmp"
-    echo "Bundle verified and unpacked in .work/bundle"
+    [ -f "$key" ] || { echo "put the EU builder's public key in keys/sk8s-builder.pub first" >&2; exit 1; }
+    mkdir -p .work && chmod 0700 .work
+    dir=$(python3 bundle/verify-import.py "$f" "$key" .work) || exit 1
+    stage=$(dirname "$dir")
+    rm -rf .work/bundle.prev
+    [ -d .work/bundle ] && mv .work/bundle .work/bundle.prev
+    mv "$dir" .work/bundle && rmdir "$stage"
+    echo "Bundle verified and unpacked in .work/bundle (the previous one is in .work/bundle.prev)"
     "$0" bundle-info
     ;;
   bundle-info)
@@ -92,6 +95,24 @@ EOF
     ;;
   kubeconfig)
     echo "$(state)/kubeconfig"
+    ;;
+  cert-expiry)
+    need openssl
+    for c in "$(state)"/pki/*.crt; do
+      [ -f "$c" ] || continue
+      printf '%-28s %s\n' "$(basename "$c")" "$(openssl x509 -enddate -noout -in "$c" | cut -d= -f2)"
+    done
+    echo "Kubernetes certificates: ssh to a control-plane node and run 'kubeadm certs check-expiration'"
+    ;;
+  reencrypt-secrets)
+    # After switching encryption on or adding a new key: every Secret is read
+    # and written back, so etcd holds it encrypted with the first key.
+    need kubectl
+    n=0
+    while read -r ns name; do
+      kc -n "$ns" get secret "$name" -o json | kc replace -f - >/dev/null && n=$((n + 1))
+    done < <(kc get secrets -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}')
+    echo "re-encrypted $n secrets"
     ;;
   destroy)
     read -r -p "Type the cluster name ($(cluster)) to delete all its VMs: " c

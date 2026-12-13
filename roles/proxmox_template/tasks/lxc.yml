@@ -109,6 +109,14 @@
         timeout: 600
       delegate_to: localhost
 
+    # The builder is new every time: forget its old key, then pin the new one
+    # for this run (a key that changes during the build stops it).
+    - name: Forget the previous template builder's host key
+      ansible.builtin.file:
+        path: "{{ state_dir }}/ssh/known_hosts_template_lxc"
+        state: absent
+      delegate_to: localhost
+
     - name: Add the template container to the inventory
       ansible.builtin.add_host:
         name: "{{ cluster_name }}-lxc-template"
@@ -117,4 +125,4 @@
         ansible_host: "{{ template_build_ip }}"
         ansible_user: "{{ sk8s_ssh_user }}"
         ansible_ssh_private_key_file: "{{ sk8s_ssh_key }}"
-        ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+        ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ state_dir }}/ssh/known_hosts_template_lxc"
