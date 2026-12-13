@@ -20,6 +20,9 @@ Usage: ./sk8s.sh <command> [args]
   kubeconfig           print the path of the break-glass admin kubeconfig
   reencrypt-secrets    rewrite every Secret so it is stored with the current encryption key
   cert-expiry          when the services CA and its certificates expire (registry, router)
+  update-agent [run|once|install|remove]
+                       run updates asked for in the console (Cluster Settings > Update);
+                       install = as a systemd service on this host
   destroy              delete every VM/container of the cluster (asks for the cluster name)
 
 Settings: group_vars/all/cluster.yml   Docs: docs/ or https://jwklijnsma.github.io/sovereign-k8s/
@@ -30,6 +33,78 @@ cluster() { sed -nE 's/^cluster_name:[[:space:]]*"?([a-z0-9-]+).*/\1/p' group_va
 state() { echo ".work/state/$(cluster)"; }
 kc() { kubectl --kubeconfig "$(state)/kubeconfig" "$@"; }
 need() { command -v "$1" >/dev/null || { echo "needs $1" >&2; exit 1; }; }
+# kubectl and friends from the imported bundle
+[ -d .work/bundle/bin ] && PATH="$PWD/.work/bundle/bin:$PATH"
+
+# --- update agent -------------------------------------------------------
+# The cluster cannot update itself: that needs the Proxmox API, the bundle and
+# kubeadm on every node, which only the installer host has. So the console's
+# Update button only sets ClusterVersion spec.desiredUpdate, and this agent
+# (on the installer host) runs ./sk8s.sh deploy for it. It can only install
+# the bundle in .work/bundle, which bundle-import verified (signature and
+# checksums); the console cannot point it at anything else.
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+ua_dir() { echo "$(state)/update-agent"; }
+ua_get() { cat "$(ua_dir)/$1" 2>/dev/null || true; }
+ua_set() { printf '%s' "$2" > "$(ua_dir)/$1"; }
+bundle_meta() { # version, kubernetes, sovereign-k8s, country, built at (tab-separated)
+  [ -f .work/bundle/manifest.json ] || { printf '\t\t\t\t\n'; return; }
+  python3 -c 'import json
+m = json.load(open(".work/bundle/manifest.json"))
+v, p = m["versions"], m["provenance"]
+print("\t".join(str(x) for x in (m["bundle_version"], v.get("kubernetes", ""), v.get("sovereign-k8s", ""), p.get("country", ""), p.get("built_at", ""))))'
+}
+ua_publish() {
+  local bv bk bs bi ba
+  IFS=$'\t' read -r bv bk bs bi ba < <(bundle_meta) || true
+  kc -n sk8s-system create configmap sk8s-update --dry-run=client -o yaml \
+    --from-literal=available="$bv" --from-literal=availableKubernetes="$bk" --from-literal=availableSovereign="$bs" \
+    --from-literal=availableBuiltIn="$bi" --from-literal=availableBuiltAt="$ba" \
+    --from-literal=state="$(ua_get state)" --from-literal=target="$(ua_get target)" --from-literal=message="$(ua_get message)" \
+    --from-literal=startedTime="$(ua_get started)" --from-literal=completionTime="$(ua_get completed)" \
+    --from-literal=heartbeat="$(now)" |
+    kc apply --server-side --force-conflicts --field-manager=sk8s-update-agent -f - >/dev/null
+}
+ua_update() { # $1 version, $2 request key
+  local log pid
+  log="$(ua_dir)/update-$1.log"
+  ua_set state Running; ua_set target "$1"; ua_set started "$(now)"; ua_set completed ""; ua_set request "$2"
+  ua_set message "Starting ./sk8s.sh deploy"; ua_publish
+  echo "updating to $1 (log: $log)"
+  "$0" deploy > "$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep "${SK8S_UA_POLL:-15}"
+    ua_set message "$(grep -E '^(PLAY|TASK) \[' "$log" | tail -1 | sed -E 's/ \*+$//' | cut -c1-200)"
+    ua_publish || true
+  done
+  if wait "$pid" && "$0" reencrypt-secrets >> "$log" 2>&1; then
+    ua_set state Completed; ua_set message "Updated to $1"
+  else
+    ua_set state Failed
+    ua_set message "$(grep -E 'fatal:|FAILED!|ERROR' "$log" | tail -1 | cut -c1-240) - full log on the installer host: $log"
+  fi
+  ua_set completed "$(now)"; ua_publish
+}
+ua_step() {
+  local cur want req bv key
+  cur=$(kc -n sk8s-system get configmap sk8s-release -o jsonpath='{.data.version}')
+  want=$(kc get clusterversions.config.sk8s.io version -o jsonpath='{.spec.desiredUpdate.version}')
+  req=$(kc get clusterversions.config.sk8s.io version -o jsonpath='{.spec.desiredUpdate.requestedTime}')
+  bv=$(bundle_meta | cut -f1)
+  key="$want@$req"
+  if [ -n "$want" ] && [ "$want" != "$cur" ] && [ "$(ua_get request)" != "$key" ]; then
+    if [ "$want" != "$bv" ]; then
+      ua_set state Failed; ua_set target "$want"; ua_set request "$key"; ua_set completed "$(now)"
+      ua_set message "The installer host has bundle ${bv:-none} imported, not $want. Import that bundle there first (./sk8s.sh bundle-import)."
+    else
+      ua_update "$want" "$key"
+      return
+    fi
+  fi
+  [ -n "$(ua_get state)" ] || ua_set state Idle
+  ua_publish
+}
 
 cmd=${1:-help}; shift || true
 case "$cmd" in
@@ -64,6 +139,9 @@ EOF
     ;;
   deploy)
     need ansible-playbook
+    # One deploy at a time (also against the update agent).
+    mkdir -p .work && exec 9> .work/deploy.lock
+    flock -n 9 || { echo "another deploy is running (.work/deploy.lock)" >&2; exit 1; }
     tags=()
     [ -n "${1:-}" ] && tags=(--tags "$1")
     ansible-playbook site.yml "${tags[@]}"
@@ -113,6 +191,47 @@ EOF
       kc -n "$ns" get secret "$name" -o json | kc replace -f - >/dev/null && n=$((n + 1))
     done < <(kc get secrets -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}')
     echo "re-encrypted $n secrets"
+    ;;
+  update-agent)
+    need kubectl; need python3
+    [ -f "$(state)/kubeconfig" ] || { echo "no cluster yet: run ./sk8s.sh deploy first" >&2; exit 1; }
+    mkdir -p "$(ua_dir)" && chmod 0700 "$(ua_dir)"
+    unit=/etc/systemd/system/sk8s-update-agent.service
+    case "${1:-run}" in
+      once) ua_step ;;
+      run)
+        # An update that was running when the agent stopped did not finish.
+        if [ "$(ua_get state)" = Running ]; then
+          ua_set state Failed; ua_set completed "$(now)"
+          ua_set message "The update agent stopped during the update. Click Update again to retry."
+        fi
+        while true; do ua_step || echo "update agent: step failed, retrying" >&2; sleep 20; done
+        ;;
+      install)
+        printf '%s\n' \
+          "[Unit]" \
+          "Description=sovereign-k8s update agent ($(cluster)): runs updates asked for in the console" \
+          "After=network-online.target" \
+          "Wants=network-online.target" \
+          "" \
+          "[Service]" \
+          "WorkingDirectory=$PWD" \
+          "Environment=PATH=$PATH" \
+          "ExecStart=$PWD/sk8s.sh update-agent run" \
+          "Restart=always" \
+          "RestartSec=30" \
+          "" \
+          "[Install]" \
+          "WantedBy=multi-user.target" > "$unit"
+        systemctl daemon-reload && systemctl enable --now sk8s-update-agent.service
+        echo "update agent installed: systemctl status sk8s-update-agent"
+        ;;
+      remove)
+        systemctl disable --now sk8s-update-agent.service 2>/dev/null || true
+        rm -f "$unit"; systemctl daemon-reload
+        ;;
+      *) usage; exit 2 ;;
+    esac
     ;;
   destroy)
     read -r -p "Type the cluster name ($(cluster)) to delete all its VMs: " c

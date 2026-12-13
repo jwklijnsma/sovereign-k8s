@@ -68,4 +68,27 @@ the bundle was built in an EU/EEA country.
 ```
 
 Upgrading Kubernetes itself on existing nodes (`kubeadm upgrade`) is a separate, deliberate step
-and not automated yet.
+and not automated yet. The same holds for the console's Update button below: it runs `./sk8s.sh deploy`.
+
+## Update from the console
+
+*Cluster Settings → Details* has an **Update** button, like OpenShift. The cluster cannot update
+itself: that needs the Proxmox API, the bundle and SSH to the nodes, which only the installer
+host has. So the button only sets `spec.desiredUpdate` on the ClusterVersion, and a small agent on
+the installer host does the work:
+
+```bash
+./sk8s.sh update-agent install      # once, as root on the installer host (systemd service)
+./sk8s.sh bundle-import sk8s-bundle-<new>.tar
+```
+
+The agent publishes the imported bundle to the cluster (ConfigMap `sk8s-system/sk8s-update`);
+the console then shows **Update available**. A cluster-admin clicks **Update**, the agent runs
+`./sk8s.sh deploy` and `./sk8s.sh reencrypt-secrets`, and the console shows the Ansible task it is
+on. A failed update shows its error and the log path on the installer host; **Try again** retries it.
+
+- Only the bundle in `.work/bundle` can be installed, the one `bundle-import` verified
+  (signature and checksums). The console cannot point the agent at anything else.
+- Only cluster-admins can patch the ClusterVersion, so only they can start an update.
+- `./sk8s.sh deploy` takes a lock, so a manual deploy and the agent never run at the same time.
+- `./sk8s.sh update-agent once` runs one check by hand; `update-agent remove` uninstalls it.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -254,5 +255,51 @@ func TestWatchNamespace(t *testing.T) {
 	c := kube.Lookup(d, "spec.template.spec.containers").([]any)[0].(map[string]any)
 	if c["env"].([]any)[0].(map[string]any)["value"] != "a,b" {
 		t.Fatal(c)
+	}
+}
+
+func TestClusterVersionShowsUpdateFromAgent(t *testing.T) {
+	f, m := newFake(t)
+	ctx := context.Background()
+	f.put(kube.Object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "sk8s-release", "namespace": SystemNamespace},
+		"data": map[string]any{"version": "2026.12.1"}})
+	agent := func(d map[string]any) {
+		f.put(kube.Object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": UpdateConfigMap, "namespace": SystemNamespace}, "data": d})
+	}
+	p := &Platform{M: m, Log: quiet, Now: at}
+	updates := func() []any {
+		if err := p.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		u, _ := kube.Lookup(f.get("clusterversions/version"), "status.availableUpdates").([]any)
+		return u
+	}
+
+	// The imported bundle is the running one: nothing to offer.
+	agent(map[string]any{"available": "2026.12.1", "state": "Idle"})
+	if u := updates(); len(u) != 0 {
+		t.Fatalf("no update expected, got %v", u)
+	}
+	// A newer bundle is imported on the installer host.
+	agent(map[string]any{"available": "2026.12.13", "availableKubernetes": "v1.37.4", "state": "Idle"})
+	u := updates()
+	if len(u) != 1 || u[0].(map[string]any)["version"] != "2026.12.13" || u[0].(map[string]any)["kubernetes"] != "v1.37.4" {
+		t.Fatalf("available updates %v", u)
+	}
+	// The agent is running it: Progressing says so.
+	agent(map[string]any{"available": "2026.12.13", "state": "Running", "target": "2026.12.13", "message": "TASK [kubeadm : Upgrade]"})
+	updates()
+	cv := f.get("clusterversions/version")
+	if cond(cv, "Progressing") != "True" || !strings.Contains(kube.Str(cv, "status.update.message"), "kubeadm") {
+		t.Fatalf("progressing %v", cv["status"])
+	}
+	// It failed: Failing with the reason UpdateFailed.
+	agent(map[string]any{"available": "2026.12.13", "state": "Failed", "target": "2026.12.13", "message": "deploy failed"})
+	updates()
+	cv = f.get("clusterversions/version")
+	for _, c := range conditionsOf(cv) {
+		if c.Type == "Failing" && (c.Status != "True" || c.Reason != "UpdateFailed") {
+			t.Fatalf("failing %+v", c)
+		}
 	}
 }
