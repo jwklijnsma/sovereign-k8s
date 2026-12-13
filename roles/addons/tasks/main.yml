@@ -98,12 +98,12 @@
   delay: 10
 
 - name: Wait for the network and DNS
-  ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout=10m"
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout={{ rollout_timeout | default('20m') }}"
   loop: "{{ ([] if sk8s_calico else ['daemonset/kube-router']) + ['deployment/coredns'] }}"
   changed_when: false
 
 - name: Wait for the platform services
-  ansible.builtin.command: "{{ sk8s_kubectl }} -n {{ item.ns }} rollout status {{ item.obj }} --timeout=10m"
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n {{ item.ns }} rollout status {{ item.obj }} --timeout={{ rollout_timeout | default('20m') }}"
   loop:
     - { ns: kube-system, obj: deployment/metrics-server }
     - { ns: sk8s-storage, obj: deployment/local-path-provisioner }

@@ -21,6 +21,7 @@ talks to is in `inventory/hosts.yml`.
 | `kubernetes.*` | Pod and service CIDRs, DNS domain |
 | `cni.*` | Pod network: `kube-router` or `calico` with all its options; see [Pod network](networking.md) |
 | `identity.*` | First admin, self-service projects, extra Dex connectors; see [Identity](identity.md) |
+| `rollout_timeout` | How long the deploy waits for each platform service to roll out (default `20m`; raise it on a busy host) |
 | `bundle_dir`, `bundle_public_key`, `state_dir` | Where the bundle, the trusted key and generated state live |
 
 ## Generated state

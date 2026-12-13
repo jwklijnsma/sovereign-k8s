@@ -203,6 +203,10 @@ identity:
 
 # The air-gap bundle made by bundle/build.sh (see docs). Extracted here, on
 # the machine that runs Ansible.
+# How long the deploy waits for each platform service to roll out. A busy
+# Proxmox host (other guests, Ceph) can need more than the default.
+rollout_timeout: 20m
+
 bundle_dir: "{{ playbook_dir }}/.work/bundle"
 # Public key that must have signed the bundle (EU builder key).
 bundle_public_key: "{{ playbook_dir }}/keys/sk8s-builder.pub"
