@@ -1,5 +1,5 @@
 # {{ ansible_managed }}
-{% for ns, level in [('sk8s-system', 'restricted'), ('sk8s-console', 'restricted'), ('sk8s-auth', 'restricted'), ('sk8s-ingress', 'privileged' if sk8s_router_hostnet | bool else 'restricted'), ('sk8s-storage', 'privileged')] %}
+{% for ns, level in [('sk8s-system', 'restricted'), ('sk8s-console', 'restricted'), ('sk8s-auth', 'restricted'), ('sk8s-ingress', 'privileged' if sk8s_router_hostnet | bool else 'restricted'), ('sk8s-storage', 'privileged'), ('sk8s-marketplace', 'restricted')] %}
 ---
 apiVersion: v1
 kind: Namespace

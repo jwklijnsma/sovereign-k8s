@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, SearchInput, Toolbar, ToolbarContent, ToolbarGroup, ToolbarItem } from "@patternfly/react-core";
 import { k8s } from "../api";
 import { useLoad } from "../hooks";
-import { R, listPath, objPath, type Res } from "../resources";
+import { resource, listPath, objPath, type Res } from "../resources";
 import { useApp } from "../state";
 import { age } from "../util";
 import { go, enc } from "../router";
@@ -21,7 +21,7 @@ export function deleteObject(r: Res, o: any, modal: (n: any) => void, toast: (t:
 }
 
 export function ResourceList({ rkey, initialQuery }: { rkey: string; initialQuery: string }) {
-  const r = R[rkey];
+  const r = resource(rkey)!;
   const { ns, modal, toast } = useApp();
   const [q, setQ] = useState(initialQuery);
   useEffect(() => setQ(initialQuery), [rkey, initialQuery]);

@@ -16,6 +16,7 @@ const NAV: Record<Perspective, Group[]> = {
     { title: "Home", items: [["Overview", "/overview"], ["Projects", "/projects"], ["Events", "/r/events"]] },
     { title: "Workloads", items: [["Pods", "/r/pods"], ["Deployments", "/r/deployments"], ["StatefulSets", "/r/statefulsets"], ["DaemonSets", "/r/daemonsets"],
       ["Jobs", "/r/jobs"], ["CronJobs", "/r/cronjobs"], ["ConfigMaps", "/r/configmaps"], ["Secrets", "/r/secrets"]] },
+    { title: "Operators", items: [["OperatorHub", "/operatorhub"], ["Installed Operators", "/operators"]] },
     { title: "Networking", items: [["Services", "/r/services"], ["Routes", "/r/ingresses"], ["NetworkPolicies", "/r/networkpolicies"]] },
     { title: "Calico", items: [["IP pools", "/r/ippools"], ["Global network policies", "/r/globalnetworkpolicies"], ["Calico network policies", "/r/calicopolicies"],
       ["Global network sets", "/r/globalnetworksets"], ["Host endpoints", "/r/hostendpoints"], ["BGP peers", "/r/bgppeers"],
@@ -24,18 +25,18 @@ const NAV: Record<Perspective, Group[]> = {
     { title: "Compute", items: [["Nodes", "/r/nodes"], ["NodePools", "/r/nodepools"]] },
     { title: "User Management", items: [["Users & Groups", "/access"], ["RoleBindings", "/r/rolebindings"], ["ClusterRoleBindings", "/r/clusterrolebindings"],
       ["Roles", "/r/roles"], ["ClusterRoles", "/r/clusterroles"], ["ServiceAccounts", "/r/serviceaccounts"]] },
-    { title: "Administration", items: [["Cluster settings", "/settings"], ["ResourceQuotas", "/r/resourcequotas"], ["LimitRanges", "/r/limitranges"],
+    { title: "Administration", items: [["Cluster Settings", "/settings"], ["ClusterOperators", "/settings/clusteroperators"], ["ResourceQuotas", "/r/resourcequotas"], ["LimitRanges", "/r/limitranges"],
       ["CustomResourceDefinitions", "/r/crds"]] },
   ],
   dev: [
-    { title: "", items: [["+Add", "/add"], ["Topology", "/topology"], ["Project", "/projects"], ["Project access", "/project-access"]] },
+    { title: "", items: [["+Add", "/add"], ["Topology", "/topology"], ["Project", "/projects"], ["Project access", "/project-access"], ["Operator-backed services", "/operators"]] },
     { title: "Workloads", items: [["Deployments", "/r/deployments"], ["Pods", "/r/pods"], ["Services", "/r/services"], ["Routes", "/r/ingresses"],
       ["ConfigMaps", "/r/configmaps"], ["Secrets", "/r/secrets"], ["PVCs", "/r/pvcs"], ["Events", "/r/events"]] },
   ],
 };
 
 // A nav item is active on its own page and on detail pages below it.
-const isActive = (href: string, path: string) => path === href || path.startsWith(href + "/");
+const isActive = (href: string, path: string) => path === href || (path.startsWith(href + "/") && !(href === "/settings" && path.startsWith("/settings/clusteroperators")));
 
 function PerspectiveSwitcher() {
   const { perspective, setPerspective } = useApp();

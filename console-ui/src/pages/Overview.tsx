@@ -9,6 +9,7 @@ import { useApp } from "../state";
 import { age, nodeStatus, podStatus } from "../util";
 import { PageHeader, Section } from "../components/Layout";
 import { EuBadge } from "../components/Shell";
+import { coStatus } from "./Settings";
 
 const opt = (p: string) => k8s(p).catch(() => null);
 
@@ -46,10 +47,11 @@ export function Overview() {
   const { config, ns, projects } = useApp();
   const { data } = useLoad(async () => {
     const pre = ns ? `/namespaces/${ns}` : "";
-    const [nodes, pools, version, pods, deps, pvcs, events] = await Promise.all([
+    const [cv, cos, nodes, pools, version, pods, deps, pvcs, events] = await Promise.all([
+      opt("/apis/config.sk8s.io/v1/clusterversions/version"), opt("/apis/config.sk8s.io/v1/clusteroperators"),
       opt("/api/v1/nodes"), opt("/apis/sk8s.io/v1alpha1/nodepools"), opt("/version"), opt(`/api/v1${pre}/pods`),
       opt(`/apis/apps/v1${pre}/deployments`), opt(`/api/v1${pre}/persistentvolumeclaims`), opt(`/api/v1${pre}/events`)]);
-    return { nodes, pools, version, pods, deps, pvcs, events };
+    return { cv, cos, nodes, pools, version, pods, deps, pvcs, events };
   }, [ns], 15000);
 
   const nodes = data?.nodes?.items as any[] | undefined;
@@ -80,6 +82,7 @@ export function Overview() {
                 <CardBody>
                   <DescriptionList isCompact>
                     <DescriptionListGroup><DescriptionListTerm>Cluster</DescriptionListTerm><DescriptionListDescription>{config.clusterName}</DescriptionListDescription></DescriptionListGroup>
+                    {data.cv?.status?.desired?.version && <DescriptionListGroup><DescriptionListTerm>Platform version</DescriptionListTerm><DescriptionListDescription><a href="#/settings">{data.cv.status.desired.version}</a></DescriptionListDescription></DescriptionListGroup>}
                     <DescriptionListGroup><DescriptionListTerm>Kubernetes</DescriptionListTerm><DescriptionListDescription>{data.version?.gitVersion || "-"}</DescriptionListDescription></DescriptionListGroup>
                     <DescriptionListGroup><DescriptionListTerm>Console</DescriptionListTerm><DescriptionListDescription>{config.version || "-"}</DescriptionListDescription></DescriptionListGroup>
                     {config.apiURL && <DescriptionListGroup><DescriptionListTerm>API server</DescriptionListTerm><DescriptionListDescription className="sk8s-mono sk8s-break">{config.apiURL}</DescriptionListDescription></DescriptionListGroup>}
@@ -100,6 +103,12 @@ export function Overview() {
                     {nodes && <GridItem sm={6}><Health ok={readyNodes === nodes.length} warn={readyNodes > 0} label="Nodes" href="#/r/nodes" detail={`${readyNodes} of ${nodes.length} ready`} /></GridItem>}
                     {pods && <GridItem sm={6}><Health ok={badPods === 0} warn label="Pods" href="#/r/pods" detail={badPods ? `${badPods} not running` : `${running} running`} /></GridItem>}
                     {data.pools && <GridItem sm={6}><Health ok label="Autoscaler" href="#/r/nodepools" detail={`${workers} worker(s) in ${data.pools.items.length} pool(s)`} /></GridItem>}
+                    {data.cos && data.cos.items.length > 0 && (() => {
+                      const cos = data.cos.items as any[];
+                      const bad = cos.filter((c) => coStatus(c) === "Degraded" || coStatus(c) === "Unavailable");
+                      return <GridItem sm={6}><Health ok={bad.length === 0} warn={bad.length < cos.length} label="Cluster operators" href="#/settings/clusteroperators"
+                        detail={bad.length ? `${bad.map((c) => c.metadata.name).join(", ")} not healthy` : `${cos.length} of ${cos.length} available`} /></GridItem>;
+                    })()}
                     <GridItem sm={6}><Health ok={warnings.length === 0} warn label="Events" href="#/r/events" detail={warnings.length ? `${warnings.length} recent warning(s)` : "No warnings"} /></GridItem>
                   </Grid>
                 </CardBody>
