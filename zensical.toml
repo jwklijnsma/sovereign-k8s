@@ -37,6 +37,13 @@ nav = [
     { "How it works" = "autoscaling/overview.md" },
     { "Day-2 operations" = "autoscaling/operations.md" },
   ] },
+  { "Security" = [
+    { "ISO 27001 and BIO2" = "security/compliance.md" },
+    { "Security review" = "security/review.md" },
+    { "Threat model" = "security/threat-model.md" },
+    { "Runbook" = "security/runbook.md" },
+    { "Remediation log" = "security/remediation-log.md" },
+  ] },
   { "Troubleshooting" = "troubleshooting.md" },
   { "Reference" = [
     { "How it works" = "reference/how-it-works.md" },
