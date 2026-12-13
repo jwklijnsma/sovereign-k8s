@@ -98,17 +98,17 @@ The LXC mode is documented as privileged, unconfined, with all capabilities, bro
 
 ### OBS-07 — Bundle provenance enforcement is split across import and Ansible preflight
 
-**Evidence:** `sk8s.sh bundle-import` verifies the OpenSSL signature and SHA256SUMS before extracting the bundle. `roles/preflight/tasks/main.yml` separately checks `sk8s_manifest.provenance.country` against the EU/EEA country list. `bundle/assert-eu-builder.sh` checks a declared environment variable and rejects GitHub-hosted runners.
+**Evidence (correction from second review):** `sk8s.sh bundle-import` currently runs `tar -xf "$f" -C "$tmp"` before checking the OpenSSL signature and `SHA256SUMS`. Verification is therefore post-extraction, not pre-extraction. `roles/preflight/tasks/main.yml` verifies the extracted bundle again. `bundle/assert-eu-builder.sh` checks a declared environment variable and rejects GitHub-hosted runners.
 
-**Required action:** ensure no command or deployment path can consume an unverified bundle; verify signature, checksums, manifest schema, provenance fields and artifact paths before extraction/use. Prevent path traversal, symlink/hardlink abuse, duplicate manifest entries, malformed archives and checksum-list manipulation. Make verification fail closed and produce a clear audit record. Treat the country field as a signed builder assertion, not independent proof of physical build location.
+**Required action:** redesign import so untrusted archive contents are never extracted into a filesystem location before a safe verification flow. First validate archive structure and member paths/types without writing files; reject absolute paths, `..`, symlinks, hardlinks, devices, FIFOs, duplicate paths and unexpected top-level layouts. Verify the detached signature over the checksum manifest using the trusted key, then verify every archive member against that signed manifest, then extract with safe path handling into a fresh private staging directory. Do not rely on `tar -xf` defaults as the security boundary. Validate manifest schema, provenance fields and artifact paths before promotion. Promote atomically and preserve the previously verified bundle if import fails; use cleanup for staging directories. Add malicious archive tests and prove no file outside staging changes. Treat the country field as a signed builder assertion, not independent proof of physical build location.
 
 **Initial priority:** P1 (supply-chain trust root).
 
 ### OBS-08 — Registry import service is a privileged write path and needs lifecycle verification
 
-**Evidence:** `roles/registry/templates/serve.yml.j2` binds the read-only registry to `0.0.0.0:5000`; `import.yml.j2` binds a writable import instance to `127.0.0.1:5001`. The Ansible role starts the importer, imports images, then stops it.
+**Evidence:** `roles/registry/templates/serve.yml.j2` binds the read-only registry to `0.0.0.0:5000`; `import.yml.j2` binds a writable import instance to `127.0.0.1:5001`. `roles/registry/tasks/main.yml` starts the importer, performs a wait and image-import loop, and only then stops it in a later task. There is no enclosing `block` with an `always` cleanup section.
 
-**Required action:** inspect systemd units, registry auth/TLS, filesystem permissions, process user, socket exposure, failure handling and restart behavior. Verify a failed deployment cannot leave the write service running and that only the local importer can write. Add a test for importer shutdown on success and failure. Confirm registry deletion is disabled on the serving instance.
+**Required action:** inspect systemd units, registry auth/TLS, filesystem permissions, process user, socket exposure and restart behavior. Put importer startup and import work in an Ansible `block` with unconditional `always` shutdown (and a safe handler for controller interruption where feasible). Ensure a failed wait, archive copy or import cannot leave the writable service running. Verify only loopback can reach the importer and registry deletion is disabled on the serving instance. Add tests for importer shutdown on success and every failure point.
 
 **Initial priority:** P1.
 
@@ -116,7 +116,7 @@ The LXC mode is documented as privileged, unconfined, with all capabilities, bro
 
 **Evidence:** `roles/addons/templates/05-image-policy.yaml.j2` creates ValidatingAdmissionPolicies for Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs and CronJobs, checking container, initContainer and ephemeralContainer image prefixes.
 
-**Required action:** verify all pod-producing API resources and subresources are covered, policy bindings are active, policy is fail-closed, and bootstrap/system workloads are compatible. Test create/update paths, init containers, ephemeral containers and direct Pod creation. Confirm registry prefix matching cannot be bypassed with lookalike names, alternate ports, case tricks or malformed image references. Confirm the policy does not mistake registry path prefixes for trusted image provenance; digest pinning/signature verification is a separate control.
+**Required action:** verify all pod-producing API resources and subresources are covered, policy bindings are active, policy is fail-closed, and bootstrap/system workloads are compatible. Specifically test `pods/ephemeralcontainers`: the current resource rule lists only `pods`, even though the CEL expression references `ephemeralContainers`, so the subresource update path may not be evaluated by this policy. Add an explicit subresource rule/policy if required by supported Kubernetes versions and prove an unauthorized ephemeral-container image is denied. Test create/update paths, init containers and direct Pod creation. Confirm registry prefix matching cannot be bypassed with lookalike names, alternate ports, case tricks or malformed image references. Confirm the policy does not mistake registry path prefixes for trusted image provenance; digest pinning/signature verification is a separate control.
 
 **Initial priority:** P1.
 
@@ -127,6 +127,36 @@ The LXC mode is documented as privileged, unconfined, with all capabilities, bro
 **Required action:** trace every secret from generation to use, storage, backup, logging and deletion. Confirm `no_log` on all sensitive tasks and no secret-bearing command-line arguments. Review kubeconfig file permissions and user-facing output, state directory backup guidance, secret rotation, token TTL and the break-glass admin RBAC. Add tests that secrets never appear in Ansible output, CI logs or committed artifacts.
 
 **Initial priority:** P1.
+
+### OBS-11 — Untrusted bundle is extracted before authenticity verification
+
+**Evidence:** `sk8s.sh`, the `bundle-import` command, currently creates a temporary directory and runs `tar -xf "$f" -C "$tmp"` before checking the signature and checksums inside the extracted directory. The import path then finds the first `manifest.json` and promotes that directory after verification.
+
+**Impact:** archive parsing and filesystem writes happen while the archive is still unauthenticated. A crafted archive can exercise tar extraction behavior, symlink/hardlink handling, duplicate paths and unexpected layouts before trust is established. The earlier plan wording that signature/checksum verification precedes extraction was incorrect.
+
+**Required action:** treat this as a confirmed high-priority design flaw. Replace extract-then-verify with a safe staged verification design: inspect archive entries without extracting, reject unsafe entry types/paths and duplicate names, verify signed checksum metadata and member digests, then extract into a private staging directory using safe path handling. Promote only after full validation; preserve the last known-good bundle on failure. Add regression tests proving traversal, links, duplicate paths, malformed manifests and tampering are rejected without writes outside staging.
+
+**Initial priority:** P1; raise to P0 only if a realistic path to privileged code execution or compromise of the deployment host is demonstrated.
+
+### OBS-12 — Writable registry importer is not guaranteed to stop on task failure
+
+**Evidence:** `roles/registry/tasks/main.yml` starts `sk8s-registry-import`, runs a wait and import loop, and stops the service only in a subsequent task. A failure before that stop task skips normal cleanup.
+
+**Impact:** the local write endpoint can remain active after a failed deployment/import until manually stopped or the host/service is otherwise restarted. Loopback binding limits remote reachability but does not remove the risk from local processes or compromised workloads with host access.
+
+**Required action:** use an Ansible `block`/`always` cleanup pattern and test failures at each step. Consider a systemd runtime timeout/watchdog as defense in depth. Verify service state after both successful and failed playbook runs.
+
+**Initial priority:** P1.
+
+### OBS-13 — Ephemeral-container admission path may bypass registry-only policy
+
+**Evidence:** `roles/addons/templates/05-image-policy.yaml.j2` matches resource `pods` for CREATE/UPDATE, while its CEL expression also inspects `ephemeralContainers`. Kubernetes submits ephemeral-container changes through the `pods/ephemeralcontainers` subresource; matching `pods` alone does not demonstrate that this request is covered.
+
+**Impact:** if the subresource is not matched, a principal with permission to update ephemeral containers may be able to inject an image that does not come from the trusted registry, bypassing the intended registry-only admission rule.
+
+**Required action:** explicitly match and test the ephemeralcontainers subresource for every supported Kubernetes version. If the policy cannot safely inspect that request shape, add a separate policy or deny the subresource to all but tightly controlled break-glass principals. Add a negative integration test that attempts to inject an untrusted image and expects admission denial.
+
+**Initial priority:** P1, subject to confirming exact admission behavior on supported Kubernetes versions.
 
 ## Remediation programme
 
