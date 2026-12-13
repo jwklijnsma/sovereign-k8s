@@ -130,13 +130,34 @@ func (c *Client) VMsWithTag(ctx context.Context, tag string) ([]VM, error) {
 }
 
 // NextID asks Proxmox for a free VMID.
-func (c *Client) NextID(ctx context.Context) (int, error) {
-	var s json.Number
-	if err := c.do(ctx, http.MethodGet, "/cluster/nextid", nil, &s); err != nil {
+func (c *Client) NextID(ctx context.Context, first, last int) (int, error) {
+	if first <= 0 {
+		var s json.Number
+		if err := c.do(ctx, http.MethodGet, "/cluster/nextid", nil, &s); err != nil {
+			return 0, err
+		}
+		return strconv.Atoi(s.String())
+	}
+	// The lowest free VMID in [first, last]: skip what the cluster lists,
+	// then let Proxmox confirm the ID is free (it also knows reserved IDs).
+	vms, err := c.VMs(ctx)
+	if err != nil {
 		return 0, err
 	}
-	n, err := strconv.Atoi(s.String())
-	return n, err
+	used := make(map[int]bool, len(vms))
+	for _, vm := range vms {
+		used[vm.VMID] = true
+	}
+	for id := first; id <= last; id++ {
+		if used[id] {
+			continue
+		}
+		var s json.Number
+		if err := c.do(ctx, http.MethodGet, "/cluster/nextid", url.Values{"vmid": {strconv.Itoa(id)}}, &s); err == nil {
+			return id, nil
+		}
+	}
+	return 0, fmt.Errorf("no free VMID in %d-%d", first, last)
 }
 
 // WaitTask waits for a task (UPID) to finish and returns an error when it

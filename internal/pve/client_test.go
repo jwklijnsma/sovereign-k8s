@@ -57,3 +57,35 @@ func TestExecAndTasks(t *testing.T) {
 		t.Fatalf("VMsWithTag = %+v %v (templates must be skipped)", vms, err)
 	}
 }
+
+func TestNextIDInRange(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api2/json/cluster/resources":
+			_, _ = w.Write([]byte(`{"data":[{"vmid":4150,"node":"pve1"},{"vmid":4151,"node":"pve1"}]}`))
+		case "/api2/json/cluster/nextid":
+			switch r.URL.Query().Get("vmid") {
+			case "4152": // reserved elsewhere: Proxmox refuses it
+				http.Error(w, `{"errors":{"vmid":"VM 4152 already exists"}}`, http.StatusBadRequest)
+			case "":
+				_, _ = w.Write([]byte(`{"data":"100"}`))
+			default:
+				_, _ = w.Write([]byte(`{"data":"` + r.URL.Query().Get("vmid") + `"}`))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL, TokenID: "a@pve!b", Secret: "s", HTTP: srv.Client()}
+	ctx := context.Background()
+	if id, err := c.NextID(ctx, 4150, 4199); err != nil || id != 4153 {
+		t.Fatalf("NextID in range = %d %v, want 4153", id, err)
+	}
+	if _, err := c.NextID(ctx, 4150, 4152); err == nil {
+		t.Fatal("full range: want an error")
+	}
+	if id, err := c.NextID(ctx, 0, 0); err != nil || id != 100 {
+		t.Fatalf("NextID without range = %d %v", id, err)
+	}
+}

@@ -164,3 +164,20 @@ func TestFailedJoinRollsBack(t *testing.T) {
 		t.Fatalf("VM of a failed join left behind (%d)", cloud.count())
 	}
 }
+
+func TestVMIDRange(t *testing.T) {
+	api, _, ctl, done := setup()
+	defer done()
+	p := testPool("workers", 2, nil)
+	tpl := p["spec"].(map[string]any)["template"].(map[string]any)
+	tpl["vmidRange"] = map[string]any{"first": 4150, "last": 4199}
+	api.pools["workers"] = p
+	if err := ctl.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"workers-4150", "workers-4151"} {
+		if err := waitUntil(func() bool { _, ok := api.node(name); return ok }); err != nil {
+			t.Fatalf("%s never joined: VMIDs must come from the pool's range", name)
+		}
+	}
+}
