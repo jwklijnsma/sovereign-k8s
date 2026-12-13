@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Button, TextArea } from "@patternfly/react-core";
 import yaml from "js-yaml";
 import { k8s } from "../api";
-import { findByKind, listPath } from "../resources";
+import { listPath, resolveKind } from "../resources";
 import { useApp } from "../state";
 import { go, enc } from "../router";
 import { PageHeader, ProjectSelect, Section } from "../components/Layout";
@@ -14,9 +14,13 @@ const NODEPOOL = { apiVersion: "sk8s.io/v1alpha1", kind: "NodePool", metadata: {
       network: { cidr: "192.168.1.0/24", gateway: "192.168.1.1", rangeStart: "192.168.1.200", rangeEnd: "192.168.1.219", nameservers: ["192.168.1.1"] },
       labels: { "node.sk8s.io/size": "large" } } } };
 
-export function Import({ template }: { template?: string | null }) {
+export function Import({ template, example }: { template?: string | null; example?: string | null }) {
   const { ns, toast } = useApp();
-  const [text, setText] = useState(template === "nodepool" ? yaml.dump(NODEPOOL) : "");
+  const [text, setText] = useState(() => {
+    if (template === "nodepool") return yaml.dump(NODEPOOL);
+    if (example) { try { return yaml.dump(JSON.parse(decodeURIComponent(escape(atob(example))))); } catch { /* ignore a broken link */ } }
+    return "";
+  });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const create = async () => {
@@ -25,7 +29,7 @@ export function Import({ template }: { template?: string | null }) {
       const docs = (yaml.loadAll(text) as any[]).filter(Boolean);
       if (!docs.length) throw new Error("Paste at least one object.");
       for (const o of docs) {
-        const r = findByKind(o.apiVersion, o.kind);
+        const r = await resolveKind(o.apiVersion, o.kind);
         if (!r) throw new Error(`Unsupported kind ${o.apiVersion}/${o.kind}`);
         const target = r.ns ? o.metadata?.namespace || ns : "";
         if (r.ns && !target) throw new Error(`${o.kind} ${o.metadata?.name}: choose a project or set metadata.namespace`);

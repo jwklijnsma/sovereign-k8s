@@ -62,3 +62,59 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
 subjects:
   - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "{{ identity.admin_email }}"}
+---
+# OperatorHub: everyone who is logged in may browse the catalog, like on
+# OpenShift (installing still needs admin rights in the target namespace).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-operatorhub-reader
+rules:
+  - apiGroups: [operators.sk8s.io]
+    resources: [packagemanifests, catalogsources]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-operatorhub-readers
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sk8s-operatorhub-reader}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:authenticated"}
+---
+# Project admins may install operators into their project (Subscriptions)
+# and see what is installed; viewers may look.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-operators-admin
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+  - apiGroups: [operators.sk8s.io]
+    resources: [subscriptions, clusterserviceversions]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-operators-view
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+rules:
+  - apiGroups: [operators.sk8s.io]
+    resources: [subscriptions, clusterserviceversions]
+    verbs: [get, list, watch]
+---
+# Platform status (ClusterVersion, ClusterOperators) for cluster readers.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-cluster-status-reader
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-cluster-reader: "true"
+rules:
+  - apiGroups: [config.sk8s.io]
+    resources: [clusterversions, clusteroperators]
+    verbs: [get, list, watch]

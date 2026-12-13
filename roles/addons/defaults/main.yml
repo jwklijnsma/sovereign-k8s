@@ -12,4 +12,25 @@ sk8s_addons_common:
   - 40-dex.yaml
   - 45-rbac.yaml
   - 50-console.yaml
+  - 55-operator.yaml
   - 60-autoscaler.yaml
+# sk8s-operator: how often it re-applies the platform and checks operators.
+sk8s_operator_interval: 30s
+# Platform components the operator manages (ClusterOperator name, addon
+# file, version key in the bundle manifest). The installer applies them
+# first; afterwards the operator repairs drift unless a component is
+# marked unmanaged in the ClusterVersion.
+sk8s_components:
+  - {name: image-policy, file: 05-image-policy.yaml, version: sovereign-k8s}
+  - {name: network, file: 10-kube-router.yaml, version: kube-router, when_calico: false}
+  - {name: metrics-server, file: 20-metrics-server.yaml, version: metrics-server}
+  - {name: storage, file: 25-local-path.yaml, version: local-path}
+  - {name: ingress, file: 30-traefik.yaml, version: traefik}
+  - {name: authentication, file: 40-dex.yaml, version: dex}
+  - {name: cluster-rbac, file: 45-rbac.yaml, version: sovereign-k8s}
+  - {name: console, file: 50-console.yaml, version: sovereign-k8s}
+  - {name: operator-lifecycle-manager, file: 55-operator.yaml, version: sovereign-k8s}
+  - {name: machine-api, file: 60-autoscaler.yaml, version: sovereign-k8s}
+# Kinds the installer creates once and the operator must not reset
+# (the autoscaler changes NodePool replicas).
+sk8s_payload_skip_kinds: [NodePool]

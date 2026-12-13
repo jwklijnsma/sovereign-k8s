@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Label, LabelGroup } from "@patternfly/react-core";
 import { StatusLabel } from "./components/Status";
+import { k8s } from "./api";
 import { nodeRoles, nodeStatus, podStatus, ready, restarts, subjectList } from "./util";
 
 export type Column = { title: string; cell: (o: any) => ReactNode; sort?: (o: any) => string | number };
@@ -9,6 +10,8 @@ export type Res = {
   ns?: boolean; scale?: boolean; calico?: boolean; abbr: string; cols: Column[];
 };
 
+export const cond = (o: any, type: string): string => (o?.status?.conditions || []).find((c: any) => c.type === type)?.status || "Unknown";
+const condText = (o: any, type: string, yes: string, no: string) => (cond(o, type) === "True" ? yes : cond(o, type) === "False" ? no : "Unknown");
 const mono = (s: ReactNode) => <span className="sk8s-mono">{s}</span>;
 const labels = (m?: Record<string, string>) =>
   m && Object.keys(m).length ? (
@@ -109,6 +112,20 @@ const defs: Omit<Res, "key">[] = [
   { title: "Felix configuration", kind: "FelixConfiguration", g: "crd.projectcalico.org", v: "v1", plural: "felixconfigurations", calico: true, abbr: "FC", cols: [
     { title: "Dataplane", cell: (o) => (o.spec.bpfEnabled ? "eBPF" : o.spec.nftablesMode === "Enabled" ? "nftables" : "iptables") },
     { title: "WireGuard", cell: (o) => (o.spec.wireguardEnabled ? "On" : "Off") }, { title: "Log", cell: (o) => o.spec.logSeverityScreen || "" }] },
+  { title: "ClusterOperators", kind: "ClusterOperator", g: "config.sk8s.io", v: "v1", plural: "clusteroperators", abbr: "CO", cols: [
+    { title: "Version", cell: (o) => (o.status?.versions || [])[0]?.version || "-" },
+    { title: "Available", cell: (o) => <StatusLabel status={condText(o, "Available", "Available", "Unavailable")} /> },
+    { title: "Degraded", cell: (o) => cond(o, "Degraded") === "True" ? <StatusLabel status="Degraded" /> : "-" }] },
+  { title: "Installed Operators", kind: "ClusterServiceVersion", g: "operators.sk8s.io", v: "v1", plural: "clusterserviceversions", ns: true, abbr: "CSV", cols: [
+    { title: "Version", cell: (o) => o.spec.version }, { title: "Status", cell: (o) => <StatusLabel status={o.status?.phase || "Pending"} /> }] },
+  { title: "Subscriptions", kind: "Subscription", g: "operators.sk8s.io", v: "v1", plural: "subscriptions", ns: true, abbr: "SUB", cols: [
+    { title: "Package", cell: (o) => o.spec.name }, { title: "Channel", cell: (o) => o.spec.channel || "default" },
+    { title: "Installed", cell: (o) => o.status?.installedCSV || "-" }, { title: "State", cell: (o) => o.status?.state || "-" }] },
+  { title: "CatalogSources", kind: "CatalogSource", g: "operators.sk8s.io", v: "v1", plural: "catalogsources", ns: true, abbr: "CS", cols: [
+    { title: "Display name", cell: (o) => o.spec.displayName }, { title: "Packages", cell: (o) => o.status?.packages ?? "-" },
+    { title: "State", cell: (o) => <StatusLabel status={o.status?.state === "READY" ? "Ready" : o.status?.state || "Unknown"} /> }] },
+  { title: "PackageManifests", kind: "PackageManifest", g: "operators.sk8s.io", v: "v1", plural: "packagemanifests", abbr: "PM", cols: [
+    { title: "Catalog", cell: (o) => o.status?.catalogSourceDisplayName || o.status?.catalogSource }] },
   { title: "Events", kind: "Event", v: "v1", plural: "events", ns: true, abbr: "E", cols: [
     { title: "Type", cell: (o) => <StatusLabel status={o.type === "Warning" ? "Warning" : "Normal"} />, sort: (o) => o.type },
     { title: "Reason", cell: (o) => o.reason, sort: (o) => o.reason },
@@ -119,7 +136,8 @@ const defs: Omit<Res, "key">[] = [
 const keys = ["pods", "deployments", "statefulsets", "daemonsets", "jobs", "cronjobs", "services", "ingresses", "networkpolicies", "pvcs", "pvs",
   "storageclasses", "configmaps", "secrets", "nodes", "nodepools", "rolebindings", "clusterrolebindings", "roles", "clusterroles", "serviceaccounts",
   "resourcequotas", "limitranges", "crds", "ippools", "globalnetworkpolicies", "calicopolicies", "globalnetworksets", "hostendpoints", "bgppeers",
-  "bgpconfigurations", "felixconfigurations", "events"];
+  "bgpconfigurations", "felixconfigurations", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
+  "packagemanifests", "events"];
 export const R: Record<string, Res> = Object.fromEntries(defs.map((d, i) => [keys[i], { ...d, key: keys[i] }]));
 
 const base = (r: Res) => (r.g ? `/apis/${r.g}/${r.v}` : `/api/${r.v}`);
@@ -128,3 +146,30 @@ export const objPath = (r: Res, ns: string, name: string) =>
   base(r) + (r.ns ? `/namespaces/${encodeURIComponent(ns)}` : "") + `/${r.plural}/${encodeURIComponent(name)}`;
 export const findByKind = (apiVersion: string, kind: string) =>
   Object.values(R).find((r) => r.kind === kind && (r.g ? `${r.g}/${r.v}` : r.v) === apiVersion);
+
+// Custom resources of installed operators: "cr~<group>~<version>~<plural>~<Kind>~<n|c>".
+export function dynKey(group: string, version: string, plural: string, kind: string, namespaced: boolean) {
+  return ["cr", group, version, plural, kind, namespaced ? "n" : "c"].join("~");
+}
+export function resource(key: string): Res | undefined {
+  if (R[key]) return R[key];
+  const p = key.split("~");
+  if (p[0] !== "cr" || p.length !== 6) return undefined;
+  return { key, title: p[4], kind: p[4], g: p[1] || undefined, v: p[2], plural: p[3], ns: p[5] === "n", abbr: p[4].replace(/[a-z]/g, "").slice(0, 3) || p[4][0],
+    cols: [{ title: "Status", cell: (o: any) => <StatusLabel status={o.status?.phase || (cond(o, "Ready") === "True" ? "Ready" : o.status ? cond(o, "Ready") === "False" ? "NotReady" : "Unknown" : "Pending")} /> }] };
+}
+
+// Kinds the console does not know (an operator's CRDs): ask API discovery.
+const disc = new Map<string, Promise<any>>();
+export async function resolveKind(apiVersion: string, kind: string): Promise<Res | undefined> {
+  const known = findByKind(apiVersion, kind);
+  if (known) return known;
+  const path = apiVersion.includes("/") ? `/apis/${apiVersion}` : `/api/${apiVersion}`;
+  if (!disc.has(path)) disc.set(path, k8s(path).catch(() => null));
+  const d = await disc.get(path);
+  if (!d) disc.delete(path);
+  const hit = (d?.resources || []).find((r: any) => r.kind === kind && !r.name.includes("/"));
+  if (!hit) return undefined;
+  const [g, v] = apiVersion.includes("/") ? apiVersion.split("/") : ["", apiVersion];
+  return resource(dynKey(g, v, hit.name, kind, hit.namespaced));
+}

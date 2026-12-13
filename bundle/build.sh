@@ -10,7 +10,7 @@
 #   SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
 #
 # Steps (run some with: bundle/build.sh <step>...): toolchain sources binaries
-# base images debs os lxc manifest sign pack.  Needs: git make gcc (with static
+# base images catalog debs os lxc manifest sign pack.  Needs: git make gcc (with static
 # libc and libseccomp-dev) docker mmdebstrap zstd openssl python3 curl.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -93,6 +93,7 @@ step_sources() {
   fetch regclient https://github.com/regclient/regclient "$REGCLIENT_VERSION"
   fetch local-path https://github.com/rancher/local-path-provisioner "$LOCAL_PATH_VERSION"
   fetch calico https://github.com/projectcalico/calico "$CALICO_VERSION"
+  fetch cloudnative-pg https://github.com/cloudnative-pg/cloudnative-pg "$CNPG_VERSION"
   # BIRD and libbpf: exactly the versions this Calico release was tested with.
   local bird libbpf
   bird=$(sed -nE 's/^BIRD_VERSION=.*-g([0-9a-f]+)$/\1/p' "$SRC/calico/metadata.mk")
@@ -204,7 +205,9 @@ step_binaries() {
   (cd "$SRC/regclient" && go build -ldflags "$ld" -o "$B/regctl" ./cmd/regctl)
   (cd "$SRC/local-path" && go build -ldflags "$ld -X main.VERSION=$LOCAL_PATH_VERSION" -o "$B/local-path-provisioner" .)
   build_calico "$B"
-  (cd "$repo" && for c in sk8s-console sk8s-autoscaler; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
+  (cd "$SRC/cloudnative-pg" && CGO_ENABLED=0 go build -ldflags "$ld -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildVersion=${CNPG_VERSION#v} -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildCommit=$(git rev-parse --short HEAD)" \
+     -o "$B/cnpg-manager" ./cmd/manager)
+  (cd "$repo" && for c in sk8s-console sk8s-autoscaler sk8s-operator; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
 
   for f in kubeadm kubelet kubectl containerd containerd-shim-runc-v2 ctr runc crictl registry regctl calicoctl; do cp "$B/$f" "$OUT/bin/"; done
 }
@@ -227,9 +230,17 @@ step_base() {
   rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64" \
     'rm -f "$1/etc/service"'
   local env='ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+  # PostgreSQL for CloudNativePG: postgres runs as uid/gid 26 (the CNPG default).
+  # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
+  rootfs "$W/base/base-postgres.tar" "ca-certificates,tzdata,locales-all,postgresql-$POSTGRES_MAJOR,postgresql-contrib,procps" \
+    'chroot "$1" sh -c "groupdel tape 2>/dev/null; groupmod -g 26 postgres && usermod -u 26 -g 26 postgres && chown -R 26:26 /var/lib/postgresql /var/run/postgresql"'
+  tar -xOf "$W/base/base-postgres.tar" ./var/lib/dpkg/status \
+    | awk -v p="postgresql-$POSTGRES_MAJOR" '$1=="Package:"{x=($2==p)} x&&$1=="Version:"{split($2,v,"-");print v[1];exit}' > "$W/base/postgres-version"
+  [ -s "$W/base/postgres-version" ] || die "cannot read the postgresql-$POSTGRES_MAJOR version from the rootfs"
   docker import -c "$env" "$W/base/base.tar" "$IMG_PREFIX/base:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-net.tar" "$IMG_PREFIX/base-net:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-calico.tar" "$IMG_PREFIX/base-calico:$BASE_TAG" >/dev/null
+  docker import -c "$env" "$W/base/base-postgres.tar" "$IMG_PREFIX/base-postgres:$BASE_TAG" >/dev/null
   echo "$BASE_TAG" > "$W/base/tag"
 }
 
@@ -312,6 +323,36 @@ step_images() {
     "$OUT/cni/tuning:/plugins/tuning" "$OUT/cni/bandwidth:/plugins/bandwidth" "$CB/install-cni-plugins"
   image sk8s-console sk8s/console "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-console "$B/sk8s-console"
   image sk8s-autoscaler sk8s/autoscaler "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-autoscaler "$B/sk8s-autoscaler"
+  image sk8s-operator sk8s/operator "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-operator "$B/sk8s-operator"
+  # OperatorHub: CloudNativePG (the operator copies /manager into every
+  # PostgreSQL pod) and the PostgreSQL image it runs.
+  image cnpg cloudnative-pg/cloudnative-pg "${CNPG_VERSION#v}" scratch 65532 /manager \
+    "$B/cnpg-manager:/manager" "$SRC/cloudnative-pg/LICENSE:/licenses/LICENSE"
+  IMAGE_EXTRA="ENV PATH=/usr/lib/postgresql/$POSTGRES_MAJOR/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  image postgresql cloudnative-pg/postgresql "$(cat "$W/base/postgres-version")-system-$DEBIAN_SUITE" base-postgres 26 "" \
+    "$repo/LICENSE:/usr/share/doc/sovereign-k8s/LICENSE"
+}
+
+# The OperatorHub catalog: for every package in deploy/catalog, the
+# package.yaml and the manifests of its version, with the images pointing
+# at the cluster registry (SK8S_REGISTRY is replaced at deploy time).
+step_catalog() {
+  log "Operator catalog"
+  rm -rf "${OUT:?}/catalog"
+  local d="$OUT/catalog/cloudnative-pg" v=${CNPG_VERSION#v}
+  local pg; pg="$(cat "$W/base/postgres-version")-system-$DEBIAN_SUITE"
+  mkdir -p "$d"
+  [ -f "$SRC/cloudnative-pg/releases/cnpg-$v.yaml" ] || die "cloudnative-pg $CNPG_VERSION has no releases/cnpg-$v.yaml"
+  sed -e "s/@VERSION@/$v/g" -e "s/@PG_TAG@/$pg/g" "$repo/deploy/catalog/cloudnative-pg/package.yaml" > "$d/package.yaml"
+  {
+    sed -e "s|ghcr.io/cloudnative-pg/cloudnative-pg:$v|SK8S_REGISTRY/cloudnative-pg/cloudnative-pg:$v|g" \
+        -e 's|imagePullPolicy: Always|imagePullPolicy: IfNotPresent|g' "$SRC/cloudnative-pg/releases/cnpg-$v.yaml"
+    sed -e "s/@VERSION@/$v/g" -e "s/@PG_TAG@/$pg/g" "$repo/deploy/catalog/cloudnative-pg/extra.yaml"
+  } > "$d/cloudnative-pg.v$v.yaml"
+  if grep -nE 'image: *"?(ghcr\.io|docker\.io|quay\.io|registry\.k8s\.io)' "$d/cloudnative-pg.v$v.yaml"; then
+    die "the CloudNativePG manifests still point at a public registry"
+  fi
+  echo "  cloudnative-pg $v (PostgreSQL $pg)"
 }
 
 step_debs() {
@@ -415,10 +456,10 @@ step_pack() {
 
 mkdir -p "$W"
 [ $# -gt 0 ] || set -- all
-[ "$*" = all ] && set -- toolchain sources binaries base images debs os lxc manifest sign pack
+[ "$*" = all ] && set -- toolchain sources binaries base images catalog debs os lxc manifest sign pack
 for step in "$@"; do
   case "$step" in
-    toolchain|sources|binaries|base|images|debs|os|lxc|manifest|sign|pack) "step_$step" ;;
+    toolchain|sources|binaries|base|images|catalog|debs|os|lxc|manifest|sign|pack) "step_$step" ;;
     *) die "unknown step $step" ;;
   esac
 done

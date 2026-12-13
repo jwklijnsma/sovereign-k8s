@@ -1,0 +1,58 @@
+# Subscription: "keep operator X from catalog Y installed and up to date on
+# channel Z", like OLM operators.coreos.com/v1alpha1 Subscription.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: subscriptions.operators.sk8s.io
+spec:
+  group: operators.sk8s.io
+  scope: Namespaced
+  names:
+    kind: Subscription
+    listKind: SubscriptionList
+    plural: subscriptions
+    singular: subscription
+    shortNames: [sub]
+    categories: [sk8s]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Package, type: string, jsonPath: .spec.name}
+        - {name: Source, type: string, jsonPath: .spec.source}
+        - {name: Channel, type: string, jsonPath: .spec.channel}
+        - {name: Approval, type: string, jsonPath: .spec.installPlanApproval}
+        - {name: Installed, type: string, jsonPath: .status.installedCSV}
+        - {name: State, type: string, jsonPath: .status.state}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [name, source]
+              properties:
+                name: {type: string, description: Package name}
+                source: {type: string, description: CatalogSource name}
+                sourceNamespace: {type: string, description: Namespace of the CatalogSource (default sk8s-marketplace)}
+                channel: {type: string, description: Channel to follow (default the package default)}
+                installPlanApproval:
+                  type: string
+                  enum: [Automatic, Manual]
+                  default: Automatic
+                startingCSV: {type: string}
+                approvedCSV: {type: string, description: "With Manual approval: the CSV that may be installed (set by the console Approve button)."}
+                targetNamespaces:
+                  type: array
+                  items: {type: string}
+                  description: Namespaces the operator watches; empty means all namespaces.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true

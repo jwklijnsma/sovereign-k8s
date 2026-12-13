@@ -9,9 +9,9 @@ export function age(ts?: string): string {
 
 export type Tone = "success" | "warning" | "danger" | "info" | "custom";
 export function tone(s: string): Tone {
-  if (/^(Running|Ready|Active|Bound|Succeeded|Complete|Available|True|Normal)$/.test(s)) return "success";
-  if (/^(Pending|Provisioning|ContainerCreating|Terminating|Deleting|Progressing|SchedulingDisabled|Warning|Joining)/.test(s)) return "warning";
-  if (/^(Failed|Error|CrashLoopBackOff|NotReady|Lost|ImagePullBackOff|ErrImagePull|OOMKilled)/.test(s)) return "danger";
+  if (/^(Running|Ready|Active|Bound|Succeeded|Complete|Completed|Available|True|Normal|AtLatestKnown|Ready|READY)$/.test(s)) return "success";
+  if (/^(Pending|Provisioning|ContainerCreating|Terminating|Deleting|Progressing|SchedulingDisabled|Warning|Joining|Installing|UpgradePending|InstallPending|Partial|Upgrading)/.test(s)) return "warning";
+  if (/^(Failed|Error|CrashLoopBackOff|NotReady|Lost|ImagePullBackOff|ErrImagePull|OOMKilled|Degraded|Unavailable|CatalogSourceMissing|PackageMissing)/.test(s)) return "danger";
   return "custom";
 }
 

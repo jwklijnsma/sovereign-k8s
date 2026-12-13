@@ -60,6 +60,18 @@
         file: "{{ sk8s_repo_dir }}/roles/{{ item }}"
       loop: [addons/vars/main.yml, addons/defaults/main.yml, registry/defaults/main.yml, proxmox_access/defaults/main.yml]
 
+    - name: Fake inputs of the payload and catalog templates
+      ansible.builtin.set_fact:
+        _rendered:
+          results:
+            - item: {name: console, file: 50-console.yaml, version: sovereign-k8s}
+              content: "{{ 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x, namespace: sk8s-console}\n---\nkind: NodePool\nmetadata: {name: skipped}\n' | b64encode }}"
+        _pkg: "{{ lookup('ansible.builtin.file', bundle_dir + '/catalog/demo-operator/package.yaml') | replace('SK8S_REGISTRY', sk8s_registry) | from_yaml }}"
+        _bundles:
+          demo-operator.v1.0.0: >-
+            {{ lookup('ansible.builtin.file', bundle_dir + '/catalog/demo-operator/demo-operator.v1.0.0.yaml')
+               | replace('SK8S_REGISTRY', sk8s_registry) | from_yaml_all | select | list }}
+
     - name: Find the templates
       ansible.builtin.find:
         paths: "{{ sk8s_repo_dir }}/roles"

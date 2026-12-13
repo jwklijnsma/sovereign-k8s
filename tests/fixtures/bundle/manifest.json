@@ -8,7 +8,8 @@
   },
   "versions": {
     "kubernetes": "v1.37.4",
-    "calico": "v3.33.1"
+    "calico": "v3.33.1",
+    "cnpg": "v1.31.0"
   },
   "os_image": {
     "file": "debian-13-genericcloud-amd64.qcow2"
@@ -129,6 +130,18 @@
       "repo": "calico/third-party-cni-plugins",
       "tag": "v3.33.1",
       "file": "calico-cni-plugins.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "sk8s-operator": {
+      "repo": "sk8s/operator",
+      "tag": "0.1.0",
+      "file": "sk8s-operator.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "cnpg": {
+      "repo": "cloudnative-pg/cloudnative-pg",
+      "tag": "1.31.0",
+      "file": "cnpg.tar",
       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     }
   }
