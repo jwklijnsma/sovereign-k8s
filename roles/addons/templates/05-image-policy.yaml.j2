@@ -3,10 +3,12 @@
 # images from signed bundles built on the EU builder, and containerd on the
 # nodes cannot reach any other registry. These policies make the rule
 # visible and stop a workload at admission instead of at pull time.
+# pods/ephemeralcontainers (kubectl debug) is a subresource: it is listed
+# explicitly, or a debug container could bring an image from elsewhere.
 {% set prefix = sk8s_registry + '/' %}
 {% set check = "c.image.startsWith('" + prefix + "')" %}
 {% for kind in [
-  {'name': 'pods', 'groups': [''], 'resources': ['pods'], 'spec': 'object.spec'},
+  {'name': 'pods', 'groups': [''], 'resources': ['pods', 'pods/ephemeralcontainers'], 'spec': 'object.spec'},
   {'name': 'workloads', 'groups': ['apps'], 'resources': ['deployments', 'statefulsets', 'daemonsets', 'replicasets'], 'spec': 'object.spec.template.spec'},
   {'name': 'jobs', 'groups': ['batch'], 'resources': ['jobs'], 'spec': 'object.spec.template.spec'},
   {'name': 'cronjobs', 'groups': ['batch'], 'resources': ['cronjobs'], 'spec': 'object.spec.jobTemplate.spec.template.spec'},
