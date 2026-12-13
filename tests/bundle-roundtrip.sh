@@ -5,7 +5,7 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d)
-trap 'rm -rf "${t:?}"' EXIT
+trap '[ -n "${KEEP:-}" ] || rm -rf "${t:?}"' EXIT
 export SK8S_WORK="$t/build" SK8S_BUNDLE_VERSION=test SK8S_BUILD_COUNTRY=NL
 mkdir -p "$SK8S_WORK/bundle/os" "$SK8S_WORK/bundle/lxc" "$SK8S_WORK/bundle/images" "$SK8S_WORK/bundle/bin"
 echo vm > "$SK8S_WORK/bundle/os/debian-13-genericcloud-amd64.qcow2"
@@ -28,6 +28,7 @@ SK8S_SIGNING_KEY_FILE="$t/key.pem" "$repo/bundle/build.sh" sign >/dev/null
 
 # Import into a scratch copy of the repository.
 w="$t/repo"; mkdir -p "$w/keys" "$w/group_vars/all"
+mkdir -p "$w/bundle"; cp "$repo/bundle/verify-import.py" "$w/bundle/"
 cp "$repo/sk8s.sh" "$w/"; cp "$repo/group_vars/all/cluster.yml" "$w/group_vars/all/"
 openssl pkey -in "$t/key.pem" -pubout > "$w/keys/sk8s-builder.pub"
 (cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar") | grep -q "built .* in NL" \
@@ -42,6 +43,45 @@ if (cd "$w" && ./sk8s.sh bundle-import "$t/tampered.tar") >/dev/null 2>&1; then
   echo "FAIL: tampered bundle accepted"; exit 1
 fi
 echo "ok: tampered bundle refused"
+
+# Crafted archives: refused without writing anything outside .work/stage.*
+# (a traversal, a symlink, a hard link, a duplicate entry, an unsigned extra
+# file, a missing signed file, two top-level directories).
+python3 - "$SK8S_WORK/sk8s-bundle-test.tar" "$t" <<'PY'
+import io, sys, tarfile
+src, out = sys.argv[1], sys.argv[2]
+good = tarfile.open(src)
+members = [(m, good.extractfile(m).read() if m.isreg() else None) for m in good.getmembers()]
+def write(name, extra=(), drop=None):
+    with tarfile.open(f"{out}/{name}.tar", "w") as t:
+        for m, data in members:
+            if drop and m.name.endswith(drop):
+                continue
+            t.addfile(m, io.BytesIO(data) if data is not None else None)
+        for info, data in extra:
+            t.addfile(info, io.BytesIO(data) if data is not None else None)
+def f(name, data=b"x"):
+    i = tarfile.TarInfo(name); i.size = len(data); return (i, data)
+def link(name, target, kind):
+    i = tarfile.TarInfo(name); i.type = kind; i.linkname = target; return (i, None)
+write("traversal", [f("sk8s-bundle-test/../../escaped")])
+write("absolute", [f("/tmp/sk8s-escaped")])
+write("symlink", [link("sk8s-bundle-test/bin/evil", "/etc/passwd", tarfile.SYMTYPE)])
+write("hardlink", [link("sk8s-bundle-test/bin/evil", "/etc/passwd", tarfile.LNKTYPE)])
+write("duplicate", [f("sk8s-bundle-test/bin/kubeadm", b"evil")])
+write("unsigned", [f("sk8s-bundle-test/bin/extra", b"not signed")])
+write("missing", drop="bin/kubeadm")
+write("twotop", [f("other-dir/file")])
+PY
+for bad in traversal absolute symlink hardlink duplicate unsigned missing twotop; do
+  if (cd "$w" && ./sk8s.sh bundle-import "$t/$bad.tar") >/dev/null 2>&1; then
+    echo "FAIL: $bad archive accepted"; exit 1
+  fi
+  [ ! -e "$t/escaped" ] && [ ! -e /tmp/sk8s-escaped ] || { echo "FAIL: $bad archive wrote outside staging"; exit 1; }
+  [ -z "$(find "$w/.work" -maxdepth 1 -name 'stage.*')" ] || { echo "FAIL: $bad left a staging directory"; exit 1; }
+  grep -q '^bin$' <(ls "$w/.work/bundle") || { echo "FAIL: $bad import damaged the last good bundle"; exit 1; }
+done
+echo "ok: traversal, links, duplicates, unsigned/missing files and stray directories refused; last good bundle kept"
 
 # Another key: refused.
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$t/other.pem" 2>/dev/null
