@@ -6,7 +6,7 @@ import {
 } from "@patternfly/react-core";
 import { MinusIcon, PlusIcon } from "@patternfly/react-icons";
 import { LogViewer, LogViewerSearch } from "@patternfly/react-log-viewer";
-import yaml from "js-yaml";
+import * as yaml from "js-yaml";
 import { k8s, mergePatch } from "../api";
 import { useLoad } from "../hooks";
 import { resource, objPath, type Res } from "../resources";
