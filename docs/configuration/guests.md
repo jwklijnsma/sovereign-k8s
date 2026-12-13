@@ -67,13 +67,16 @@ Proxmox host over the cluster's root SSH trust):
 - `/etc/modules-load.d/sk8s-lxc.conf` — `overlay br_netfilter ip_vs ip_vs_rr ip_vs_wrr ip_vs_sh nf_conntrack ipip vxlan wireguard xt_set`, loaded now and at boot.
 - `/etc/sysctl.d/90-sk8s-lxc.conf` — the global settings kubelet checks at start
   (`vm.overcommit_memory = 1`, `vm.panic_on_oom = 0`, `kernel.panic = 10`, `kernel.panic_on_oops = 1`,
-  `kernel.keys.root_maxkeys`, `kernel.keys.root_maxbytes`), `fs.inotify` limits,
-  `net.bridge.bridge-nf-call-ip(6)tables = 1` and `net.netfilter.nf_conntrack_max`.
+  `kernel.keys.root_maxkeys`, `kernel.keys.root_maxbytes`), `fs.inotify` limits and
+  `net.netfilter.nf_conntrack_max`.
 
-These apply to the whole Proxmox node, also to its other VMs and containers. Two to be aware of:
-`kernel.panic = 10` reboots the host 10 seconds after a kernel panic, and bridge netfilter sends
-bridged traffic through the host's iptables/nftables — if the host's `FORWARD` policy is `DROP`
-(for example because Docker runs on it), bridged guests lose their network until you allow it.
+These apply to the whole Proxmox node, also to its other VMs and containers. The one to be aware
+of: `kernel.panic = 10` reboots the host 10 seconds after a kernel panic.
+
+Bridge netfilter (`net.bridge.bridge-nf-call-ip(6)tables`) is **not** switched on for the host: it
+is a per-network-namespace setting, so each LXC node switches it on for itself. The host's bridges
+and its other guests keep their traffic out of the host firewall, also where the host's `FORWARD`
+policy is `DROP` (for example because Docker runs on it).
 To undo after destroying the cluster:
 
 ```bash

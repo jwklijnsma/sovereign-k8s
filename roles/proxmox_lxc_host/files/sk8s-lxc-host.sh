@@ -24,9 +24,10 @@ kernel.keys.root_maxbytes = 25000000
 # Many pods watching files.
 fs.inotify.max_user_instances = 8192
 fs.inotify.max_user_watches = 524288
-# Bridged pod traffic through iptables/nftables (NetworkPolicy, Services).
-net.bridge.bridge-nf-call-iptables = 1
-net.bridge.bridge-nf-call-ip6tables = 1
+# Bridge netfilter is NOT set here: it is per network namespace, and each LXC
+# node switches it on for itself (roles/node_base). On the host it would send
+# every guest's bridged traffic through the host firewall, which cuts guests
+# off where the FORWARD policy is DROP (Docker on the host).
 # Connection tracking table: global, kube-proxy can't size it from a container.
 net.netfilter.nf_conntrack_max = 1048576
 CONF

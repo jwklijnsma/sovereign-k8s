@@ -98,7 +98,9 @@
       xt_set
 
 # A container can only set its own network namespace's settings; the global
-# ones are set on the Proxmox host (roles/proxmox_lxc_host).
+# ones are set on the Proxmox host (roles/proxmox_lxc_host). Bridge netfilter
+# is per network namespace (Linux 5.3+): it is switched on here, in the node,
+# and stays off for the host's own bridges and its other guests.
 - name: Kernel settings (container)
   when: sk8s_guest == 'lxc'
   ansible.builtin.copy:
@@ -106,6 +108,8 @@
     mode: "0644"
     content: |
       net.ipv4.ip_forward = 1
+      net.bridge.bridge-nf-call-iptables = 1
+      net.bridge.bridge-nf-call-ip6tables = 1
       net.ipv4.conf.all.rp_filter = 0
 
 - name: Kernel settings
@@ -196,6 +200,9 @@
       truncate -s 0 /etc/machine-id
       rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_*
       sync
-      (sleep 2 && systemctl poweroff) >/dev/null 2>&1 &
+      # Power off from a transient systemd timer, outside this SSH session:
+      # a background job of the session gets killed with it, and in a
+      # container the session ends before Ansible has read the result.
+      systemd-run --quiet --no-block --on-active=3 systemctl poweroff
     executable: /bin/bash
   changed_when: true
