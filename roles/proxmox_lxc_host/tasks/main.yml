@@ -14,11 +14,25 @@
     dest: /root/sk8s-lxc-host.sh
     mode: "0700"
 
+# Proxmox VE 8.1+ keeps each node's host key in /etc/pve/nodes/<node>/ssh_known_hosts
+# and connects to the node's cluster address under its name (HostKeyAlias),
+# like it does for migrations. A plain "ssh root@<node>" fails host key checks.
+- name: Cluster addresses of the Proxmox nodes
+  ansible.builtin.command: pvesh get /cluster/status --output-format json
+  register: _pvestatus
+  changed_when: false
+
 - name: Prepare the Proxmox nodes
+  vars:
+    _ip: >-
+      {{ (_pvestatus.stdout | from_json) | selectattr('type', 'equalto', 'node')
+         | selectattr('name', 'equalto', item) | map(attribute='ip') | first | default(item) }}
   ansible.builtin.shell:
     cmd: >-
       {% if item == _me.stdout %}bash /root/sk8s-lxc-host.sh
-      {% else %}ssh -o BatchMode=yes root@{{ item | quote }} bash -s < /root/sk8s-lxc-host.sh{% endif %}
+      {% else %}ssh -e none -o BatchMode=yes -o HostKeyAlias={{ item | quote }}
+      -o UserKnownHostsFile=/etc/pve/nodes/{{ item | quote }}/ssh_known_hosts -o GlobalKnownHostsFile=none
+      root@{{ _ip | quote }} bash -s < /root/sk8s-lxc-host.sh{% endif %}
     executable: /bin/bash
   loop: "{{ sk8s_lxc_hosts }}"
   register: _prep
