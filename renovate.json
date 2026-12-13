@@ -83,6 +83,13 @@
         "console",
         "no-automerge"
       ]
+    },
+    {
+      "description": "Go toolchain: go.mod and bundle/versions.env move together (tests/check_security.py SEC-024)",
+      "matchDatasources": [
+        "golang-version"
+      ],
+      "groupName": "Go toolchain"
     }
   ]
 }

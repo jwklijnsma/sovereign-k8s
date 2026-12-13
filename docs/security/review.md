@@ -39,6 +39,7 @@ Status: **Fixed** (in this change, with a test), **Accepted** (residual risk, do
 | SK8S-SEC-021 | sk8s-operator (PR #35) is bound to cluster-admin | P2 | Open (in PR #35) |
 | SK8S-SEC-022 | Kubelet hardening relied on kubeadm defaults | P3 | Fixed |
 | SK8S-SEC-023 | Join tokens are passed as command-line arguments on nodes | P3 | Accepted |
+| SK8S-SEC-024 | CI tested and released with the Go 1.24 standard library (31 known vulnerabilities); the bundle ships Go 1.27.5 | P2 | Fixed |
 
 ## Findings
 
@@ -236,6 +237,15 @@ TLS 1.2 minimum. Tested.
 
 `kubeadm token create --ttl 30m` tokens appear briefly in the process list of the joining node. They are
 short-lived, single-purpose, and `no_log` keeps them out of Ansible output.
+
+### SK8S-SEC-024: CI used another Go than the bundle
+
+- **Evidence:** `go.mod` says `go 1.24`, and `setup-go` with `go-version-file` installed Go 1.24.13. govulncheck
+  found 31 standard-library vulnerabilities that the code reaches. The bundle builds with `GO_VERSION=1.27.5`,
+  so the shipped binaries were not affected, but CI was testing a different standard library from the one that ships.
+- **Fix:**
+  - **Same toolchain:** `go.mod` gets `toolchain go1.27.5`, and govulncheck runs with the bundle's `GO_VERSION`.
+  - **Moving together:** Renovate updates both in one PR, and `tests/check_security.py` fails if they differ.
 
 ## Tests run
 

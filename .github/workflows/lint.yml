@@ -119,9 +119,14 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
+      # The toolchain the bundle builds the binaries with, so the scan
+      # covers the standard library that actually ships.
+      - name: Go version of the bundle
+        id: gov
+        run: echo "go=$(sed -nE 's/^GO_VERSION=([0-9.]+).*/\1/p' bundle/versions.env)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.gov.outputs.go }}
           cache: false
       - name: govulncheck (Go code and standard library)
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...

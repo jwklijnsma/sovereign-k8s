@@ -75,7 +75,8 @@ for r in aud["rules"]:
 # SK8S-SEC-002 registry: the writable importer is loopback-only, sandboxed, time-limited.
 imp = load("registry_templates_import.yml")[0]
 check(imp["http"]["addr"].startswith("127.0.0.1:"), "SEC-002: registry importer not bound to loopback")
-svc = open(os.path.join(out, "registry_templates_sk8s-registry-import.service")).read()
+with open(os.path.join(out, "registry_templates_sk8s-registry-import.service")) as fh:
+    svc = fh.read()
 for want in ("RuntimeMaxSec=", "IPAddressDeny=any", "IPAddressAllow=localhost", "NoNewPrivileges=yes"):
     check(want in svc, f"SEC-002: importer unit lacks {want}")
 serve = load("registry_templates_serve.yml")[0]
@@ -110,7 +111,8 @@ check("accept_shared_kernel" in text("roles/preflight/tasks/main.yml"), "SEC-006
 cfg = text("ansible.cfg")
 check("host_key_checking = True" in cfg and "StrictHostKeyChecking=accept-new" in cfg, "SEC-007: Ansible skips SSH host keys")
 for path in glob.glob(os.path.join(repo, "roles/**/*.yml"), recursive=True) + [os.path.join(repo, "site.yml")]:
-    t = open(path).read()
+    with open(path) as fh:
+        t = fh.read()
     check("StrictHostKeyChecking=no" not in t and "UserKnownHostsFile=/dev/null" not in t,
           f"SEC-007: {os.path.relpath(path, repo)} disables SSH host key checks")
 
@@ -132,11 +134,19 @@ for f in own:
 
 # SK8S-SEC-013 CI: third-party actions pinned to a commit.
 for wf in glob.glob(os.path.join(repo, ".github/workflows/*.yml")):
-    for m in re.finditer(r"uses:\s*([^\s#]+)", open(wf).read()):
+    with open(wf) as fh:
+        wf_text = fh.read()
+    for m in re.finditer(r"uses:\s*([^\s#]+)", wf_text):
         ref = m.group(1)
         if ref.startswith("./"):
             continue
         check(re.search(r"@[0-9a-f]{40}$", ref), f"SEC-013: {os.path.basename(wf)} uses {ref} (not pinned to a commit SHA)")
+
+# SK8S-SEC-024 the Go toolchain of go.mod is the one the bundle ships with.
+gov = re.search(r"^GO_VERSION=([0-9.]+)", text("bundle/versions.env"), re.MULTILINE)
+tc = re.search(r"^toolchain go([0-9.]+)$", text("go.mod"), re.MULTILINE)
+check(gov and tc and gov.group(1) == tc.group(1),
+      "SEC-024: go.mod toolchain differs from GO_VERSION in bundle/versions.env (CI would test another standard library)")
 
 if fails:
     print("\n".join("FAIL " + f for f in fails))
