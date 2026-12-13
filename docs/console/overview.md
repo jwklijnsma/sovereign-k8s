@@ -1,7 +1,7 @@
 # The console
 
 `https://console.apps.<cluster>.<domain>` - an OpenShift-style web console for plain Kubernetes.
-It is one small Go binary with its web files built in (PatternFly CSS, no CDN, no telemetry).
+It is one small Go binary with its web files built in (React and PatternFly, the design system of the OpenShift console; no CDN, no telemetry).
 
 ![console overview](../assets/console-overview.png)
 
@@ -32,3 +32,16 @@ Nodes can be cordoned; Deployments, StatefulSets and NodePools can be scaled wit
 
 - **Single sign-on** through Dex (local users, LDAP, Keycloak, ...).
 - **Token** (for service accounts or break-glass), when `SK8S_ALLOW_TOKEN_LOGIN=true`.
+
+## Changing the console
+
+The UI lives in `console-ui/` (React, TypeScript and [PatternFly](https://www.patternfly.org/) React,
+built with Vite). The build output goes to `web/static/` and is committed, so the Go binary and the
+offline bundle build without Node.js.
+
+```sh
+make console-ui                                    # npm ci + type check + build into web/static
+cd console-ui && SK8S_CONSOLE_URL=https://console.apps.<cluster>.<domain> npm run dev   # live reload against a running console
+```
+
+CI rebuilds the console and fails when `web/static` does not match the source.

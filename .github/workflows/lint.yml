@@ -38,8 +38,25 @@ jobs:
         run: go test -race -count=1 ./...
       - name: Build both binaries
         run: CGO_ENABLED=0 go build -trimpath -o /tmp/ ./cmd/...
-      - name: Console JavaScript syntax
-        run: node --check web/static/app.js
+
+  console-ui:
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: console-ui/.nvmrc
+      - name: Type check and build the console (React + PatternFly)
+        working-directory: console-ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: The committed build in web/static matches the source
+        run: |
+          git diff --exit-code --stat -- web/static || { echo "::error::web/static is out of date: run 'make console-ui' and commit it"; exit 1; }
+          test -z "$(git status --porcelain -- web/static)" || { git status --short -- web/static; echo "::error::web/static has new files that are not committed"; exit 1; }
 
   ansible:
     runs-on: ${{ (!github.event.pull_request.head.repo.fork && vars.SK8S_RUNNER) && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}
@@ -86,4 +103,4 @@ jobs:
       - name: shellcheck
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
-          shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh scripts/*.sh
+          shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh

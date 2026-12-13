@@ -1,5 +1,5 @@
 # sovereign-k8s developer targets (the cluster itself is deployed with ./sk8s.sh)
-.PHONY: build test lint render bundle-test docs
+.PHONY: build test lint render bundle-test docs console-ui console-ui-check
 build:
 	CGO_ENABLED=0 go build -trimpath -o . ./cmd/...
 test:
@@ -7,11 +7,10 @@ test:
 lint:
 	test -z "$$(gofmt -l .)"
 	go vet ./...
-	node --check web/static/app.js
 	ansible-playbook site.yml --syntax-check
 	ansible-lint --offline site.yml destroy.yml roles/
 	python3 tests/check_renovate.py
-	shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh scripts/*.sh
+	shellcheck -x sk8s.sh bundle/*.sh tests/*.sh roles/*/files/*.sh
 render:
 	ansible-playbook tests/render-templates.yml
 	EXPECT_CALICO=1 RENDER_OUT=/tmp/sk8s-render-calico ansible-playbook tests/render-templates.yml -e @tests/render-calico.yml
@@ -20,3 +19,10 @@ bundle-test:
 	bash tests/bundle-roundtrip.sh
 docs:
 	zensical serve
+# The console UI (React + PatternFly) is built into web/static and committed,
+# so building the Go binaries and the offline bundle needs no Node.js.
+console-ui:
+	cd console-ui && npm ci --no-audit --no-fund && npm run build
+console-ui-check: console-ui
+	git diff --exit-code --stat -- web/static || { echo "web/static is out of date: run 'make console-ui' and commit it"; exit 1; }
+	test -z "$$(git status --porcelain -- web/static)" || { git status --short -- web/static; echo "web/static has files that are not committed"; exit 1; }

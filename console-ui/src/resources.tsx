@@ -1,0 +1,130 @@
+import type { ReactNode } from "react";
+import { Label, LabelGroup } from "@patternfly/react-core";
+import { StatusLabel } from "./components/Status";
+import { nodeRoles, nodeStatus, podStatus, ready, restarts, subjectList } from "./util";
+
+export type Column = { title: string; cell: (o: any) => ReactNode; sort?: (o: any) => string | number };
+export type Res = {
+  key: string; title: string; kind: string; g?: string; v: string; plural: string;
+  ns?: boolean; scale?: boolean; calico?: boolean; abbr: string; cols: Column[];
+};
+
+const mono = (s: ReactNode) => <span className="sk8s-mono">{s}</span>;
+const labels = (m?: Record<string, string>) =>
+  m && Object.keys(m).length ? (
+    <LabelGroup numLabels={3}>{Object.entries(m).map(([k, v]) => <Label key={k} isCompact variant="outline">{v ? `${k}=${v}` : k}</Label>)}</LabelGroup>
+  ) : "-";
+const lines = (xs: string[]) => (xs.length ? xs.map((x) => <div key={x}>{x}</div>) : "-");
+const of = (a: number, b: number) => `${a} of ${b}`;
+
+const defs: Omit<Res, "key">[] = [
+  { title: "Pods", kind: "Pod", v: "v1", plural: "pods", ns: true, abbr: "P", cols: [
+    { title: "Status", cell: (o) => <StatusLabel status={podStatus(o)} />, sort: podStatus },
+    { title: "Ready", cell: ready },
+    { title: "Restarts", cell: restarts, sort: restarts },
+    { title: "Node", cell: (o) => o.spec.nodeName || "-", sort: (o) => o.spec.nodeName || "" }] },
+  { title: "Deployments", kind: "Deployment", g: "apps", v: "v1", plural: "deployments", ns: true, scale: true, abbr: "D", cols: [
+    { title: "Status", cell: (o) => <StatusLabel status={(o.status?.availableReplicas || 0) >= o.spec.replicas ? "Available" : "Progressing"} /> },
+    { title: "Pods", cell: (o) => of(o.status?.readyReplicas || 0, o.spec.replicas) }] },
+  { title: "StatefulSets", kind: "StatefulSet", g: "apps", v: "v1", plural: "statefulsets", ns: true, scale: true, abbr: "SS", cols: [
+    { title: "Pods", cell: (o) => of(o.status?.readyReplicas || 0, o.spec.replicas) }] },
+  { title: "DaemonSets", kind: "DaemonSet", g: "apps", v: "v1", plural: "daemonsets", ns: true, abbr: "DS", cols: [
+    { title: "Pods", cell: (o) => of(o.status?.numberReady || 0, o.status?.desiredNumberScheduled || 0) }] },
+  { title: "Jobs", kind: "Job", g: "batch", v: "v1", plural: "jobs", ns: true, abbr: "J", cols: [
+    { title: "Completions", cell: (o) => of(o.status?.succeeded || 0, o.spec.completions ?? 1) }] },
+  { title: "CronJobs", kind: "CronJob", g: "batch", v: "v1", plural: "cronjobs", ns: true, abbr: "CJ", cols: [
+    { title: "Schedule", cell: (o) => mono(o.spec.schedule) },
+    { title: "Suspended", cell: (o) => (o.spec.suspend ? "Yes" : "No") }] },
+  { title: "Services", kind: "Service", v: "v1", plural: "services", ns: true, abbr: "S", cols: [
+    { title: "Type", cell: (o) => o.spec.type, sort: (o) => o.spec.type },
+    { title: "Cluster IP", cell: (o) => mono(o.spec.clusterIP) },
+    { title: "External IP", cell: (o) => (o.status?.loadBalancer?.ingress || []).map((i: any) => i.ip || i.hostname).join(", ") || "-" },
+    { title: "Ports", cell: (o) => mono((o.spec.ports || []).map((p: any) => `${p.port}/${p.protocol}`).join(", ")) }] },
+  { title: "Routes", kind: "Ingress", g: "networking.k8s.io", v: "v1", plural: "ingresses", ns: true, abbr: "RT", cols: [
+    { title: "Location", cell: (o) => (o.spec.rules || []).map((r: any) => {
+      const u = `${o.spec.tls?.length ? "https" : "http"}://${r.host}`;
+      return <div key={u}><a href={u} target="_blank" rel="noopener noreferrer">{u}</a></div>;
+    }) }] },
+  { title: "NetworkPolicies", kind: "NetworkPolicy", g: "networking.k8s.io", v: "v1", plural: "networkpolicies", ns: true, abbr: "NP", cols: [
+    { title: "Pod selector", cell: (o) => (o.spec.podSelector?.matchLabels ? labels(o.spec.podSelector.matchLabels) : "All pods") }] },
+  { title: "PersistentVolumeClaims", kind: "PersistentVolumeClaim", v: "v1", plural: "persistentvolumeclaims", ns: true, abbr: "PVC", cols: [
+    { title: "Status", cell: (o) => <StatusLabel status={o.status?.phase} /> },
+    { title: "Capacity", cell: (o) => o.status?.capacity?.storage || o.spec.resources?.requests?.storage },
+    { title: "StorageClass", cell: (o) => o.spec.storageClassName || "-" }] },
+  { title: "PersistentVolumes", kind: "PersistentVolume", v: "v1", plural: "persistentvolumes", abbr: "PV", cols: [
+    { title: "Status", cell: (o) => <StatusLabel status={o.status?.phase} /> },
+    { title: "Capacity", cell: (o) => o.spec.capacity?.storage },
+    { title: "Claim", cell: (o) => (o.spec.claimRef ? `${o.spec.claimRef.namespace}/${o.spec.claimRef.name}` : "-") }] },
+  { title: "StorageClasses", kind: "StorageClass", g: "storage.k8s.io", v: "v1", plural: "storageclasses", abbr: "SC", cols: [
+    { title: "Provisioner", cell: (o) => o.provisioner },
+    { title: "Default", cell: (o) => (o.metadata.annotations?.["storageclass.kubernetes.io/is-default-class"] === "true" ? <Label isCompact color="blue">Default</Label> : "") }] },
+  { title: "ConfigMaps", kind: "ConfigMap", v: "v1", plural: "configmaps", ns: true, abbr: "CM", cols: [
+    { title: "Keys", cell: (o) => Object.keys(o.data || {}).length }] },
+  { title: "Secrets", kind: "Secret", v: "v1", plural: "secrets", ns: true, abbr: "S", cols: [{ title: "Type", cell: (o) => o.type, sort: (o) => o.type }] },
+  { title: "Nodes", kind: "Node", v: "v1", plural: "nodes", abbr: "N", cols: [
+    { title: "Status", cell: (o) => <StatusLabel status={nodeStatus(o)} />, sort: nodeStatus },
+    { title: "Roles", cell: nodeRoles, sort: nodeRoles },
+    { title: "Pool", cell: (o) => o.metadata.labels?.["sk8s.io/nodepool"] || "-" },
+    { title: "Address", cell: (o) => mono((o.status?.addresses || []).find((a: any) => a.type === "InternalIP")?.address) },
+    { title: "Version", cell: (o) => o.status?.nodeInfo?.kubeletVersion }] },
+  { title: "NodePools", kind: "NodePool", g: "sk8s.io", v: "v1alpha1", plural: "nodepools", abbr: "NP", cols: [
+    { title: "Machines", cell: (o) => of(o.status?.readyReplicas || 0, o.spec.replicas) },
+    { title: "Autoscaling", cell: (o) => (o.spec.autoscaling?.enabled ? `${o.spec.autoscaling.minReplicas}–${o.spec.autoscaling.maxReplicas}` : "Off") },
+    { title: "Machine size", cell: (o) => `${o.spec.template.cores} CPU, ${Math.round(o.spec.template.memoryMiB / 1024)} GiB` }] },
+  { title: "RoleBindings", kind: "RoleBinding", g: "rbac.authorization.k8s.io", v: "v1", plural: "rolebindings", ns: true, abbr: "RB", cols: [
+    { title: "Role", cell: (o) => `${o.roleRef.kind}/${o.roleRef.name}` },
+    { title: "Subjects", cell: (o) => lines(subjectList(o)) }] },
+  { title: "ClusterRoleBindings", kind: "ClusterRoleBinding", g: "rbac.authorization.k8s.io", v: "v1", plural: "clusterrolebindings", abbr: "CRB", cols: [
+    { title: "Role", cell: (o) => `${o.roleRef.kind}/${o.roleRef.name}` },
+    { title: "Subjects", cell: (o) => lines(subjectList(o)) }] },
+  { title: "Roles", kind: "Role", g: "rbac.authorization.k8s.io", v: "v1", plural: "roles", ns: true, abbr: "R", cols: [{ title: "Rules", cell: (o) => (o.rules || []).length }] },
+  { title: "ClusterRoles", kind: "ClusterRole", g: "rbac.authorization.k8s.io", v: "v1", plural: "clusterroles", abbr: "CR", cols: [{ title: "Rules", cell: (o) => (o.rules || []).length }] },
+  { title: "ServiceAccounts", kind: "ServiceAccount", v: "v1", plural: "serviceaccounts", ns: true, abbr: "SA", cols: [] },
+  { title: "ResourceQuotas", kind: "ResourceQuota", v: "v1", plural: "resourcequotas", ns: true, abbr: "RQ", cols: [
+    { title: "Used / hard", cell: (o) => lines(Object.entries(o.status?.hard || {}).map(([k, v]) => `${k}: ${o.status.used?.[k] ?? 0} / ${v}`)) }] },
+  { title: "LimitRanges", kind: "LimitRange", v: "v1", plural: "limitranges", ns: true, abbr: "LR", cols: [] },
+  { title: "CustomResourceDefinitions", kind: "CustomResourceDefinition", g: "apiextensions.k8s.io", v: "v1", plural: "customresourcedefinitions", abbr: "CRD", cols: [
+    { title: "Group", cell: (o) => o.spec.group, sort: (o) => o.spec.group }, { title: "Scope", cell: (o) => o.spec.scope }] },
+  { title: "IP pools", kind: "IPPool", g: "crd.projectcalico.org", v: "v1", plural: "ippools", calico: true, abbr: "IP", cols: [
+    { title: "CIDR", cell: (o) => mono(o.spec.cidr) },
+    { title: "Encapsulation", cell: (o) => (o.spec.vxlanMode && o.spec.vxlanMode !== "Never" ? `VXLAN ${o.spec.vxlanMode}` : o.spec.ipipMode && o.spec.ipipMode !== "Never" ? `IPIP ${o.spec.ipipMode}` : "None") },
+    { title: "NAT out", cell: (o) => (o.spec.natOutgoing ? "Yes" : "No") },
+    { title: "Use", cell: (o) => (o.spec.allowedUses || ["Workload", "Tunnel"]).join(", ") },
+    { title: "Disabled", cell: (o) => (o.spec.disabled ? "Yes" : "") }] },
+  { title: "Global network policies", kind: "GlobalNetworkPolicy", g: "crd.projectcalico.org", v: "v1", plural: "globalnetworkpolicies", calico: true, abbr: "GNP", cols: [
+    { title: "Tier", cell: (o) => o.spec.tier || "default" }, { title: "Order", cell: (o) => o.spec.order ?? "", sort: (o) => o.spec.order ?? 0 },
+    { title: "Selector", cell: (o) => mono(o.spec.selector || "all()") }, { title: "Types", cell: (o) => (o.spec.types || []).join(", ") }] },
+  { title: "Calico network policies", kind: "NetworkPolicy", g: "crd.projectcalico.org", v: "v1", plural: "networkpolicies", ns: true, calico: true, abbr: "CNP", cols: [
+    { title: "Order", cell: (o) => o.spec.order ?? "" }, { title: "Selector", cell: (o) => mono(o.spec.selector || "all()") }] },
+  { title: "Global network sets", kind: "GlobalNetworkSet", g: "crd.projectcalico.org", v: "v1", plural: "globalnetworksets", calico: true, abbr: "GNS", cols: [
+    { title: "Nets", cell: (o) => (o.spec.nets || []).length }] },
+  { title: "Host endpoints", kind: "HostEndpoint", g: "crd.projectcalico.org", v: "v1", plural: "hostendpoints", calico: true, abbr: "HEP", cols: [
+    { title: "Node", cell: (o) => o.spec.node }, { title: "Interface", cell: (o) => o.spec.interfaceName }] },
+  { title: "BGP peers", kind: "BGPPeer", g: "crd.projectcalico.org", v: "v1", plural: "bgppeers", calico: true, abbr: "BGP", cols: [
+    { title: "Peer", cell: (o) => mono(o.spec.peerIP || o.spec.peerSelector || "") }, { title: "AS", cell: (o) => o.spec.asNumber },
+    { title: "Nodes", cell: (o) => o.spec.nodeSelector || o.spec.node || "all()" }] },
+  { title: "BGP configuration", kind: "BGPConfiguration", g: "crd.projectcalico.org", v: "v1", plural: "bgpconfigurations", calico: true, abbr: "BGP", cols: [
+    { title: "AS", cell: (o) => o.spec.asNumber }, { title: "Node mesh", cell: (o) => (o.spec.nodeToNodeMeshEnabled === false ? "Off" : "On") },
+    { title: "Announced", cell: (o) => [...(o.spec.serviceClusterIPs || []), ...(o.spec.serviceExternalIPs || []), ...(o.spec.serviceLoadBalancerIPs || [])].map((c: any) => c.cidr).join(", ") || "-" }] },
+  { title: "Felix configuration", kind: "FelixConfiguration", g: "crd.projectcalico.org", v: "v1", plural: "felixconfigurations", calico: true, abbr: "FC", cols: [
+    { title: "Dataplane", cell: (o) => (o.spec.bpfEnabled ? "eBPF" : o.spec.nftablesMode === "Enabled" ? "nftables" : "iptables") },
+    { title: "WireGuard", cell: (o) => (o.spec.wireguardEnabled ? "On" : "Off") }, { title: "Log", cell: (o) => o.spec.logSeverityScreen || "" }] },
+  { title: "Events", kind: "Event", v: "v1", plural: "events", ns: true, abbr: "E", cols: [
+    { title: "Type", cell: (o) => <StatusLabel status={o.type === "Warning" ? "Warning" : "Normal"} />, sort: (o) => o.type },
+    { title: "Reason", cell: (o) => o.reason, sort: (o) => o.reason },
+    { title: "Object", cell: (o) => `${o.involvedObject.kind}/${o.involvedObject.name}` },
+    { title: "Message", cell: (o) => o.message }] },
+];
+
+const keys = ["pods", "deployments", "statefulsets", "daemonsets", "jobs", "cronjobs", "services", "ingresses", "networkpolicies", "pvcs", "pvs",
+  "storageclasses", "configmaps", "secrets", "nodes", "nodepools", "rolebindings", "clusterrolebindings", "roles", "clusterroles", "serviceaccounts",
+  "resourcequotas", "limitranges", "crds", "ippools", "globalnetworkpolicies", "calicopolicies", "globalnetworksets", "hostendpoints", "bgppeers",
+  "bgpconfigurations", "felixconfigurations", "events"];
+export const R: Record<string, Res> = Object.fromEntries(defs.map((d, i) => [keys[i], { ...d, key: keys[i] }]));
+
+const base = (r: Res) => (r.g ? `/apis/${r.g}/${r.v}` : `/api/${r.v}`);
+export const listPath = (r: Res, ns?: string) => base(r) + (r.ns && ns ? `/namespaces/${encodeURIComponent(ns)}` : "") + "/" + r.plural;
+export const objPath = (r: Res, ns: string, name: string) =>
+  base(r) + (r.ns ? `/namespaces/${encodeURIComponent(ns)}` : "") + `/${r.plural}/${encodeURIComponent(name)}`;
+export const findByKind = (apiVersion: string, kind: string) =>
+  Object.values(R).find((r) => r.kind === kind && (r.g ? `${r.g}/${r.v}` : r.v) === apiVersion);
