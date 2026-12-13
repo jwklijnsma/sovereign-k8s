@@ -121,3 +121,16 @@
     item.vmid not in _existing or
     (_res.stdout | from_json | selectattr('vmid', 'equalto', item.vmid) | map(attribute='status') | first) != 'running'
   changed_when: true
+
+# The start call returns once Proxmox has queued it: check that each machine
+# really runs (a container with a bad mount entry stops again at once).
+- name: Every machine is running
+  ansible.builtin.command: pvesh get /nodes/{{ item.node }}/{{ item.api }}/{{ item.vmid }}/status/current --output-format json
+  loop: "{{ sk8s_vms }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: _running
+  until: (_running.stdout | from_json).status == 'running'
+  retries: 10
+  delay: 3
+  changed_when: false
