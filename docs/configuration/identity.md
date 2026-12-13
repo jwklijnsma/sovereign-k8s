@@ -47,6 +47,44 @@ identity:
         scopes: [openid, profile, email, groups]
 ```
 
+### Authentik
+
+An Authentik OAuth2/OpenID provider for Dex needs three things that are easy to miss:
+
+- **Grant types** `authorization_code` and `refresh_token`. Since Authentik 2026 a provider made
+  by a blueprint without `grant_types` allows none, and every login ends in
+  `invalid_request: The request is otherwise malformed`.
+- **A verified e-mail.** The API server only accepts e-mail addresses marked verified, and
+  Authentik's default `email` scope mapping always sends `email_verified: False`. Give the
+  provider its own `email` mapping instead of the default one:
+
+    ```python
+    return {"email": request.user.email, "email_verified": True}
+    ```
+
+- **No forced consent screen.** Dex asks for consent by default; `promptType: ""` leaves that
+  to the Authentik flow (implicit consent). Dex adds `openid` itself, so list only the others.
+
+```yaml
+identity:
+  connectors:
+    - type: oidc
+      id: authentik
+      name: Authentik
+      config:
+        issuer: https://authentik.example.eu/application/o/<app-slug>/
+        clientID: <client-id>
+        clientSecret: "{{ lookup('ansible.builtin.file', sk8s_secrets + '/authentik-client-secret') }}"
+        redirectURI: https://oauth.apps.lab.example.eu/callback
+        scopes: [profile, email]
+        promptType: ""
+        insecureEnableGroups: true
+        getUserInfo: true
+```
+
+Authentik sends group names as they are (for example `authentik Admins`), so bind roles to
+those names.
+
 Then give groups roles, for example cluster admins:
 
 ```bash
