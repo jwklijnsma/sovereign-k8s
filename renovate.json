@@ -41,9 +41,10 @@
       "groupName": "GitHub Actions"
     },
     {
-      "description": "Vendored console files are updated by scripts/vendor-web.sh",
-      "matchFileNames": ["web/**"],
-      "enabled": false
+      "description": "Console UI (React + PatternFly): one grouped PR, no automerge, since web/static must be rebuilt (make console-ui)",
+      "matchFileNames": ["console-ui/package.json"],
+      "groupName": "console UI",
+      "labels": ["dependencies", "console", "no-automerge"]
     }
   ]
 }

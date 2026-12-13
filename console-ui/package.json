@@ -1,0 +1,29 @@
+{
+  "name": "sk8s-console-ui",
+  "private": true,
+  "version": "0.0.0",
+  "description": "sovereign-k8s web console (React + PatternFly). Built into ../web/static.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@patternfly/react-core": "6.7.0",
+    "@patternfly/react-icons": "6.7.0",
+    "@patternfly/react-log-viewer": "6.5.0",
+    "@patternfly/react-table": "6.7.0",
+    "js-yaml": "4.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "4.0.9",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  }
+}

@@ -1,0 +1,43 @@
+export function age(ts?: string): string {
+  if (!ts) return "";
+  const s = Math.max(0, (Date.now() - new Date(ts).getTime()) / 1000);
+  if (s < 120) return Math.floor(s) + "s";
+  if (s < 7200) return Math.floor(s / 60) + "m";
+  if (s < 172800) return Math.floor(s / 3600) + "h";
+  return Math.floor(s / 86400) + "d";
+}
+
+export type Tone = "success" | "warning" | "danger" | "info" | "custom";
+export function tone(s: string): Tone {
+  if (/^(Running|Ready|Active|Bound|Succeeded|Complete|Available|True|Normal)$/.test(s)) return "success";
+  if (/^(Pending|Provisioning|ContainerCreating|Terminating|Deleting|Progressing|SchedulingDisabled|Warning|Joining)/.test(s)) return "warning";
+  if (/^(Failed|Error|CrashLoopBackOff|NotReady|Lost|ImagePullBackOff|ErrImagePull|OOMKilled)/.test(s)) return "danger";
+  return "custom";
+}
+
+export const podStatus = (p: any): string => {
+  if (p.metadata.deletionTimestamp) return "Terminating";
+  for (const cs of p.status?.containerStatuses || []) {
+    if (cs.state?.waiting?.reason) return cs.state.waiting.reason;
+    if (cs.state?.terminated?.reason && p.status.phase !== "Succeeded") return cs.state.terminated.reason;
+  }
+  return p.status?.phase || "Unknown";
+};
+export const ready = (p: any) => { const cs = p.status?.containerStatuses || []; return `${cs.filter((c: any) => c.ready).length}/${cs.length}`; };
+export const restarts = (p: any): number => (p.status?.containerStatuses || []).reduce((a: number, c: any) => a + (c.restartCount || 0), 0);
+export const nodeStatus = (n: any): string => {
+  const r = (n.status?.conditions || []).find((c: any) => c.type === "Ready");
+  let s = r?.status === "True" ? "Ready" : "NotReady";
+  if (n.spec?.unschedulable) s += ", SchedulingDisabled";
+  return s;
+};
+export const nodeRoles = (n: any) =>
+  Object.keys(n.metadata.labels || {}).filter((l) => l.startsWith("node-role.kubernetes.io/")).map((l) => l.split("/")[1]).join(", ") || "-";
+export const subjectList = (b: any): string[] =>
+  (b.subjects || []).map((s: any) => `${s.kind}: ${s.namespace ? s.namespace + "/" : ""}${s.name}`);
+export const clean = (o: any) => { const c = structuredClone(o); if (c.metadata) delete c.metadata.managedFields; return c; };
+
+export const store = {
+  get(k: string, d = ""): string { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+};
