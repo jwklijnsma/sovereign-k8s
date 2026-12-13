@@ -32,6 +32,7 @@ flowchart LR
 | Integrity | `SHA256SUMS` over every file, signed with your builder's key (openssl, ECDSA P-384, offline - no transparency log hosted elsewhere). |
 | On import | Signature, checksums and `provenance.country` are checked before anything is used. Each image must get the digest the manifest promises. |
 | In the cluster | The registry is read-only; only the import instance on `127.0.0.1` can write. containerd sends every registry name to the cluster registry. A ValidatingAdmissionPolicy rejects images from anywhere else. |
+| Going out | Nothing does, unless you turn on [GitHub runners](../configuration/github-runners.md). Then runners and their controller reach GitHub (and the hosts you add) only through `sk8s-egress`, an allowlist proxy that logs every connection. |
 
 ## What is *not* covered
 

@@ -18,7 +18,7 @@ One Linux machine **in the EU/EEA** with internet access. A self-hosted GitHub r
 well (the `bundle` workflow uses one). It needs:
 
 ```bash
-apt install git make gcc libc6-dev libseccomp-dev docker.io mmdebstrap zstd openssl curl python3 \
+apt install git make gcc g++ libc6-dev libseccomp-dev docker.io mmdebstrap zstd openssl curl python3 \
   clang llvm libelf-dev zlib1g-dev libpcap-dev libssl-dev autoconf automake bison flex libcap-dev pkg-config
 apt install -t trixie-backports clang-21 llvm-21   # the LLVM version Calico pins
 ```
@@ -30,4 +30,7 @@ SK8S_BUILD_COUNTRY=NL
 SK8S_BUILDER_NAME=node02-runner
 ```
 
-A full build takes 30–60 minutes on 16 cores and about 25 GB of disk.
+A full build takes 30–60 minutes on 16 cores and about 25 GB of disk; the GitHub runner images
+(Node.js and the runner are compiled too) add about 20 minutes and 10 GB. Besides GitHub and the Go
+module proxy, the builder downloads the .NET SDK the runner pins once from `builds.dotnet.microsoft.com`
+(checked against Microsoft's SHA-512) and the runner's NuGet packages.

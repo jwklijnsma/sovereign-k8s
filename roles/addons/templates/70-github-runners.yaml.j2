@@ -1,0 +1,541 @@
+# {{ ansible_managed }}
+# GitHub runners (github_runners in cluster.yml): actions-runner-controller
+# with one runner scale set per repository, docker-in-docker sidecars, a
+# NodePool of runner VMs scaled from zero, and sk8s-egress - the allowlist
+# proxy that is the only way out of the cluster for all of it.
+{% if sk8s_runners | bool %}
+{% set I = sk8s_manifest.images %}
+{% set R = github_runners %}
+{% macro img(key) %}{{ sk8s_registry }}/{{ I[key].repo }}:{{ I[key].tag }}{% endmacro %}
+{% set arc_version = sk8s_versions.arc | default(I['arc-controller'].tag) %}
+{% set no_proxy = ['localhost', '127.0.0.1', '.svc', '.' ~ kubernetes.dns_domain, kubernetes.service_cidr, kubernetes.pod_cidr] %}
+{% set cp_ips = sk8s_vms | selectattr('role', 'eq', 'control-plane') | map(attribute='ip') | list %}
+{% set restricted = {
+  'allowPrivilegeEscalation': false, 'readOnlyRootFilesystem': true, 'runAsNonRoot': true, 'runAsUser': 65532,
+  'capabilities': {'drop': ['ALL']}, 'seccompProfile': {'type': 'RuntimeDefault'}} %}
+{# The listener may write temporary files: no read-only root there. #}
+{% set listener_sc = restricted | combine({'readOnlyRootFilesystem': false}) %}
+# ---- sk8s-egress: the allowlist proxy -------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sk8s-egress
+  namespace: {{ sk8s_egress_ns }}
+data:
+  allow.txt: |
+{% for h in sk8s_egress_allow %}
+    {{ h }}
+{% endfor %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sk8s-egress
+  namespace: {{ sk8s_egress_ns }}
+spec:
+  replicas: {{ R.egress.replicas | default(2) | int }}
+  selector:
+    matchLabels: {app: sk8s-egress}
+  template:
+    metadata:
+      labels: {app: sk8s-egress}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        # roll the pods when the allowlist changes
+        sk8s.io/allowlist-hash: "{{ sk8s_egress_allow | join(',') | hash('sha256') | truncate(16, true, '') }}"
+    spec:
+      automountServiceAccountToken: false
+      # Next to the control plane: never on a node the autoscaler removes.
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector: {matchLabels: {app: sk8s-egress}}
+      containers:
+        - name: egress
+          image: {{ img('sk8s-egress') }}
+          args:
+            - --allow-file=/etc/sk8s-egress/allow.txt
+            - --ports={{ R.egress.ports | default([443]) | join(',') }}
+{% if R.egress.upstream | default('') %}
+            - --upstream={{ R.egress.upstream }}
+{% endif %}
+          ports:
+            - {name: proxy, containerPort: 3128}
+            - {name: metrics, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: metrics}
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+          volumeMounts:
+            - {name: allow, mountPath: /etc/sk8s-egress, readOnly: true}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          securityContext: {{ restricted | to_json }}
+      volumes:
+        - name: allow
+          configMap: {name: sk8s-egress}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sk8s-egress
+  namespace: {{ sk8s_egress_ns }}
+spec:
+  selector: {app: sk8s-egress}
+  ports:
+    - {name: proxy, port: 3128, targetPort: proxy}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sk8s-egress
+  namespace: {{ sk8s_egress_ns }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app: sk8s-egress}
+---
+# Only the runners and ARC may use the proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: proxy-clients
+  namespace: {{ sk8s_egress_ns }}
+spec:
+  podSelector: {matchLabels: {app: sk8s-egress}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ sk8s_runners_ns }}}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ sk8s_arc_ns }}}}
+      ports: [{port: 3128, protocol: TCP}]
+    - ports: [{port: 8080, protocol: TCP}]
+# ---- actions-runner-controller --------------------------------------------
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: arc-controller
+  namespace: {{ sk8s_arc_ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sk8s-arc-controller
+rules:
+  - apiGroups: [actions.github.com]
+    resources: [autoscalingrunnersets, autoscalinglisteners, ephemeralrunnersets, ephemeralrunners]
+    verbs: [create, delete, get, list, patch, update, watch]
+  - apiGroups: [actions.github.com]
+    resources:
+      - autoscalingrunnersets/status
+      - autoscalinglisteners/status
+      - ephemeralrunnersets/status
+      - ephemeralrunners/status
+    verbs: [get, patch, update]
+  - apiGroups: [actions.github.com]
+    resources:
+      - autoscalingrunnersets/finalizers
+      - autoscalinglisteners/finalizers
+      - ephemeralrunnersets/finalizers
+      - ephemeralrunners/finalizers
+    verbs: [patch, update]
+  - apiGroups: [""]
+    resources: [pods, serviceaccounts]
+    verbs: [list, watch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [list, watch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles]
+    verbs: [list, watch, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sk8s-arc-controller
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: sk8s-arc-controller}
+subjects: [{kind: ServiceAccount, name: arc-controller, namespace: {{ sk8s_arc_ns }}}]
+---
+# The listener pods (one per scale set) run in the controller's namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: arc-listener-manager
+  namespace: {{ sk8s_arc_ns }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete, get, patch]
+  - apiGroups: [""]
+    resources: [pods/status]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [secrets, serviceaccounts]
+    verbs: [create, delete, get, patch, update]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [create, delete, get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: arc-listener-manager
+  namespace: {{ sk8s_arc_ns }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: arc-listener-manager}
+subjects: [{kind: ServiceAccount, name: arc-controller, namespace: {{ sk8s_arc_ns }}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arc-controller
+  namespace: {{ sk8s_arc_ns }}
+  labels:
+    app.kubernetes.io/part-of: gha-rs-controller
+    actions.github.com/controller-service-account-namespace: {{ sk8s_arc_ns }}
+    actions.github.com/controller-service-account-name: arc-controller
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: arc-controller}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: arc-controller
+        app.kubernetes.io/part-of: gha-rs-controller
+        app.kubernetes.io/component: controller-manager
+        app.kubernetes.io/version: "{{ arc_version }}"
+    spec:
+      serviceAccountName: arc-controller
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: manager
+          image: {{ img('arc-controller') }}
+          command: [/manager]
+          args:
+            - --auto-scaling-runner-set-only
+            - --log-format=json
+            - --log-level=info
+            - --health-probe-bind-address=:8081
+            - --listener-metrics-addr=0
+            - --listener-metrics-endpoint=
+            - --metrics-addr=0
+          env:
+            # The listener pods run this same image (/ghalistener).
+            - {name: CONTROLLER_MANAGER_CONTAINER_IMAGE, value: "{{ img('arc-controller') }}"}
+            - {name: CONTROLLER_MANAGER_LISTENER_IMAGE_PULL_POLICY, value: IfNotPresent}
+            - name: CONTROLLER_MANAGER_POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          ports: [{name: health, containerPort: 8081}]
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 512Mi}
+          securityContext: {{ restricted | to_json }}
+      terminationGracePeriodSeconds: 35
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# ARC talks to the API server and, through the proxy, to GitHub - nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-api-and-proxy-only
+  namespace: {{ sk8s_arc_ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ sk8s_egress_ns }}}}
+          podSelector: {matchLabels: {app: sk8s-egress}}
+      ports: [{port: 3128, protocol: TCP}]
+    - to:
+{% for ip in cp_ips + [api_vip] %}
+        - ipBlock: {cidr: {{ ip }}/32}
+{% endfor %}
+        # the "kubernetes" Service (first address of the service range)
+        - ipBlock: {cidr: {{ kubernetes.service_cidr.split('/')[0] | regex_replace('\\.0$', '.1') }}/32}
+      ports: [{port: 6443, protocol: TCP}, {port: 443, protocol: TCP}]
+# ---- the runners -----------------------------------------------------------
+---
+# What ARC may do in the runners' namespace (the Helm chart's manager role).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: arc-manager
+  namespace: {{ sk8s_runners_ns }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete, get]
+  - apiGroups: [""]
+    resources: [pods/status]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [secrets, serviceaccounts]
+    verbs: [create, delete, get, list, patch, update]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [create, delete, get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: arc-manager
+  namespace: {{ sk8s_runners_ns }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: arc-manager}
+subjects: [{kind: ServiceAccount, name: arc-controller, namespace: {{ sk8s_arc_ns }}}]
+---
+# Runner pods get no Kubernetes API access at all.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: runner
+  namespace: {{ sk8s_runners_ns }}
+automountServiceAccountToken: false
+---
+# docker in the jobs (docker run, docker build) goes through the proxy too.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: docker-client-config
+  namespace: {{ sk8s_runners_ns }}
+data:
+  config.json: |
+    {{ {'proxies': {'default': {'httpProxy': sk8s_egress_url, 'httpsProxy': sk8s_egress_url, 'noProxy': no_proxy | join(',')}}} | to_json }}
+---
+# Runners reach DNS and the proxy; nothing reaches them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: proxy-only
+  namespace: {{ sk8s_runners_ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ sk8s_egress_ns }}}}
+          podSelector: {matchLabels: {app: sk8s-egress}}
+      ports: [{port: 3128, protocol: TCP}]
+{% for repo in R.repositories %}
+{% set name = (repo | lower | regex_replace('[^a-z0-9-]', '-') | regex_replace('^-+|-+$', ''))[:45] | regex_replace('-+$', '') %}
+---
+apiVersion: actions.github.com/v1alpha1
+kind: AutoscalingRunnerSet
+metadata:
+  name: {{ name }}
+  namespace: {{ sk8s_runners_ns }}
+  labels:
+    app.kubernetes.io/name: {{ name }}
+    app.kubernetes.io/instance: {{ name }}
+    app.kubernetes.io/version: "{{ arc_version }}"
+    app.kubernetes.io/managed-by: sovereign-k8s
+    app.kubernetes.io/part-of: gha-rs
+    app.kubernetes.io/component: autoscaling-runner-set
+    actions.github.com/scale-set-name: {{ name }}
+    actions.github.com/scale-set-namespace: {{ sk8s_runners_ns }}
+spec:
+  githubConfigUrl: https://github.com/{{ R.owner }}/{{ repo }}
+  githubConfigSecret: github-app
+  runnerScaleSetName: {{ R.scale_set_name }}
+{% if R.labels | default([]) %}
+  runnerScaleSetLabels: {{ R.labels | to_json }}
+{% endif %}
+  minRunners: {{ R.min_runners | int }}
+  maxRunners: {{ R.max_runners | int }}
+  proxy:
+    http: {url: "{{ sk8s_egress_url }}"}
+    https: {url: "{{ sk8s_egress_url }}"}
+    noProxy: {{ no_proxy | to_json }}
+  listenerTemplate:
+    spec:
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: listener
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          securityContext: {{ listener_sc | to_json }}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/part-of: sk8s-runners}
+    spec:
+      serviceAccountName: runner
+      automountServiceAccountToken: false
+      restartPolicy: Never
+{% if sk8s_runners_pool | bool %}
+      nodeSelector: {sk8s.io/runners: "true"}
+      tolerations:
+        - {key: sk8s.io/runners, operator: Exists, effect: NoSchedule}
+{% endif %}
+      initContainers:
+        - name: init
+          image: {{ img('runner') }}
+          command: [sh, -c]
+          args:
+            - >-
+              cp /sk8s/docker-config.json /home/runner/.docker/config.json
+{% if R.dind.enabled | bool %}
+              && cp -r /home/runner/externals/. /home/runner/tmpDir/
+{% endif %}
+          volumeMounts:
+            - {name: docker-client-config, mountPath: /sk8s/docker-config.json, subPath: config.json, readOnly: true}
+            - {name: docker-config, mountPath: /home/runner/.docker}
+{% if R.dind.enabled | bool %}
+            - {name: dind-externals, mountPath: /home/runner/tmpDir}
+{% endif %}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1001
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+{% if R.dind.enabled | bool %}
+        # docker-in-docker as a sidecar: starts before the runner, stops after it.
+        - name: dind
+          image: {{ img('dind') }}
+          restartPolicy: Always
+          command: [dockerd]
+          args:
+            - --host=unix:///var/run/docker.sock
+            - --group=123
+            - --storage-driver={{ R.dind.storage_driver | default('overlay2') }}
+{% if R.dind.mtu | default('') %}
+            - --mtu={{ R.dind.mtu }}
+{% endif %}
+          env:
+            - {name: HTTP_PROXY, value: "{{ sk8s_egress_url }}"}
+            - {name: HTTPS_PROXY, value: "{{ sk8s_egress_url }}"}
+            - {name: NO_PROXY, value: "{{ no_proxy | join(',') }}"}
+          startupProbe:
+            exec: {command: [docker, info]}
+            periodSeconds: 5
+            failureThreshold: 24
+          resources:
+            requests: {cpu: "{{ R.dind.cpu }}", memory: "{{ R.dind.memory }}"}
+            limits: {memory: "{{ R.dind.memory_limit }}"}
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - {name: work, mountPath: /home/runner/_work}
+            - {name: dind-sock, mountPath: /var/run}
+            - {name: dind-externals, mountPath: /home/runner/externals}
+            - {name: dind-storage, mountPath: /var/lib/docker}
+{% endif %}
+      containers:
+        - name: runner
+          image: {{ img('runner') }}
+          command: [/home/runner/run.sh]
+          env:
+{% if R.dind.enabled | bool %}
+            - {name: DOCKER_HOST, value: "unix:///var/run/docker.sock"}
+            - {name: RUNNER_WAIT_FOR_DOCKER_IN_SECONDS, value: "120"}
+{% endif %}
+            - {name: RUNNER_MANUALLY_TRAP_SIG, value: "1"}
+            - {name: ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT, value: "1"}
+          resources:
+            requests: {cpu: "{{ R.runner.cpu }}", memory: "{{ R.runner.memory }}"}
+            limits: {memory: "{{ R.runner.memory_limit }}"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: work, mountPath: /home/runner/_work}
+            - {name: docker-config, mountPath: /home/runner/.docker}
+{% if R.dind.enabled | bool %}
+            - {name: dind-sock, mountPath: /var/run}
+{% endif %}
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: docker-config
+          emptyDir: {}
+        - name: docker-client-config
+          configMap: {name: docker-client-config}
+{% if R.dind.enabled | bool %}
+        - name: dind-sock
+          emptyDir: {}
+        - name: dind-externals
+          emptyDir: {}
+        - name: dind-storage
+          emptyDir: {}
+{% endif %}
+{% endfor %}
+{% if sk8s_runners_pool | bool %}
+---
+# Runner VMs: created when runner pods are pending, removed when idle.
+# Tainted, so only runner pods land there.
+apiVersion: sk8s.io/v1alpha1
+kind: NodePool
+metadata:
+  name: {{ R.pool.name }}
+spec:
+  replicas: {{ R.pool.min | int }}
+  autoscaling:
+    enabled: true
+    minReplicas: {{ R.pool.min | int }}
+    maxReplicas: {{ R.pool.max | int }}
+  template:
+    templateVMID: {{ sk8s_template_vmid }}
+    templateNode: {{ proxmox.template_node }}
+    placement: {{ proxmox.nodes | to_json }}
+    storage: {{ proxmox.storage }}
+{% if proxmox.pool %}
+    pool: {{ proxmox.pool }}
+{% endif %}
+    namePrefix: "{{ cluster_name }}-{{ R.pool.name }}-"
+    vmidRange: {first: {{ sk8s_runners_vmid_first }}, last: {{ sk8s_runners_vmid_last }}}
+    cores: {{ R.pool.cores | int }}
+    memoryMiB: {{ R.pool.memory_mib | int }}
+    diskSize: {{ R.pool.disk }}
+    labels: {sk8s.io/runners: "true"}
+    taints:
+      - {key: sk8s.io/runners, value: "true", effect: NoSchedule}
+    network:
+      cidr: {{ network.cidr }}
+      gateway: {{ network.gateway }}
+      rangeStart: {{ R.pool.range_start }}
+      rangeEnd: {{ R.pool.range_end }}
+      nameservers: {{ network.nameservers | to_json }}
+      searchDomain: {{ network.search_domain }}
+{% endif %}
+{% endif %}

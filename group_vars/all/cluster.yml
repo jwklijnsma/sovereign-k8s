@@ -190,6 +190,68 @@ cni:
     bgp_extra: {}
     kube_controllers_extra: {}
 
+# Self-hosted GitHub Actions runners that come and go with the job queue:
+# actions-runner-controller runner scale sets, one per repository, with a
+# docker-in-docker sidecar - compiled on the EU builder like everything else.
+# Off by default: it is the only feature that lets anything out of the
+# cluster, and only through the sk8s-egress proxy, to the hosts allowed below.
+# Details: docs/configuration/github-runners.md
+github_runners:
+  enabled: false
+  # A GitHub App registers the runners: repository permission
+  # "Administration: read and write" (and Metadata: read), installed on the
+  # repositories below. Its private key goes in <state dir>/secrets/github-app.pem.
+  app_id: ""
+  installation_id: ""
+  # GitHub user or organization that owns the repositories.
+  owner: your-github-user
+  # One runner scale set per repository (personal accounts have no
+  # account-wide runners). Workflows use: runs-on: <scale_set_name>
+  repositories: []
+  scale_set_name: sk8s
+  # Extra labels for runs-on (a scale set always answers to its name).
+  labels: []
+  # Per repository: runners kept warm, and the most at once.
+  min_runners: 0
+  max_runners: 5
+  runner:
+    cpu: "1"                  # request
+    memory: 2Gi               # request
+    memory_limit: 8Gi
+  dind:
+    enabled: true             # docker build / docker run in jobs (privileged sidecar)
+    cpu: "1"
+    memory: 2Gi
+    memory_limit: 8Gi
+    storage_driver: overlay2
+    mtu: 1450                 # below the pod network's MTU (VXLAN/WireGuard)
+  # Runner pods get their own autoscaled VMs (NodePool), tainted so nothing
+  # else lands there, scaled from zero when jobs queue. Always VMs, also on
+  # an LXC cluster: docker-in-docker needs its own kernel to be safe.
+  pool:
+    enabled: true
+    name: runners
+    min: 0
+    max: 4
+    cores: 8
+    memory_mib: 16384
+    disk: 100G
+    range_start: 192.168.1.120
+    range_end: 192.168.1.129
+    # VMIDs; default vmid_base +40 .. +49.
+    # vmid_first: 4140
+    # vmid_last: 4149
+  # The way out: an allowlist proxy (sk8s-egress). GitHub's own hosts are
+  # always allowed; add what your jobs download (Docker Hub, PyPI, Go
+  # modules, Debian mirrors, ...).
+  egress:
+    extra_allow: []
+    # e.g. [registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com,
+    #       pypi.org, files.pythonhosted.org, proxy.golang.org, sum.golang.org]
+    ports: [443]              # add 80 for plain-http mirrors (apt)
+    upstream: ""              # parent proxy host:port when the nodes have no route out
+    replicas: 2
+
 identity:
   # The first cluster-admin (a Dex local user). Its password is generated
   # and written to <state dir>/secrets/admin-password.

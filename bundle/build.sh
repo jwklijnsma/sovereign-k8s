@@ -10,8 +10,8 @@
 #   SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
 #
 # Steps (run some with: bundle/build.sh <step>...): toolchain sources binaries
-# base images debs os lxc manifest sign pack.  Needs: git make gcc (with static
-# libc and libseccomp-dev) docker mmdebstrap zstd openssl python3 curl.
+# base images debs os lxc manifest sign pack.  Needs: git make gcc g++ (with
+# static libc and libseccomp-dev) docker mmdebstrap zstd openssl python3 curl.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
@@ -93,6 +93,17 @@ step_sources() {
   fetch regclient https://github.com/regclient/regclient "$REGCLIENT_VERSION"
   fetch local-path https://github.com/rancher/local-path-provisioner "$LOCAL_PATH_VERSION"
   fetch calico https://github.com/projectcalico/calico "$CALICO_VERSION"
+  # GitHub runners: ARC, the runner, Docker (dind), buildx, and the Node.js
+  # version this runner release ships (read from its externals.sh).
+  fetch arc https://github.com/actions/actions-runner-controller "gha-runner-scale-set-$ARC_VERSION"
+  fetch runner https://github.com/actions/runner "$RUNNER_VERSION"
+  fetch moby https://github.com/moby/moby "docker-$DOCKER_VERSION"
+  fetch docker-cli https://github.com/docker/cli "$DOCKER_VERSION"
+  fetch buildx https://github.com/docker/buildx "$BUILDX_VERSION"
+  local node
+  node=$(sed -nE 's/^NODE24_VERSION="?([0-9.]+)"?.*/\1/p' "$SRC/runner/src/Misc/externals.sh")
+  [ -n "$node" ] || die "cannot read NODE24_VERSION from runner/src/Misc/externals.sh"
+  fetch node https://github.com/nodejs/node "v$node"
   # BIRD and libbpf: exactly the versions this Calico release was tested with.
   local bird libbpf
   bird=$(sed -nE 's/^BIRD_VERSION=.*-g([0-9a-f]+)$/\1/p' "$SRC/calico/metadata.mk")
@@ -167,6 +178,72 @@ build_calico() {
   cp "$C/LICENSE.md" "$CB/LICENSE"
 }
 
+# The .NET SDK the runner pins in its global.json, downloaded once and
+# checked against the SHA-512 in Microsoft's release metadata (like the Go
+# toolchain: a compiler, not a component of the bundle).
+dotnet_sdk() {
+  local v=$1 d="$W/dotnet/$1"
+  if [ -x "$d/dotnet" ] && "$d/dotnet" --list-sdks | grep -q "^$v "; then echo "$d"; return; fi
+  local major=${v%%.*}.0 url sum
+  read -r url sum < <(curl -fsSL "https://builds.dotnet.microsoft.com/dotnet/release-metadata/$major/releases.json" \
+    | python3 -c "
+import json, sys
+for r in json.load(sys.stdin)['releases']:
+    for s in r.get('sdks', []) + ([r['sdk']] if 'sdk' in r else []):
+        if s.get('version') == '$v':
+            f = next(f for f in s['files'] if f.get('rid') == 'linux-x64' and f['name'].endswith('.tar.gz'))
+            print(f['url'], f['hash']); sys.exit(0)
+sys.exit('SDK $v not in the release metadata')")
+  [ -n "${sum:-}" ] || die ".NET SDK $v: no download in the release metadata"
+  curl -fsSL -o "$W/dotnet-sdk-$v.tar.gz" "$url"
+  echo "$sum  $W/dotnet-sdk-$v.tar.gz" | sha512sum -c - >&2
+  rm -rf "${d:?}"; mkdir -p "$d"
+  tar -C "$d" -xzf "$W/dotnet-sdk-$v.tar.gz"
+  echo "$d"
+}
+
+# GitHub runners: ARC's controller and listener, the runner (with Node.js
+# compiled here instead of nodejs.org's binary), and Docker for the
+# docker-in-docker sidecar.
+build_runners() {
+  local B=$1 ld="-s -w -buildid=" R="$W/runner-layout"
+  local arcld="$ld -X github.com/actions/actions-runner-controller/build.Version=$ARC_VERSION"
+  arcld+=" -X github.com/actions/actions-runner-controller/build.CommitSHA=$(git -C "$SRC/arc" rev-parse --short HEAD)"
+  (cd "$SRC/arc" && go build -ldflags "$arcld" -o "$B/manager" . && go build -ldflags "$arcld" -o "$B/ghalistener" ./cmd/ghalistener)
+  mkdir -p "$OUT/manifests/arc"
+  cp "$SRC"/arc/config/crd/bases/actions.github.com_*.yaml "$OUT/manifests/arc/"
+  cp "$SRC/arc/LICENSE" "$W/arc-LICENSE"
+
+  # dockerd and docker-proxy with moby's own build script (static, cgo)
+  (cd "$SRC/moby" && rm -rf bundles && CGO_ENABLED=1 VERSION="${DOCKER_VERSION#v}" EXCLUDE_AUTO_BUILDTAG_JOURNALD=1 \
+     hack/make.sh binary-daemon binary-proxy >/dev/null \
+     && cp bundles/binary-daemon/dockerd bundles/binary-proxy/docker-proxy "$B/")
+  # the docker CLI (static) and the buildx plugin
+  (cd "$SRC/docker-cli" && rm -rf build && CGO_ENABLED=0 VERSION="${DOCKER_VERSION#v}" GITCOMMIT="$(git rev-parse --short HEAD)" \
+     scripts/with-go-mod.sh scripts/build/binary >/dev/null && cp build/docker-linux-amd64 "$B/docker")
+  (cd "$SRC/buildx" && go build -ldflags "$ld -X github.com/docker/buildx/version.Version=$BUILDX_VERSION -X github.com/docker/buildx/version.Package=github.com/docker/buildx" \
+     -o "$B/docker-buildx" ./cmd/buildx)
+  cp "$SRC/moby/LICENSE" "$W/docker-LICENSE"
+
+  # Node.js for the runner's externals (JavaScript actions run on it)
+  if [ ! -x "$SRC/node/out/Release/node" ]; then
+    (cd "$SRC/node" && ./configure --without-npm --without-corepack >/dev/null && make -s -j"$(nproc)" >/dev/null)
+  fi
+
+  # The runner: self-contained .NET layout, then our Node.js in externals/
+  local RS="$SRC/runner/src" sdk dn
+  sdk=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['sdk']['version'])" "$RS/global.json")
+  dn=$(dotnet_sdk "$sdk")
+  (cd "$RS" && PATH="$dn:$PATH" DOTNET_ROOT="$dn" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
+     dotnet msbuild -nologo -v:minimal -t:layout -p:PackageRuntime=linux-x64 -p:BUILDCONFIG=Release \
+       -p:RunnerVersion="${RUNNER_VERSION#v}" ./dir.proj >/dev/null)
+  rm -rf "${R:?}"; cp -a "$SRC/runner/_layout" "$R"
+  mkdir -p "$R/externals/node24/bin"
+  cp "$SRC/node/out/Release/node" "$R/externals/node24/bin/node"
+  cp "$SRC/node/LICENSE" "$R/externals/node24/LICENSE"
+  [ -x "$R/run.sh" ] && [ -x "$R/bin/Runner.Listener" ] || die "runner layout incomplete"
+}
+
 step_binaries() {
   log "Binaries"
   PATH="$(gobin):$PATH"
@@ -204,7 +281,8 @@ step_binaries() {
   (cd "$SRC/regclient" && go build -ldflags "$ld" -o "$B/regctl" ./cmd/regctl)
   (cd "$SRC/local-path" && go build -ldflags "$ld -X main.VERSION=$LOCAL_PATH_VERSION" -o "$B/local-path-provisioner" .)
   build_calico "$B"
-  (cd "$repo" && for c in sk8s-console sk8s-autoscaler; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
+  build_runners "$B"
+  (cd "$repo" && for c in sk8s-console sk8s-autoscaler sk8s-egress; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
 
   for f in kubeadm kubelet kubectl containerd containerd-shim-runc-v2 ctr runc crictl registry regctl calicoctl; do cp "$B/$f" "$OUT/bin/"; done
 }
@@ -226,7 +304,15 @@ step_base() {
   # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
   rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64" \
     'rm -f "$1/etc/service"'
+  # GitHub runner (user runner 1001, group docker 123 like the upstream
+  # image) and the docker-in-docker sidecar.
+  # shellcheck disable=SC2016
+  rootfs "$W/base/base-runner.tar" "$RUNNER_PACKAGES" \
+    'chroot "$1" sh -c "groupadd -g 123 docker && useradd -m -u 1001 -U -G docker -s /bin/bash runner"'
+  rootfs "$W/base/base-dind.tar" "$DIND_PACKAGES"
   local env='ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+  docker import -c "$env" "$W/base/base-runner.tar" "$IMG_PREFIX/base-runner:$BASE_TAG" >/dev/null
+  docker import -c "$env" "$W/base/base-dind.tar" "$IMG_PREFIX/base-dind:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base.tar" "$IMG_PREFIX/base:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-net.tar" "$IMG_PREFIX/base-net:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-calico.tar" "$IMG_PREFIX/base-calico:$BASE_TAG" >/dev/null
@@ -236,7 +322,8 @@ step_base() {
 # image KEY REPO TAG FROM USER ENTRYPOINT FILE...
 # One image FROM scratch (or a sovereign-k8s Debian base) with the given
 # files; FILE is "src" (goes to /usr/local/bin) or "src:dst". ENTRYPOINT
-# "cmd:X" sets CMD instead; IMAGE_EXTRA adds Dockerfile lines (ENV ...).
+# "cmd:X" sets CMD instead; IMAGE_EXTRA adds Dockerfile lines (ENV ...);
+# files copied below IMAGE_CHOWN_DIR belong to IMAGE_CHOWN (uid:gid).
 image() {
   local key=$1 repo=$2 tag=$3 from=$4 user=$5 entry=$6; shift 6
   local ctx="$W/ctx/$key"
@@ -246,7 +333,9 @@ image() {
   for f in "$@"; do
     src=${f%%:*}; dst=/usr/local/bin/$(basename "$src"); [[ $f == *:* ]] && dst=${f#*:}
     cp -a "$src" "$ctx/files/"
-    copies+="COPY files/$(basename "$src") $dst"$'\n'
+    local own=""
+    if [ -n "${IMAGE_CHOWN_DIR:-}" ] && [[ $dst == "$IMAGE_CHOWN_DIR"* ]]; then own="--chown=$IMAGE_CHOWN "; fi
+    copies+="COPY ${own}files/$(basename "$src") $dst"$'\n'
   done
   local basetag; basetag=$(cat "$W/base/tag")
   {
@@ -312,6 +401,18 @@ step_images() {
     "$OUT/cni/tuning:/plugins/tuning" "$OUT/cni/bandwidth:/plugins/bandwidth" "$CB/install-cni-plugins"
   image sk8s-console sk8s/console "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-console "$B/sk8s-console"
   image sk8s-autoscaler sk8s/autoscaler "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-autoscaler "$B/sk8s-autoscaler"
+  image sk8s-egress sk8s/egress "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-egress "$B/sk8s-egress"
+  # GitHub runners. The controller image also runs the listener pods
+  # (/ghalistener), as upstream.
+  image arc-controller actions/gha-runner-scale-set-controller "$ARC_VERSION" scratch 65532 /manager \
+    "$B/manager:/manager" "$B/ghalistener:/ghalistener" "$W/arc-LICENSE:/licenses/LICENSE"
+  IMAGE_EXTRA=$'ENV RUNNER_MANUALLY_TRAP_SIG=1 ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT=1\nWORKDIR /home/runner' \
+  IMAGE_CHOWN_DIR=/home/runner IMAGE_CHOWN=1001:1001 \
+  image runner actions/runner "$RUNNER_VERSION" base-runner 1001 "" \
+    "$W/runner-layout:/home/runner" "$B/docker" "$B/docker-buildx:/usr/local/lib/docker/cli-plugins/docker-buildx"
+  image dind docker/dind "$DOCKER_VERSION" base-dind 0 /usr/local/bin/dockerd \
+    "$B/dockerd" "$B/docker-proxy" "$B/docker" "$B/containerd" "$B/containerd-shim-runc-v2" "$B/runc" \
+    "$B/docker-buildx:/usr/local/lib/docker/cli-plugins/docker-buildx" "$W/docker-LICENSE:/licenses/LICENSE"
 }
 
 step_debs() {

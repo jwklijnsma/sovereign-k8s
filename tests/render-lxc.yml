@@ -5,3 +5,31 @@ guest:
   roles: {registry: vm}
 # What roles/proxmox_template sets on the LXC template builder.
 sk8s_guest: lxc
+# GitHub runners on, with two repositories, dind and the runner pool.
+github_runners:
+  enabled: true
+  app_id: "123456"
+  installation_id: "7890123"
+  owner: example-user
+  repositories: [sovereign-k8s, My_Repo.dots]
+  scale_set_name: sk8s
+  labels: [linux]
+  min_runners: 0
+  max_runners: 5
+  runner: {cpu: "1", memory: 2Gi, memory_limit: 8Gi}
+  dind: {enabled: true, cpu: "1", memory: 2Gi, memory_limit: 8Gi, storage_driver: overlay2, mtu: 1450}
+  pool:
+    enabled: true
+    name: runners
+    min: 0
+    max: 4
+    cores: 8
+    memory_mib: 16384
+    disk: 100G
+    range_start: 192.168.1.120
+    range_end: 192.168.1.129
+  egress:
+    extra_allow: [registry-1.docker.io, "*.debian.org"]
+    ports: [443, 80]
+    upstream: ""
+    replicas: 2

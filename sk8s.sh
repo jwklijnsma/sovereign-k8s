@@ -16,6 +16,7 @@ Usage: ./sk8s.sh <command> [args]
   status               nodes, node pools and platform pods
   scale POOL N         set the number of machines of a NodePool
   autoscale POOL MIN MAX | off
+  runners [logs]       GitHub runner scale sets, listeners and runner pods (logs: proxy decisions)
   password             print the first admin's password
   kubeconfig           print the path of the break-glass admin kubeconfig
   destroy              delete every VM/container of the cluster (asks for the cluster name)
@@ -74,6 +75,17 @@ EOF
     kc get nodepools.sk8s.io -o wide 2>/dev/null || true
     echo
     kc get pods -A -o wide | awk 'NR==1 || $1 ~ /^(kube-system|sk8s-)/'
+    ;;
+  runners)
+    if [ "${1:-}" = logs ]; then
+      kc -n sk8s-egress logs -l app=sk8s-egress --tail=200 --prefix
+      exit 0
+    fi
+    kc -n sk8s-runners get autoscalingrunnersets.actions.github.com -o wide
+    echo
+    kc -n sk8s-arc get pods -o wide
+    echo
+    kc -n sk8s-runners get ephemeralrunners.actions.github.com,pods -o wide
     ;;
   scale)
     kc scale nodepool.sk8s.io "${1:?pool}" --replicas "${2:?count}"

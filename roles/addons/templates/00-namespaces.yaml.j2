@@ -1,5 +1,11 @@
 # {{ ansible_managed }}
-{% for ns, level in [('sk8s-system', 'restricted'), ('sk8s-console', 'restricted'), ('sk8s-auth', 'restricted'), ('sk8s-ingress', 'privileged' if sk8s_router_hostnet | bool else 'restricted'), ('sk8s-storage', 'privileged')] %}
+{% set namespaces = [('sk8s-system', 'restricted'), ('sk8s-console', 'restricted'), ('sk8s-auth', 'restricted'), ('sk8s-ingress', 'privileged' if sk8s_router_hostnet | bool else 'restricted'), ('sk8s-storage', 'privileged')] %}
+{% if sk8s_runners | bool %}
+{#   The runners' namespace is privileged only for the docker-in-docker sidecar. #}
+{%   set namespaces = namespaces + [(sk8s_arc_ns, 'restricted'), (sk8s_egress_ns, 'restricted'),
+                                    (sk8s_runners_ns, 'privileged' if github_runners.dind.enabled | bool else 'restricted')] %}
+{% endif %}
+{% for ns, level in namespaces %}
 ---
 apiVersion: v1
 kind: Namespace

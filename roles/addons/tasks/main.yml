@@ -41,6 +41,13 @@
     dest: "{{ sk8s_addons_dir }}/01-crd-nodepools.yaml"
     mode: "0600"
 
+- name: ARC's CRDs from the bundle (GitHub runners)
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/manifests/arc/"
+    dest: "{{ sk8s_addons_dir }}/arc-crds/"
+    mode: "0600"
+  when: sk8s_runners | bool
+
 - name: Secrets (root-only on this node)
   ansible.builtin.template:
     src: secrets.yaml.j2
@@ -61,6 +68,20 @@
     -f {{ sk8s_addons_dir }}/00-namespaces.yaml -f {{ sk8s_addons_dir }}/01-crd-nodepools.yaml
   register: _ns
   changed_when: "'serverside-applied' in _ns.stdout and 'unchanged' not in _ns.stdout"
+
+- name: Apply ARC's CRDs (GitHub runners)
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/arc-crds/"
+  register: _arc_crds
+  changed_when: "'serverside-applied' in _arc_crds.stdout"
+  when: sk8s_runners | bool
+
+- name: Wait for ARC's CRDs
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} wait --for condition=established --timeout=120s
+    crd/autoscalingrunnersets.actions.github.com crd/autoscalinglisteners.actions.github.com
+    crd/ephemeralrunnersets.actions.github.com crd/ephemeralrunners.actions.github.com
+  changed_when: false
+  when: sk8s_runners | bool
 
 - name: Apply the secrets
   ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/secrets/secrets.yaml"
@@ -111,4 +132,12 @@
     - { ns: sk8s-auth, obj: deployment/dex }
     - { ns: sk8s-console, obj: deployment/sk8s-console }
     - { ns: sk8s-system, obj: deployment/sk8s-autoscaler }
+  changed_when: false
+
+- name: Wait for the GitHub runner controller and the egress proxy
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n {{ item.ns }} rollout status {{ item.obj }} --timeout={{ rollout_timeout | default('20m') }}"
+  loop:
+    - { ns: "{{ sk8s_egress_ns }}", obj: deployment/sk8s-egress }
+    - { ns: "{{ sk8s_arc_ns }}", obj: deployment/arc-controller }
+  when: sk8s_runners | bool
   changed_when: false

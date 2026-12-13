@@ -28,6 +28,7 @@ nav = [
     { "Pod network (kube-router / Calico)" = "configuration/networking.md" },
     { "HA addresses (keepalived / kube-vip)" = "configuration/ha.md" },
     { "Identity and login" = "configuration/identity.md" },
+    { "GitHub runners" = "configuration/github-runners.md" },
   ] },
   { "Console" = [
     { "Overview" = "console/overview.md" },

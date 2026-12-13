@@ -113,6 +113,66 @@
     quiet: true
   when: sk8s_lxc | bool
 
+- name: Check github_runners
+  ansible.builtin.assert:
+    that:
+      - (github_runners.app_id | string) is match('^[0-9]+$')
+      - (github_runners.installation_id | string) is match('^[0-9]+$')
+      - github_runners.owner is match('^[A-Za-z0-9][-A-Za-z0-9]*$')
+      - github_runners.repositories | length > 0
+      - github_runners.repositories | map('lower') | map('regex_replace', '[^a-z0-9-]', '-') | unique | list | length
+        == github_runners.repositories | length
+      - github_runners.scale_set_name is match('^[A-Za-z0-9][-_.A-Za-z0-9]*$')
+      - (github_runners.min_runners | int) >= 0
+      - (github_runners.max_runners | int) >= (github_runners.min_runners | int)
+      - (github_runners.egress.ports | default([443])) | map('int') | reject('ge', 1) | list | length == 0
+    fail_msg: >-
+      github_runners: app_id and installation_id are the GitHub App's numbers, owner a GitHub user or
+      organization, repositories a non-empty list (unique once lower-cased), scale_set_name like "sk8s",
+      0 <= min_runners <= max_runners.
+  when: sk8s_runners | bool
+
+- name: Check the VMID block of the runner VMs
+  ansible.builtin.assert:
+    that:
+      - (sk8s_runners_vmid_last | int) - (sk8s_runners_vmid_first | int) + 1 >= (github_runners.pool.max | int)
+      - (sk8s_runners_vmid_first | int) > (proxmox.vmid_base | int) + 20 + (workers.count | int) - 1
+         or (sk8s_runners_vmid_last | int) < (proxmox.vmid_base | int)
+      - not (autoscale.enabled | bool) or (sk8s_runners_vmid_last | int) < (sk8s_pool_vmid_first | int)
+         or (sk8s_runners_vmid_first | int) > (sk8s_pool_vmid_last | int)
+      - github_runners.pool.name != autoscale.pool_name
+    fail_msg: >-
+      runner VMIDs {{ sk8s_runners_vmid_first }}-{{ sk8s_runners_vmid_last }} must hold
+      github_runners.pool.max ({{ github_runners.pool.max }}) VMs and overlap neither the fixed VMIDs
+      nor the autoscaled workers; the pool needs its own name.
+  when: sk8s_runners_pool | bool
+
+- name: Does the bundle have the GitHub runner images?
+  ansible.builtin.assert:
+    that:
+      - sk8s_manifest.images['arc-controller'] is defined
+      - sk8s_manifest.images['runner'] is defined
+      - sk8s_manifest.images['sk8s-egress'] is defined
+      - sk8s_manifest.images['dind'] is defined or not (github_runners.dind.enabled | bool)
+    fail_msg: >-
+      github_runners is enabled, but bundle {{ sk8s_manifest.bundle_version | default('?') }} has no
+      runner images. Build a new bundle with this version of sovereign-k8s.
+    quiet: true
+  when: sk8s_runners | bool
+
+- name: Is the GitHub App's private key there?
+  ansible.builtin.stat:
+    path: "{{ sk8s_secrets }}/github-app.pem"
+  register: _ghapp
+  when: sk8s_runners | bool
+
+- name: Stop when the GitHub App's private key is missing
+  ansible.builtin.fail:
+    msg: >-
+      github_runners is enabled: put the GitHub App's private key (the .pem GitHub gave you) in
+      {{ sk8s_secrets }}/github-app.pem (mode 0600), then run the deploy again.
+  when: sk8s_runners | bool and not _ghapp.stat.exists
+
 - name: SSH key for the cluster VMs
   ansible.builtin.command:
     cmd: ssh-keygen -q -t ed25519 -N '' -C sk8s-{{ cluster_name }} -f {{ sk8s_ssh_key | quote }}

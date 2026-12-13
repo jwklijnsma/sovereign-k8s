@@ -36,6 +36,8 @@ type Container struct {
 	Resources struct {
 		Requests ResourceList `json:"requests,omitempty"`
 	} `json:"resources"`
+	// RestartPolicy "Always" on an init container makes it a sidecar.
+	RestartPolicy string `json:"restartPolicy,omitempty"`
 }
 
 // Toleration is a pod toleration.
@@ -107,18 +109,30 @@ func (p *Pod) Mirror() bool {
 	return ok
 }
 
-// Requests sums the pod's CPU (millicores) and memory (bytes) requests, the
-// way the scheduler does: max(sum(containers), max(initContainers)).
+// Requests sums the pod's CPU (millicores) and memory (bytes) requests the
+// way the scheduler does, sidecar init containers included.
 func (p *Pod) Requests() (milliCPU, memBytes int64) {
+	// Like the scheduler: sidecars (init containers with restartPolicy
+	// Always) keep running and add up; a plain init container runs alone,
+	// next to the sidecars started before it.
+	var sideCPU, sideMem, initCPU, initMem int64
+	for _, c := range p.Spec.InitContainers {
+		cpu, mem := ParseCPU(c.Resources.Requests["cpu"]), ParseMemory(c.Resources.Requests["memory"])
+		if c.RestartPolicy == "Always" {
+			sideCPU += cpu
+			sideMem += mem
+			initCPU = max(initCPU, sideCPU)
+			initMem = max(initMem, sideMem)
+			continue
+		}
+		initCPU = max(initCPU, sideCPU+cpu)
+		initMem = max(initMem, sideMem+mem)
+	}
 	for _, c := range p.Spec.Containers {
 		milliCPU += ParseCPU(c.Resources.Requests["cpu"])
 		memBytes += ParseMemory(c.Resources.Requests["memory"])
 	}
-	for _, c := range p.Spec.InitContainers {
-		milliCPU = max(milliCPU, ParseCPU(c.Resources.Requests["cpu"]))
-		memBytes = max(memBytes, ParseMemory(c.Resources.Requests["memory"]))
-	}
-	return
+	return max(milliCPU+sideCPU, initCPU), max(memBytes+sideMem, initMem)
 }
 
 // Taint is a node taint.

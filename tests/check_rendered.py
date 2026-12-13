@@ -97,5 +97,72 @@ if os.path.exists(containerd):
     if bool(cri.get("disable_apparmor")) != bool(os.environ.get("EXPECT_LXC")):
         bad += 1
         print(f"FAIL containerd disable_apparmor = {cri.get('disable_apparmor')}")
+# GitHub runners (render-lxc.yml turns them on).
+runners_file = os.path.join(out, "addons_templates_70-github-runners.yaml")
+if os.path.exists(runners_file):
+    with open(runners_file) as f:
+        rdocs = [d for d in yaml.safe_load_all(f.read()) if d]
+    if not os.environ.get("EXPECT_RUNNERS"):
+        if rdocs:
+            bad += 1
+            print("FAIL github runners rendered while github_runners.enabled is false")
+    else:
+        def fail(msg):
+            global bad
+            bad += 1
+            print(f"FAIL github runners: {msg}")
+        ars = [d for d in rdocs if d["kind"] == "AutoscalingRunnerSet"]
+        if [a["metadata"]["name"] for a in ars] != ["sovereign-k8s", "my-repo-dots"]:
+            fail(f"scale sets {[a['metadata']['name'] for a in ars]}")
+        registry = "registry.lab.example.eu:5000/"
+        for a in ars:
+            spec = a["spec"]
+            pod = spec["template"]["spec"]
+            images = [c["image"] for c in pod["containers"] + pod.get("initContainers", [])]
+            if not all(i.startswith(registry) for i in images):
+                fail(f"{a['metadata']['name']}: images not from the cluster registry: {images}")
+            if not spec["githubConfigUrl"].startswith("https://github.com/example-user/"):
+                fail(f"githubConfigUrl {spec['githubConfigUrl']}")
+            if a["metadata"]["labels"].get("app.kubernetes.io/version") != "0.15.1":
+                fail("app.kubernetes.io/version must be the ARC version (the controller checks it)")
+            if "sk8s-egress" not in spec["proxy"]["https"]["url"]:
+                fail("no proxy")
+            dind = [c for c in pod.get("initContainers", []) if c["name"] == "dind"]
+            if not dind or dind[0].get("restartPolicy") != "Always" or not dind[0]["securityContext"].get("privileged"):
+                fail("dind must be a privileged sidecar")
+            if pod.get("nodeSelector") != {"sk8s.io/runners": "true"}:
+                fail(f"nodeSelector {pod.get('nodeSelector')}")
+            runner = next(c for c in pod["containers"] if c["name"] == "runner")
+            if runner["securityContext"].get("privileged") or runner["securityContext"].get("allowPrivilegeEscalation") is not False:
+                fail("runner container must not be privileged")
+            lst = spec["listenerTemplate"]["spec"]["containers"][0]
+            if lst["name"] != "listener" or lst["securityContext"].get("runAsNonRoot") is not True:
+                fail("listener must meet the restricted pod security level")
+        pool = [d for d in rdocs if d["kind"] == "NodePool"]
+        if len(pool) != 1 or pool[0]["spec"]["template"]["taints"][0]["key"] != "sk8s.io/runners":
+            fail("runner NodePool with taint sk8s.io/runners")
+        cm = next(d for d in rdocs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "sk8s-egress")
+        allow = cm["data"]["allow.txt"].split()
+        for want in ("github.com", "*.actions.githubusercontent.com", "registry-1.docker.io", "*.debian.org"):
+            if want not in allow:
+                fail(f"allowlist lacks {want}")
+        dep = next(d for d in rdocs if d["kind"] == "Deployment" and d["metadata"]["name"] == "sk8s-egress")
+        if "--ports=443,80" not in dep["spec"]["template"]["spec"]["containers"][0]["args"]:
+            fail("egress ports")
+        nps = {d["metadata"]["namespace"] + "/" + d["metadata"]["name"]: d for d in rdocs if d["kind"] == "NetworkPolicy"}
+        rp = nps.get("sk8s-runners/proxy-only")
+        if not rp or set(rp["spec"]["policyTypes"]) != {"Ingress", "Egress"} or len(rp["spec"]["egress"]) != 2:
+            fail("runner namespace must only reach DNS and the proxy")
+        with open(os.path.join(out, "addons_templates_00-namespaces.yaml")) as f:
+            ns = {d["metadata"]["name"]: d for d in yaml.safe_load_all(f.read()) if d and d["kind"] == "Namespace"}
+        if ns.get("sk8s-runners", {}).get("metadata", {}).get("labels", {}).get("pod-security.kubernetes.io/enforce") != "privileged":
+            fail("sk8s-runners must be privileged (dind)")
+        if ns.get("sk8s-arc", {}).get("metadata", {}).get("labels", {}).get("pod-security.kubernetes.io/enforce") != "restricted":
+            fail("sk8s-arc must be restricted")
+        with open(os.path.join(out, "addons_templates_secrets.yaml")) as f:
+            sec = [d for d in yaml.safe_load_all(f.read()) if d and d["metadata"]["name"] == "github-app"]
+        if not sec or "BEGIN" not in sec[0]["stringData"]["github_app_private_key"]:
+            fail("github-app secret")
+        print(f"github runner checks done ({len(ars)} scale sets)")
 print(f"{docs_seen} Kubernetes documents")
 sys.exit(1 if bad else 0)

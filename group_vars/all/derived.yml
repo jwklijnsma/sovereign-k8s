@@ -22,7 +22,7 @@ sk8s_vms: "{{ lookup('ansible.builtin.template', sk8s_repo_dir + '/templates/vms
 sk8s_guest_types: "{{ sk8s_vms | map(attribute='type') | unique | list }}"
 sk8s_lxc: "{{ 'lxc' in sk8s_guest_types }}"
 # The VM template is needed for VM nodes and for autoscaled workers (always VMs).
-sk8s_vm_template: "{{ 'vm' in sk8s_guest_types or (autoscale.enabled | bool) }}"
+sk8s_vm_template: "{{ 'vm' in sk8s_guest_types or (autoscale.enabled | bool) or (sk8s_runners_pool | bool) }}"
 sk8s_lxc_template_vmid: "{{ (proxmox.vmid_base | int) + 2 }}"
 # Bridge (and VLAN) part of a container's net0.
 sk8s_lxc_bridge: "bridge={{ proxmox.bridge }}{{ (',tag=' ~ proxmox.vlan) if proxmox.vlan else '' }}"
@@ -63,3 +63,34 @@ sk8s_calico: "{{ cni.plugin == 'calico' }}"
 # and Calico eBPF replace it.
 sk8s_kube_proxy: "{{ sk8s_calico and cni.calico.dataplane in ['iptables', 'nftables'] }}"
 sk8s_calico_ip_autodetection: "{{ cni.calico.ip_autodetection or ('cidr=' ~ network.cidr) }}"
+
+# GitHub runners (github_runners in cluster.yml)
+sk8s_runners: "{{ github_runners.enabled | default(false) | bool }}"
+sk8s_runners_pool: "{{ sk8s_runners and (github_runners.pool.enabled | default(true) | bool) }}"
+sk8s_runners_vmid_first: "{{ github_runners.pool.vmid_first | default((proxmox.vmid_base | int) + 40) | int }}"
+sk8s_runners_vmid_last: "{{ github_runners.pool.vmid_last | default((proxmox.vmid_base | int) + 49) | int }}"
+sk8s_runners_ns: sk8s-runners
+sk8s_arc_ns: sk8s-arc
+sk8s_egress_ns: sk8s-egress
+sk8s_egress_url: "http://sk8s-egress.{{ sk8s_egress_ns }}.svc.{{ kubernetes.dns_domain }}:3128"
+# What GitHub Actions itself needs (docs.github.com: self-hosted runner
+# communication); github_runners.egress.extra_allow adds to it.
+sk8s_egress_github_hosts:
+  - github.com
+  - api.github.com
+  - codeload.github.com
+  - uploads.github.com
+  - "*.actions.githubusercontent.com"
+  - "*.blob.core.windows.net"
+  - objects.githubusercontent.com
+  - objects-origin.githubusercontent.com
+  - github-releases.githubusercontent.com
+  - github-registry-files.githubusercontent.com
+  - release-assets.githubusercontent.com
+  - raw.githubusercontent.com
+  - github-cloud.githubusercontent.com
+  - github-cloud.s3.amazonaws.com
+  - ghcr.io
+  - pkg-containers.githubusercontent.com
+  - "*.pkg.github.com"
+sk8s_egress_allow: "{{ (sk8s_egress_github_hosts + (github_runners.egress.extra_allow | default([]))) | unique | list }}"

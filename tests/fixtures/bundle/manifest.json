@@ -8,7 +8,8 @@
   },
   "versions": {
     "kubernetes": "v1.37.4",
-    "calico": "v3.33.1"
+    "calico": "v3.33.1",
+    "arc": "0.15.1"
   },
   "os_image": {
     "file": "debian-13-genericcloud-amd64.qcow2"
@@ -129,6 +130,30 @@
       "repo": "calico/third-party-cni-plugins",
       "tag": "v3.33.1",
       "file": "calico-cni-plugins.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "sk8s-egress": {
+      "repo": "sk8s/egress",
+      "tag": "0.1.0",
+      "file": "sk8s-egress.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "arc-controller": {
+      "repo": "actions/gha-runner-scale-set-controller",
+      "tag": "0.15.1",
+      "file": "arc-controller.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "runner": {
+      "repo": "actions/runner",
+      "tag": "v2.339.0",
+      "file": "runner.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "dind": {
+      "repo": "docker/dind",
+      "tag": "v29.10.2",
+      "file": "dind.tar",
       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     }
   }

@@ -42,9 +42,12 @@
 
     - name: Fake secrets
       ansible.builtin.copy:
-        content: "dummy"
-        dest: "{{ sk8s_secrets }}/proxmox-token-secret"
+        content: "{{ item.content }}"
+        dest: "{{ sk8s_secrets }}/{{ item.name }}"
         mode: "0600"
+      loop:
+        - {name: proxmox-token-secret, content: dummy}
+        - {name: github-app.pem, content: "-----BEGIN RSA PRIVATE KEY-----\nZmFrZQ==\n-----END RSA PRIVATE KEY-----\n"}
 
     - name: Generated secrets
       ansible.builtin.set_fact:

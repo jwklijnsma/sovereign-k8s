@@ -54,11 +54,15 @@ air-gapped site                                               ▼
 - **Autoscaling workers** — `NodePool` = MachineSet + ClusterAutoscaler: pending pods clone a
   worker VM from the golden template and join it through the QEMU guest agent (no SSH, no state
   file); idle workers are drained and deleted.
+- **GitHub runners (optional)** — actions-runner-controller scale sets, one per repository, with
+  docker-in-docker, on runner VMs that scale from zero with the job queue. Compiled on the EU
+  builder like the rest; the only way out of the cluster is an allowlist proxy (`sk8s-egress`).
+  [GitHub runners](docs/configuration/github-runners.md)
 - **Same toolchain as Shiftmox** — Zensical docs on GitHub Pages, lint / docs / release /
   auto-release / automerge / renovate / reviewdog workflows, plus `bundle` (EU builder) and
   `deploy` (self-hosted Proxmox runner).
-- **Small and auditable** — the console and the autoscaler are two Go binaries using only the
-  standard library.
+- **Small and auditable** — the console, the autoscaler and the egress proxy are Go binaries
+  using only the standard library.
 
 ## Quick start
 
@@ -93,6 +97,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 | Dex (SSO) | v2.46.1 |
 | metrics-server / local-path-provisioner | v0.9.1 / v0.0.38 |
 | registry (CNCF distribution) / regctl | v3.1.4 / v0.12.0 |
+| GitHub runners (optional): actions-runner-controller / runner / Docker / buildx | 0.15.1 / v2.339.0 / v29.10.2 / v0.39.1 |
 
 ## Development
 
