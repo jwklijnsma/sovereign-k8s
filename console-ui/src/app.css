@@ -1,0 +1,80 @@
+/* sovereign-k8s: a thin layer over PatternFly 6 — tokens only, no new look. */
+:root {
+  --sk8s-eu-blue: #003399;
+  --sk8s-eu-gold: #ffcc00;
+}
+
+/* Masthead brand: EU stars + wordmark, like the OpenShift logo lockup. */
+.sk8s-brand { display: inline-flex; align-items: center; gap: var(--pf-t--global--spacer--sm); text-decoration: none; }
+.sk8s-brand-name { font-family: var(--pf-t--global--font--family--heading); font-size: var(--pf-t--global--font--size--xl); color: var(--pf-t--global--text--color--regular); letter-spacing: -0.01em; }
+.sk8s-brand-name b { font-weight: var(--pf-t--global--font--weight--heading--bold); }
+.sk8s-cluster { color: var(--pf-t--global--text--color--subtle); font-size: var(--pf-t--global--font--size--sm); }
+.sk8s-eu { --pf-v6-c-label--BackgroundColor: var(--sk8s-eu-blue); --pf-v6-c-label--Color: var(--sk8s-eu-gold); --pf-v6-c-label--BorderColor: var(--sk8s-eu-blue); }
+.sk8s-eu img { display: block; }
+.sk8s-perspective { font-weight: var(--pf-t--global--font--weight--body--bold); }
+
+/* Page header */
+.sk8s-page-header { padding-block-end: var(--pf-t--global--spacer--md); }
+.sk8s-subtitle { color: var(--pf-t--global--text--color--subtle); margin-block-start: var(--pf-t--global--spacer--xs); max-width: 70rem; }
+.sk8s-project-select { min-width: 16rem; max-width: 24rem; }
+.sk8s-tabs { background: var(--pf-t--global--background--color--primary--default); }
+.sk8s-loading { min-height: 12rem; }
+
+/* Kind badge in front of names (P, D, S …), as in the OpenShift console. */
+.sk8s-kind {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; padding: 0 .3rem;
+  border-radius: 999px; color: #fff; font-size: .65rem; font-weight: 700; margin-inline-end: var(--pf-t--global--spacer--sm);
+  vertical-align: middle; flex: none;
+}
+.sk8s-page-header .sk8s-kind { min-width: 2rem; height: 2rem; font-size: .8rem; margin: 0; }
+.sk8s-name { display: inline-flex; align-items: center; gap: var(--pf-t--global--spacer--xs); }
+
+.sk8s-mono { font-family: var(--pf-t--global--font--family--mono); font-size: var(--pf-t--global--font--size--sm); }
+.sk8s-break { word-break: break-all; }
+.sk8s-muted { color: var(--pf-t--global--text--color--subtle); }
+.sk8s-small { font-size: var(--pf-t--global--font--size--sm); }
+.sk8s-center { display: flex; align-items: center; justify-content: center; }
+.sk8s-icon-space { display: inline-block; width: 1em; }
+.sk8s-actions { display: flex; gap: var(--pf-t--global--spacer--sm); margin-block-start: var(--pf-t--global--spacer--md); }
+
+/* Overview */
+.sk8s-health a { color: inherit; }
+.sk8s-inventory-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--lg); }
+.sk8s-inventory { display: flex; align-items: baseline; gap: var(--pf-t--global--spacer--xs); color: inherit; text-decoration: none; padding-block: var(--pf-t--global--spacer--xs); }
+.sk8s-inventory:hover { color: var(--pf-t--global--text--color--link--default); }
+.sk8s-inventory-n { font-size: var(--pf-t--global--font--size--lg); font-weight: var(--pf-t--global--font--weight--body--bold); }
+.sk8s-inventory-bad { color: var(--pf-t--global--icon--color--status--danger--default); margin-inline-start: auto; font-size: var(--pf-t--global--font--size--sm); }
+.sk8s-activity { max-height: 34rem; overflow-y: auto; }
+.sk8s-activity-item { padding-block: var(--pf-t--global--spacer--sm); border-block-end: var(--pf-t--global--border--width--divider--default) solid var(--pf-t--global--border--color--default); }
+.sk8s-activity-item:last-child { border: 0; }
+.sk8s-activity-head { display: flex; align-items: center; gap: var(--pf-t--global--spacer--xs); }
+.sk8s-activity-head .sk8s-muted { margin-inline-start: auto; font-size: var(--pf-t--global--font--size--sm); }
+
+/* Scale control: − ring + */
+.sk8s-scaler { display: flex; align-items: center; gap: var(--pf-t--global--spacer--md); }
+.sk8s-scaler-ring {
+  width: 7rem; height: 7rem; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: .5rem solid var(--pf-t--global--color--brand--default);
+}
+.sk8s-scaler-ring span { font-size: 2rem; font-weight: var(--pf-t--global--font--weight--heading--bold); line-height: 1; }
+.sk8s-scaler-ring small { color: var(--pf-t--global--text--color--subtle); }
+
+/* YAML editor (no Monaco: it would need a CDN or a big bundle) */
+.sk8s-yaml textarea, textarea.sk8s-yaml {
+  font-family: var(--pf-t--global--font--family--mono); font-size: var(--pf-t--global--font--size--sm);
+  min-height: 60vh; tab-size: 2; white-space: pre; line-height: 1.45;
+}
+
+/* Topology */
+.sk8s-topo-body { display: flex; gap: var(--pf-t--global--spacer--md); align-items: center; }
+.sk8s-ring-ok { stroke: var(--pf-t--global--color--status--success--default); }
+.sk8s-ring-wait { stroke: var(--pf-t--global--color--status--warning--default); }
+.sk8s-ring-idle { stroke: var(--pf-t--global--border--color--default); }
+.sk8s-ring-text { font-size: 16px; font-weight: 700; fill: var(--pf-t--global--text--color--regular); }
+
+/* Login: EU blue instead of the stock background picture. */
+.sk8s-login { background: linear-gradient(135deg, #001a4d 0%, var(--sk8s-eu-blue) 60%, #0b4fb3 100%); }
+.sk8s-login-brand { display: flex; align-items: center; gap: var(--pf-t--global--spacer--md); color: #fff; font-family: var(--pf-t--global--font--family--heading); font-size: 2rem; }
+.sk8s-login-brand b { font-weight: var(--pf-t--global--font--weight--heading--bold); }
+.sk8s-login-text { color: rgba(255, 255, 255, .85); max-width: 34rem; }
+.sk8s-login-or { margin-block: var(--pf-t--global--spacer--lg); }
