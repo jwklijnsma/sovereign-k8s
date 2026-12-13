@@ -98,7 +98,9 @@
       xt_set
 
 # A container can only set its own network namespace's settings; the global
-# ones are set on the Proxmox host (roles/proxmox_lxc_host).
+# ones are set on the Proxmox host (roles/proxmox_lxc_host). Bridge netfilter
+# is per network namespace (Linux 5.3+): it is switched on here, in the node,
+# and stays off for the host's own bridges and its other guests.
 - name: Kernel settings (container)
   when: sk8s_guest == 'lxc'
   ansible.builtin.copy:
@@ -106,6 +108,8 @@
     mode: "0644"
     content: |
       net.ipv4.ip_forward = 1
+      net.bridge.bridge-nf-call-iptables = 1
+      net.bridge.bridge-nf-call-ip6tables = 1
       net.ipv4.conf.all.rp_filter = 0
 
 - name: Kernel settings
