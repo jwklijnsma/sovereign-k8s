@@ -69,6 +69,7 @@ type Status struct {
 	Started   string `json:"startedTime"`
 	Completed string `json:"completionTime"`
 	Request   string `json:"request"` // version@requestedTime last acted on
+	From      string `json:"from"`    // the cluster's version when it started
 }
 
 func (u *Updater) now() string { return u.Now().UTC().Format(time.RFC3339) }
@@ -177,6 +178,12 @@ func (u *Updater) Step(ctx context.Context) error {
 	want := kube.Str(cv, "spec.desiredUpdate.version")
 	key := want + "@" + kube.Str(cv, "spec.desiredUpdate.requestedTime")
 	u.mu.Lock()
+	// A failure is about the release the cluster had then: once the cluster
+	// runs another one (installed from the installer host, say), it is old news.
+	if u.status.State == "Failed" && u.status.From != "" && current != "" && current != u.status.From {
+		u.status.State, u.status.Message = "Idle", ""
+		u.saveLocked()
+	}
 	last, busy := u.status.Request, u.busy
 	u.mu.Unlock()
 	if want == "" || want == current || key == last || busy {
@@ -189,22 +196,22 @@ func (u *Updater) Step(ctx context.Context) error {
 			have = "bundle " + m.BundleVersion
 		}
 		u.set(func(s *Status) {
-			*s = Status{State: "Failed", Target: want, Request: key, Completed: u.now(),
+			*s = Status{State: "Failed", Target: want, Request: key, Completed: u.now(), From: current,
 				Message: fmt.Sprintf("The updater has %s, not %s. Upload that bundle first (Cluster Settings > Upload bundle).", have, want)}
 		})
 		return u.Publish(ctx)
 	}
-	return u.run(ctx, want, key, m)
+	return u.run(ctx, want, key, current, m)
 }
 
-func (u *Updater) run(ctx context.Context, want, key string, m *bundle.Manifest) error {
+func (u *Updater) run(ctx context.Context, want, key, current string, m *bundle.Manifest) error {
 	u.mu.Lock()
 	if u.busy {
 		u.mu.Unlock()
 		return nil
 	}
 	u.busy = true
-	u.status = Status{State: "Running", Target: want, Request: key, Started: u.now(), Message: "Starting"}
+	u.status = Status{State: "Running", Target: want, Request: key, Started: u.now(), Message: "Starting", From: current}
 	u.saveLocked()
 	u.mu.Unlock()
 	defer func() { u.mu.Lock(); u.busy = false; u.mu.Unlock() }()

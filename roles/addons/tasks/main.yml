@@ -10,6 +10,7 @@
   ansible.builtin.stat:
     path: "{{ sk8s_secrets }}/admin-password.bcrypt"
   delegate_to: localhost
+  become: false  # the installer host / the in-cluster updater: no sudo
   register: _hashfile
 
 - name: Hash the admin password with bcrypt on the node (python3-bcrypt is in the bundle)
@@ -27,6 +28,7 @@
     dest: "{{ sk8s_secrets }}/admin-password.bcrypt"
     mode: "0600"
   delegate_to: localhost
+  become: false  # the installer host / the in-cluster updater: no sudo
   when: not _hashfile.stat.exists
   no_log: true
 

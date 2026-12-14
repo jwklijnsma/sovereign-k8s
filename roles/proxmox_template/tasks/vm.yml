@@ -83,6 +83,7 @@
         port: 22
         timeout: 600
       delegate_to: localhost
+      become: false  # the installer host / the in-cluster updater: no sudo
 
     # The builder is new every time: forget its old key, then pin the new one
     # for this run (a key that changes during the build stops it).
@@ -91,6 +92,7 @@
         path: "{{ state_dir }}/ssh/known_hosts_template_vm"
         state: absent
       delegate_to: localhost
+      become: false  # the installer host / the in-cluster updater: no sudo
 
     - name: Add the template VM to the inventory
       ansible.builtin.add_host:
