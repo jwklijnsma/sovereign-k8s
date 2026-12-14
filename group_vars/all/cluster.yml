@@ -268,6 +268,31 @@ cni:
     # (the chart of the pinned Cilium version is in the bundle).
     values: {}
 
+# GitOps: the cluster follows a Git repository (optional).
+#   none - nothing is installed
+#   flux - Flux: source, kustomize, helm and notification controllers
+gitops:
+  provider: none
+  flux:
+    # The repository the cluster follows: a GitRepository "cluster" and a
+    # Kustomization "cluster" in flux-system. url "" = install Flux only and
+    # add your own sources later (console, kubectl or resources below).
+    # Air-gapped: the Git server has to be reachable from the cluster.
+    repository:
+      url: ""                  # ssh://git@git.example.eu/platform/cluster.git or https://git.example.eu/platform/cluster.git
+      branch: main
+      path: ./clusters/lab     # directory in the repository to apply
+      interval: 5m             # how often Flux looks for new commits
+      prune: true              # delete what is removed from the repository
+      # Secret in flux-system with the credentials (identity + known_hosts for
+      # ssh, username + password or bearerToken for https, ca.crt for your own
+      # CA). You create it; "" = a public or anonymous repository.
+      secret_ref: ""
+    log_level: info            # info | debug | error
+    # Extra Flux objects (toolkit.fluxcd.io YAML): GitRepository, Kustomization,
+    # HelmRepository, HelmRelease, Provider, Alert, Receiver, ...
+    resources: []
+
 identity:
   # The first cluster-admin (a Dex local user). Its password is generated
   # and written to <state dir>/secrets/admin-password.

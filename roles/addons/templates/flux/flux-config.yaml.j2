@@ -1,0 +1,57 @@
+# {{ ansible_managed }}
+{% if sk8s_flux | default(false) | bool %}
+{% set repo = gitops.flux.repository %}
+# The repository this cluster follows (gitops.flux.repository) and the Flux
+# objects from gitops.flux.resources.
+{% if repo.url %}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: cluster
+  namespace: flux-system
+spec:
+  url: {{ repo.url | to_json }}
+  interval: {{ repo.interval | default('5m') | to_json }}
+  ref:
+    branch: {{ repo.branch | default('main') | to_json }}
+{% if repo.secret_ref | default('') %}
+  secretRef:
+    name: {{ repo.secret_ref | to_json }}
+{% endif %}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: cluster
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 2m
+  timeout: 5m
+  path: {{ repo.path | default('./') | to_json }}
+  prune: {{ repo.prune | default(true) | bool | to_json }}
+  wait: false
+  sourceRef:
+    kind: GitRepository
+    name: cluster
+{% endif %}
+{% for r in gitops.flux.resources | default([]) %}
+---
+{{ r | to_nice_yaml(indent=2) }}
+{% endfor %}
+---
+# So this file is never empty.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sk8s-gitops-settings
+  namespace: flux-system
+  labels: {app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  provider: flux
+  repository: {{ repo.url | default('') | to_json }}
+  path: {{ repo.path | default('') | to_json }}
+{% else %}
+# gitops.provider is {{ sk8s_gitops | default('none') }}: not used.
+{% endif %}

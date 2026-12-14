@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { R, ciliumRules, listPath, objPath } from "./resources";
+import { R, ciliumRules, fluxReady, listPath, objPath } from "./resources";
 
 describe("resource table", () => {
   it("gives every key its own definition", () => {
@@ -45,5 +45,27 @@ describe("ciliumRules", () => {
     expect(ciliumRules({ spec: { endpointSelector: {} } })).toBe("-");
     expect(ciliumRules({})).toBe("-");
     expect(ciliumRules(undefined)).toBe("-");
+  });
+});
+
+describe("GitOps (Flux) objects", () => {
+  it("lists the four Flux kinds per project", () => {
+    const flux = Object.values(R).filter((r) => r.gitops);
+    expect(flux.map((r) => r.kind).sort()).toEqual(["GitRepository", "HelmRelease", "HelmRepository", "Kustomization"]);
+    expect(flux.every((r) => r.ns && !r.calico && !r.cilium)).toBe(true);
+    expect(listPath(R.gitrepositories, "flux-system")).toBe("/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories");
+    expect(listPath(R.kustomizations)).toBe("/apis/kustomize.toolkit.fluxcd.io/v1/kustomizations");
+    expect(objPath(R.helmreleases, "shop", "web")).toBe("/apis/helm.toolkit.fluxcd.io/v2/namespaces/shop/helmreleases/web");
+  });
+
+  it("reads the Ready condition", () => {
+    const ready = (status: string, reason = "") => ({ status: { conditions: [{ type: "Ready", status, reason }] } });
+    expect(fluxReady(ready("True", "Succeeded"))).toBe("Ready");
+    expect(fluxReady(ready("False", "ArtifactFailed"))).toBe("Failed");
+    expect(fluxReady(ready("False", "Progressing"))).toBe("Progressing");
+    expect(fluxReady(ready("Unknown"))).toBe("Progressing");
+    expect(fluxReady({ status: { conditions: [{ type: "Reconciling", status: "True" }] } })).toBe("Pending");
+    expect(fluxReady({})).toBe("Pending");
+    expect(fluxReady({ spec: { suspend: true }, ...ready("True") })).toBe("Suspended");
   });
 });
