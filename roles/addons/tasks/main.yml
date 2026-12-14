@@ -85,6 +85,10 @@
   ansible.builtin.include_tasks: calico.yml
   when: sk8s_calico | bool
 
+- name: Cilium
+  ansible.builtin.include_tasks: cilium.yml
+  when: sk8s_cilium | bool
+
 - name: Router nodes (host network, keepalived apps VIP)
   ansible.builtin.command: >-
     {{ sk8s_kubectl }} label node {{ item }} sk8s.io/ingress= --overwrite
@@ -107,6 +111,10 @@
   retries: 5
   delay: 10
 
+- name: GitOps with Flux
+  ansible.builtin.include_tasks: flux.yml
+  when: sk8s_flux | bool
+
 - name: Release payload and operator catalog for sk8s-operator
   ansible.builtin.include_tasks: operators.yml
 
@@ -116,7 +124,7 @@
 
 - name: Wait for the network and DNS
   ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout={{ rollout_timeout | default('20m') }}"
-  loop: "{{ ([] if sk8s_calico else ['daemonset/kube-router']) + ['deployment/coredns'] }}"
+  loop: "{{ ([] if (sk8s_calico or sk8s_cilium) else ['daemonset/kube-router']) + ['deployment/coredns'] }}"
   changed_when: false
 
 - name: Wait for the platform services

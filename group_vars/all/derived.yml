@@ -64,7 +64,19 @@ sk8s_ingress_nodes: "{{ sk8s_vms | selectattr('role', 'eq', sk8s_ingress_role) |
 
 # Network plugin and service proxy.
 sk8s_calico: "{{ cni.plugin == 'calico' }}"
-# kube-proxy runs only with Calico's iptables/nftables dataplanes; kube-router
-# and Calico eBPF replace it.
-sk8s_kube_proxy: "{{ sk8s_calico and cni.calico.dataplane in ['iptables', 'nftables'] }}"
+sk8s_cilium: "{{ cni.plugin == 'cilium' }}"
+# kube-proxy runs only with Calico's iptables/nftables dataplanes and with
+# Cilium when its kube-proxy replacement is switched off; kube-router, Calico
+# eBPF and Cilium (default) replace it.
+sk8s_kube_proxy: >-
+  {{ (sk8s_calico and cni.calico.dataplane in ['iptables', 'nftables'])
+     or (sk8s_cilium and not ((cni.cilium | default({})).kube_proxy_replacement | default(true) | bool)) }}
+# kube-proxy's packet-filter backend: the same as Calico's dataplane.
+sk8s_kube_proxy_mode: "{{ cni.calico.dataplane if sk8s_calico else 'iptables' }}"
 sk8s_calico_ip_autodetection: "{{ cni.calico.ip_autodetection or ('cidr=' ~ network.cidr) }}"
+
+# GitOps (gitops.provider in cluster.yml; cluster.yml files from before the
+# option existed have no gitops section).
+sk8s_gitops: "{{ (gitops | default({})).provider | default('none') }}"
+sk8s_flux: "{{ sk8s_gitops == 'flux' }}"
+sk8s_flux_controllers: [source-controller, kustomize-controller, helm-controller, notification-controller]

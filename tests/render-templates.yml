@@ -79,6 +79,13 @@
             {{ lookup('ansible.builtin.file', bundle_dir + '/catalog/demo-operator/demo-operator.v1.0.0.yaml')
                | replace('SK8S_REGISTRY', sk8s_registry) | from_yaml_all | select | list }}
 
+    # A render pass can change part of cni (extra vars replace it whole):
+    #   -e @tests/render-cilium.yml  ->  cni_override
+    - name: Overlay for this render pass
+      ansible.builtin.set_fact:
+        cni: "{{ cni | combine(cni_override, recursive=true) }}"
+      when: cni_override is defined
+
     - name: Find the templates
       ansible.builtin.find:
         paths: "{{ sk8s_repo_dir }}/roles"

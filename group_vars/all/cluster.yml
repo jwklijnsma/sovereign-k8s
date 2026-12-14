@@ -151,6 +151,8 @@ kubernetes:
 # from one to the other is not supported.
 #   kube-router - small: routing, NetworkPolicy and the service proxy in one DaemonSet
 #   calico      - Calico (built from source like everything else), every option below
+#   cilium      - Cilium: eBPF dataplane, kube-proxy replacement, WireGuard, Hubble,
+#                 BGP, L2 announcements and LoadBalancer IPAM (VM nodes only)
 cni:
   plugin: kube-router
   calico:
@@ -219,6 +221,77 @@ cni:
     felix_extra: {}
     bgp_extra: {}
     kube_controllers_extra: {}
+  cilium:
+    # eBPF service proxy instead of kube-proxy (false: kube-proxy in iptables mode).
+    kube_proxy_replacement: true
+    # Routing between nodes: tunnel (VXLAN/Geneve, works everywhere) | native
+    # (no encapsulation: the nodes share one L2 network, or you announce the
+    # pod CIDR to your routers with BGP).
+    routing: tunnel
+    tunnel_protocol: vxlan           # vxlan | geneve
+    auto_direct_node_routes: true    # routing: native - a route per node on the shared L2 network
+    mtu: 0                           # 0 = detect from the host interface
+    # Pod addresses: kubernetes (the node's podCIDR) | cluster-pool (Cilium
+    # hands out a block per node from kubernetes.pod_cidr).
+    ipam: kubernetes
+    cluster_pool_mask_size: 24       # ipam: cluster-pool - block per node (/24 = 254 pod IPs)
+    masquerade: true                 # SNAT pod traffic leaving the pod network
+    bpf_masquerade: true             # ... in eBPF instead of iptables
+    # Transparent encryption of pod traffic between nodes: none | wireguard
+    encryption: none
+    node_encryption: false           # also host-to-host traffic (wireguard)
+    # Hubble: flow visibility on every node (hubble observe in the cilium pod);
+    # relay gives one cluster-wide API (the Hubble CLI and Prometheus use it).
+    hubble:
+      enabled: true
+      relay: false
+      metrics: []                    # e.g. [dns, drop, tcp, flow, icmp, "httpV2:exemplars=true"]
+    # BGP control plane; peers and advertisements are Cilium objects, see resources.
+    bgp: false
+    # Answer ARP for LoadBalancer and external IPs on the node network.
+    l2_announcements: false
+    # Address ranges for Services of type LoadBalancer (Cilium LB IPAM), e.g.
+    # [{name: default, cidrs: [192.168.1.192/27]}] or
+    # [{name: dmz, start: 192.168.1.200, stop: 192.168.1.220, service_selector: {matchLabels: {zone: dmz}}}]
+    loadbalancer_pools: []
+    host_firewall: false             # policies for the nodes themselves
+    policy_enforcement: default      # default | always | never
+    bandwidth_manager: false         # kubernetes.io/egress-bandwidth with EDT
+    prometheus_metrics: true         # agent :9962, operator :9963, hubble :9965
+    operator_replicas: 0             # 0 = 2 with three control-plane nodes, else 1
+    debug: false
+    # Cilium objects applied after the install (cilium.io YAML objects):
+    # CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy, CiliumBGPClusterConfig,
+    # CiliumBGPPeerConfig, CiliumBGPAdvertisement, CiliumL2AnnouncementPolicy, ...
+    resources: []
+    # Anything else: merged as-is into the values of Cilium's Helm chart
+    # (the chart of the pinned Cilium version is in the bundle).
+    values: {}
+
+# GitOps: the cluster follows a Git repository (optional).
+#   none - nothing is installed
+#   flux - Flux: source, kustomize, helm and notification controllers
+gitops:
+  provider: none
+  flux:
+    # The repository the cluster follows: a GitRepository "cluster" and a
+    # Kustomization "cluster" in flux-system. url "" = install Flux only and
+    # add your own sources later (console, kubectl or resources below).
+    # Air-gapped: the Git server has to be reachable from the cluster.
+    repository:
+      url: ""                  # ssh://git@git.example.eu/platform/cluster.git or https://git.example.eu/platform/cluster.git
+      branch: main
+      path: ./clusters/lab     # directory in the repository to apply
+      interval: 5m             # how often Flux looks for new commits
+      prune: true              # delete what is removed from the repository
+      # Secret in flux-system with the credentials (identity + known_hosts for
+      # ssh, username + password or bearerToken for https, ca.crt for your own
+      # CA). You create it; "" = a public or anonymous repository.
+      secret_ref: ""
+    log_level: info            # info | debug | error
+    # Extra Flux objects (toolkit.fluxcd.io YAML): GitRepository, Kustomization,
+    # HelmRepository, HelmRelease, Provider, Alert, Receiver, ...
+    resources: []
 
 identity:
   # The first cluster-admin (a Dex local user). Its password is generated

@@ -3,7 +3,7 @@ sk8s_addons_dir: /etc/sk8s/addons
 sk8s_kubectl: kubectl --kubeconfig /etc/kubernetes/admin.conf
 # Order matters: CNI and policies first, then storage, router, identity,
 # console and the autoscaler.
-sk8s_addons: "{{ (['10-kube-router.yaml'] if not sk8s_calico else []) + sk8s_addons_common }}"
+sk8s_addons: "{{ (['10-kube-router.yaml'] if cni.plugin == 'kube-router' else []) + sk8s_addons_common }}"
 sk8s_addons_common:
   - 05-image-policy.yaml
   - 20-metrics-server.yaml
@@ -26,7 +26,7 @@ sk8s_updater_volume: 60Gi
 # marked unmanaged in the ClusterVersion.
 sk8s_components:
   - {name: image-policy, file: 05-image-policy.yaml, version: sovereign-k8s}
-  - {name: network, file: 10-kube-router.yaml, version: kube-router, when_calico: false}
+  - {name: network, file: 10-kube-router.yaml, version: kube-router, when_cni: kube-router}
   - {name: metrics-server, file: 20-metrics-server.yaml, version: metrics-server}
   - {name: storage, file: 25-local-path.yaml, version: local-path}
   - {name: ingress, file: 30-traefik.yaml, version: traefik}

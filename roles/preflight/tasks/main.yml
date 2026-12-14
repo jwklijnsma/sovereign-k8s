@@ -76,6 +76,45 @@
       Calico's eBPF dataplane loads its programs into the kernel of every node; LXC nodes share the
       Proxmox host's kernel. Use VMs for the Kubernetes nodes, or cni.calico.dataplane iptables or nftables.
 
+- name: Check the pod network
+  ansible.builtin.assert:
+    that: cni.plugin in ['kube-router', 'calico', 'cilium']
+    fail_msg: "cluster.yml: cni.plugin is kube-router, calico or cilium (not {{ cni.plugin }})."
+
+- name: Check the Cilium options
+  when: sk8s_cilium | bool
+  block:
+    - name: The cni.cilium section is there
+      ansible.builtin.assert:
+        that: cni.cilium is defined and cni.cilium.hubble is defined
+        fail_msg: >-
+          cluster.yml has cni.plugin: cilium but no cni.cilium section. Copy it from
+          group_vars/all/cluster.yml of this version (docs/configuration/networking.md).
+    - name: Values
+      ansible.builtin.assert:
+        that:
+          - cni.cilium.routing in ['tunnel', 'native']
+          - cni.cilium.tunnel_protocol in ['vxlan', 'geneve']
+          - cni.cilium.ipam in ['kubernetes', 'cluster-pool']
+          - cni.cilium.encryption in ['none', 'wireguard']
+          - cni.cilium.policy_enforcement in ['default', 'always', 'never']
+          - (cni.cilium.cluster_pool_mask_size | int) > (kubernetes.pod_cidr.split('/')[1] | int)
+          - cni.cilium.loadbalancer_pools | rejectattr('name', 'defined') | list | length == 0
+          - not (cni.cilium.hubble.relay | bool) or (cni.cilium.hubble.enabled | bool)
+        fail_msg: >-
+          cluster.yml, cni.cilium: routing is tunnel or native; tunnel_protocol vxlan or geneve; ipam
+          kubernetes or cluster-pool (cluster_pool_mask_size smaller blocks than kubernetes.pod_cidr);
+          encryption none or wireguard; policy_enforcement default, always or never; every
+          loadbalancer_pools entry needs a name; hubble.relay needs hubble.enabled.
+    # Cilium is eBPF only: its programs go into the kernel of the node.
+    - name: Cilium needs VM nodes
+      ansible.builtin.assert:
+        that: sk8s_vms | selectattr('type', 'equalto', 'lxc') | rejectattr('role', 'equalto', 'registry') | list | length == 0
+        fail_msg: >-
+          Cilium loads eBPF programs into the kernel of every node; LXC nodes share the Proxmox
+          host's kernel. Use VMs for the Kubernetes nodes (the registry may stay an LXC container),
+          or kube-router or Calico with iptables/nftables.
+
 - name: Make the state directories (keys, certificates, secrets)
   ansible.builtin.file:
     path: "{{ item }}"
@@ -145,6 +184,56 @@
       before manifest/sign/pack) or use guest.type: vm.
     quiet: true
   when: sk8s_lxc | bool
+
+- name: Is Helm in the bundle (it renders Cilium's chart)?
+  ansible.builtin.stat:
+    path: "{{ bundle_dir }}/bin/helm"
+  register: _helm
+  when: sk8s_cilium | bool
+
+- name: Does the bundle have Cilium?
+  ansible.builtin.assert:
+    that:
+      - sk8s_manifest.images['cilium'] is defined
+      - sk8s_manifest.images['cilium-operator'] is defined
+      - sk8s_manifest.images['hubble-relay'] is defined
+      - _helm.stat.exists
+    fail_msg: >-
+      cluster.yml asks for Cilium, but bundle {{ sk8s_manifest.bundle_version | default('?') }} was
+      built without it (no cilium images or no bin/helm). Build a new bundle with this version of
+      sovereign-k8s (bundle/build.sh all) or use cni.plugin: kube-router or calico.
+    quiet: true
+  when: sk8s_cilium | bool
+
+- name: Check the GitOps option
+  ansible.builtin.assert:
+    that:
+      - sk8s_gitops in ['none', 'flux']
+      - not (sk8s_flux | bool) or ((gitops.flux | default({})).repository is defined)
+      - not (sk8s_flux | bool) or ((gitops.flux.log_level | default('info')) in ['info', 'debug', 'error'])
+      - not (sk8s_flux | bool) or not gitops.flux.repository.url or (gitops.flux.repository.url is match('^(ssh|https|http)://'))
+    fail_msg: >-
+      cluster.yml: gitops.provider is none or flux; with flux, gitops.flux.repository must be there
+      (url "" = install only), its url starts with ssh://, https:// or http://, and log_level is
+      info, debug or error. See docs/configuration/gitops.md.
+
+- name: Are Flux's manifests in the bundle?
+  ansible.builtin.stat:
+    path: "{{ bundle_dir }}/manifests/flux/flux.yaml"
+  register: _fluxyaml
+  when: sk8s_flux | bool
+
+- name: Does the bundle have Flux?
+  ansible.builtin.assert:
+    that:
+      - sk8s_flux_controllers | map('regex_replace', '^', 'flux-') | difference(sk8s_manifest.images.keys() | list) | length == 0
+      - _fluxyaml.stat.exists
+    fail_msg: >-
+      cluster.yml asks for Flux, but bundle {{ sk8s_manifest.bundle_version | default('?') }} was built
+      without it. Build a new bundle with this version of sovereign-k8s (bundle/build.sh all) or set
+      gitops.provider: none.
+    quiet: true
+  when: sk8s_flux | bool
 
 - name: SSH key for the cluster VMs
   ansible.builtin.command:
