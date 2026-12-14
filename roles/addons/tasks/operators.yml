@@ -42,6 +42,7 @@
     patterns: package.yaml
     recurse: true
   delegate_to: localhost
+  become: false  # the installer host / the in-cluster updater: no sudo
   register: _packages
 
 - name: Catalog directory
