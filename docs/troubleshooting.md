@@ -56,6 +56,26 @@ Use image names that start with `registry.<cluster>.<domain>:5000/`.
 kubectl get validatingadmissionpolicies
 ```
 
+## Cilium: pods have no network, or a policy drops traffic
+
+```bash
+kubectl -n kube-system get pods -l k8s-app=cilium -o wide
+kubectl -n kube-system exec ds/cilium -- cilium-dbg status --brief
+kubectl -n kube-system exec ds/cilium -- cilium-dbg status          # KubeProxyReplacement, routing, encryption, IPAM
+kubectl -n kube-system exec ds/cilium -- hubble observe --verdict DROPPED --last 50
+kubectl -n kube-system logs deploy/cilium-operator | tail -50
+```
+
+- **`cilium` pods crash with a clang error**: the agent compiles its BPF programs on the node.
+  The agent image carries Debian's clang of the LLVM version Cilium pins; a bundle built from
+  an older checkout of sovereign-k8s than the Cilium version it carries can miss it. Rebuild
+  the bundle.
+- **No Cilium CRDs** (`no matches for kind CiliumLoadBalancerIPPool`): the Cilium operator
+  registers them when it starts. Look at `deploy/cilium-operator` first.
+- **Pods on different nodes can't reach each other** with `routing: native`: the nodes must
+  share one L2 network (`auto_direct_node_routes`), or your routers must know the pod CIDR
+  (`bgp: true` and a `CiliumBGPClusterConfig`). Otherwise use `routing: tunnel`.
+
 ## Calico: pods have no network, or nodes don't peer
 
 ```bash

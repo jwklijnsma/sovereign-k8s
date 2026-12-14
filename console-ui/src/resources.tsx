@@ -7,7 +7,7 @@ import { nodeRoles, nodeStatus, podStatus, ready, restarts, subjectList } from "
 export type Column = { title: string; cell: (o: any) => ReactNode; sort?: (o: any) => string | number };
 export type Res = {
   key: string; title: string; kind: string; g?: string; v: string; plural: string;
-  ns?: boolean; scale?: boolean; calico?: boolean; abbr: string; cols: Column[];
+  ns?: boolean; scale?: boolean; calico?: boolean; cilium?: boolean; abbr: string; cols: Column[];
 };
 
 export const cond = (o: any, type: string): string => (o?.status?.conditions || []).find((c: any) => c.type === type)?.status || "Unknown";
@@ -18,6 +18,14 @@ const labels = (m?: Record<string, string>) =>
     <LabelGroup numLabels={3}>{Object.entries(m).map(([k, v]) => <Label key={k} isCompact variant="outline">{v ? `${k}=${v}` : k}</Label>)}</LabelGroup>
   ) : "-";
 const lines = (xs: string[]) => (xs.length ? xs.map((x) => <div key={x}>{x}</div>) : "-");
+// "2 ingress, 1 egress" for a Cilium policy (spec, or several in specs).
+export const ciliumRules = (o: any): string => {
+  const specs: any[] = [...(o?.spec ? [o.spec] : []), ...(o?.specs || [])];
+  const count = (keys: string[]) => specs.reduce((n, sp) => n + keys.reduce((m, k) => m + (sp?.[k] || []).length, 0), 0);
+  const parts = [[count(["ingress", "ingressDeny"]), "ingress"], [count(["egress", "egressDeny"]), "egress"]]
+    .filter(([n]) => (n as number) > 0).map(([n, what]) => `${n} ${what}`);
+  return parts.join(", ") || "-";
+};
 const of = (a: number, b: number) => `${a} of ${b}`;
 
 const defs: Omit<Res, "key">[] = [
@@ -112,6 +120,25 @@ const defs: Omit<Res, "key">[] = [
   { title: "Felix configuration", kind: "FelixConfiguration", g: "crd.projectcalico.org", v: "v1", plural: "felixconfigurations", calico: true, abbr: "FC", cols: [
     { title: "Dataplane", cell: (o) => (o.spec.bpfEnabled ? "eBPF" : o.spec.nftablesMode === "Enabled" ? "nftables" : "iptables") },
     { title: "WireGuard", cell: (o) => (o.spec.wireguardEnabled ? "On" : "Off") }, { title: "Log", cell: (o) => o.spec.logSeverityScreen || "" }] },
+  { title: "Cilium network policies", kind: "CiliumNetworkPolicy", g: "cilium.io", v: "v2", plural: "ciliumnetworkpolicies", ns: true, cilium: true, abbr: "CNP", cols: [
+    { title: "Endpoints", cell: (o) => mono(JSON.stringify((o.spec?.endpointSelector || o.specs?.[0]?.endpointSelector || {}).matchLabels || {})) },
+    { title: "Rules", cell: (o) => ciliumRules(o) }] },
+  { title: "Cilium clusterwide policies", kind: "CiliumClusterwideNetworkPolicy", g: "cilium.io", v: "v2", plural: "ciliumclusterwidenetworkpolicies", cilium: true, abbr: "CCNP", cols: [
+    { title: "Applies to", cell: (o) => (o.spec?.nodeSelector ? "Nodes" : "Pods") }, { title: "Rules", cell: (o) => ciliumRules(o) }] },
+  { title: "LoadBalancer IP pools", kind: "CiliumLoadBalancerIPPool", g: "cilium.io", v: "v2", plural: "ciliumloadbalancerippools", cilium: true, abbr: "LB", cols: [
+    { title: "Addresses", cell: (o) => mono((o.spec?.blocks || []).map((b: any) => b.cidr || `${b.start}-${b.stop || b.start}`).join(", ")) },
+    { title: "Disabled", cell: (o) => (o.spec?.disabled ? "Yes" : "") },
+    { title: "Free", cell: (o) => (o.status?.conditions || []).find((c: any) => c.type === "cilium.io/IPsAvailable")?.message ?? "" }] },
+  { title: "Cilium nodes", kind: "CiliumNode", g: "cilium.io", v: "v2", plural: "ciliumnodes", cilium: true, abbr: "CN", cols: [
+    { title: "Address", cell: (o) => mono((o.spec?.addresses || []).find((a: any) => a.type === "InternalIP")?.ip || "") },
+    { title: "Pod CIDRs", cell: (o) => mono((o.spec?.ipam?.podCIDRs || []).join(", ")) },
+    { title: "Encryption key", cell: (o) => (o.spec?.encryption?.key ? `#${o.spec.encryption.key}` : "") }] },
+  { title: "BGP cluster configs", kind: "CiliumBGPClusterConfig", g: "cilium.io", v: "v2", plural: "ciliumbgpclusterconfigs", cilium: true, abbr: "BGP", cols: [
+    { title: "Instances", cell: (o) => (o.spec?.bgpInstances || []).map((i: any) => `${i.name} (AS ${i.localASN ?? "?"})`).join(", ") },
+    { title: "Peers", cell: (o) => (o.spec?.bgpInstances || []).reduce((n: number, i: any) => n + (i.peers || []).length, 0) }] },
+  { title: "L2 announcement policies", kind: "CiliumL2AnnouncementPolicy", g: "cilium.io", v: "v2alpha1", plural: "ciliuml2announcementpolicies", cilium: true, abbr: "L2", cols: [
+    { title: "Announces", cell: (o) => [o.spec?.loadBalancerIPs && "LoadBalancer IPs", o.spec?.externalIPs && "External IPs"].filter(Boolean).join(", ") || "-" },
+    { title: "Interfaces", cell: (o) => (o.spec?.interfaces || []).join(", ") || "all" }] },
   { title: "ClusterOperators", kind: "ClusterOperator", g: "config.sk8s.io", v: "v1", plural: "clusteroperators", abbr: "CO", cols: [
     { title: "Version", cell: (o) => (o.status?.versions || [])[0]?.version || "-" },
     { title: "Available", cell: (o) => <StatusLabel status={condText(o, "Available", "Available", "Unavailable")} /> },
@@ -136,7 +163,8 @@ const defs: Omit<Res, "key">[] = [
 const keys = ["pods", "deployments", "statefulsets", "daemonsets", "jobs", "cronjobs", "services", "ingresses", "networkpolicies", "pvcs", "pvs",
   "storageclasses", "configmaps", "secrets", "nodes", "nodepools", "rolebindings", "clusterrolebindings", "roles", "clusterroles", "serviceaccounts",
   "resourcequotas", "limitranges", "crds", "ippools", "globalnetworkpolicies", "calicopolicies", "globalnetworksets", "hostendpoints", "bgppeers",
-  "bgpconfigurations", "felixconfigurations", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
+  "bgpconfigurations", "felixconfigurations", "ciliumnetworkpolicies", "ciliumclusterwidepolicies", "ciliumlbpools", "ciliumnodes",
+  "ciliumbgpclusterconfigs", "ciliuml2policies", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
   "packagemanifests", "events"];
 export const R: Record<string, Res> = Object.fromEntries(defs.map((d, i) => [keys[i], { ...d, key: keys[i] }]));
 

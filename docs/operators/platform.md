@@ -27,7 +27,7 @@ console                      0.9.0     True        False         False      2d
 
 | ClusterOperator | What | Managed by |
 |---|---|---|
-| `network` | kube-router, or Calico | operator (kube-router); installer (Calico, health only) |
+| `network` | kube-router, Calico or Cilium | operator (kube-router); installer (Calico and Cilium, health only) |
 | `dns` | CoreDNS | kubeadm (health only) |
 | `etcd`, `kube-apiserver`, `kube-controller-manager`, `kube-scheduler` | control plane static pods | kubeadm (health only) |
 | `image-policy` | admission policies: EU registry only, signed images | operator |

@@ -282,7 +282,7 @@ A second pass over the changes above found four more problems, now fixed and tes
 |---|---|
 | `gofmt`, `go vet ./...`, `go test -race -count=1 ./...` | pass |
 | `ansible-playbook site.yml destroy.yml --syntax-check`, `ansible-lint --offline` (production profile) | pass |
-| Template renders: default, Calico, LXC | pass |
+| Template renders: default, Calico, Cilium, LXC | pass |
 | `tests/check_security.py` on all three renders | pass |
 | `tests/bundle-roundtrip.sh` (including the 8 crafted archives) | pass |
 | `tests/check_renovate.py`, shellcheck | pass |

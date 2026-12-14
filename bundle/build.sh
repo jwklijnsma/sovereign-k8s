@@ -94,6 +94,8 @@ step_sources() {
   fetch local-path https://github.com/rancher/local-path-provisioner "$LOCAL_PATH_VERSION"
   fetch calico https://github.com/projectcalico/calico "$CALICO_VERSION"
   fetch cloudnative-pg https://github.com/cloudnative-pg/cloudnative-pg "$CNPG_VERSION"
+  fetch cilium https://github.com/cilium/cilium "$CILIUM_VERSION"
+  fetch helm https://github.com/helm/helm "$HELM_VERSION"
   # BIRD and libbpf: exactly the versions this Calico release was tested with.
   local bird libbpf
   bird=$(sed -nE 's/^BIRD_VERSION=.*-g([0-9a-f]+)$/\1/p' "$SRC/calico/metadata.mk")
@@ -168,6 +170,61 @@ build_calico() {
   cp "$C/LICENSE.md" "$CB/LICENSE"
 }
 
+# The LLVM major version this Cilium release compiles its BPF programs with
+# (Cilium's runtime image pins it); the agent image gets Debian's clang of
+# that version.
+cilium_llvm() {
+  local v
+  v=$(sed -nE 's/^ARG CILIUM_LLVM_IMAGE=.*cilium-llvm:([0-9]+)\..*/\1/p' "$SRC/cilium/images/runtime/Dockerfile")
+  [ -n "$v" ] || die "cannot read the LLVM version from cilium/images/runtime/Dockerfile"
+  echo "$v"
+}
+
+# Cilium: the agent with its tools (cilium-dbg, cilium-health, bugtool,
+# hubble, cilium-mount, cilium-sysctlfix, the CNI plugin) and the BPF sources
+# it compiles on the node, the generic operator and hubble-relay. Built with
+# Cilium's own Makefiles (vendored modules, nothing is downloaded), run
+# natively instead of in Cilium's build containers. Envoy (L7 policy, Gateway
+# API, ingress) is a separate Bazel build and is not included.
+build_cilium() {
+  local B=$1 C="$SRC/cilium" CB="$W/cilium"
+  rm -rf "${CB:?}"
+  mkdir -p "$CB/agent/cni" "$CB/agent/home/cilium" "$CB/operator" "$CB/relay"
+  local mk=(make -s -C "$C" GOARCH=amd64 PKG_BUILD=1)
+  "${mk[@]}" build-container
+  "${mk[@]}" DESTDIR="$CB/agent" install-container-binary
+  "${mk[@]}" build-container-operator-generic
+  "${mk[@]}" DESTDIR="$CB/operator" install-container-binary-operator-generic
+  "${mk[@]}" build-container-hubble-relay
+  make -s -C "$C/hubble-relay" GOARCH=amd64 DESTDIR="$CB/relay" install-binary
+  local f
+  for f in "$CB/agent/usr/bin/cilium-agent" "$CB/agent/usr/bin/cilium-dbg" "$CB/agent/opt/cni/bin/cilium-cni" \
+           "$CB/agent/var/lib/cilium/bpf" "$CB/operator/usr/bin/cilium-operator-generic" "$CB/relay/usr/bin/hubble-relay"; do
+    [ -e "$f" ] || die "Cilium $CILIUM_VERSION did not produce ${f#"$CB"/}"
+  done
+  # What Cilium's Dockerfile adds next to the binaries.
+  cp "$C/images/cilium/init-container.sh" "$C/plugins/cilium-cni/install-plugin.sh" "$C/plugins/cilium-cni/cni-uninstall.sh" "$CB/agent/"
+  chmod 0755 "$CB/agent"/*.sh
+  cp "$OUT/cni/loopback" "$CB/agent/cni/loopback"
+  cp "$C/LICENSE" "$CB/agent/LICENSE.all"
+  cp "$C/LICENSE" "$CB/LICENSE"
+  # Helm, and Cilium's chart for this tag: rendered on site with "helm
+  # template" (no cluster access, no repository), images from the cluster
+  # registry. Render it once here, so a chart that no longer accepts the
+  # values sovereign-k8s sets fails the build, not the deploy.
+  (cd "$SRC/helm" && go build -ldflags "-s -w -buildid= -X helm.sh/helm/v4/internal/version.version=$HELM_VERSION" -o "$B/helm" ./cmd/helm)
+  rm -rf "${OUT:?}/manifests/cilium"
+  mkdir -p "$OUT/manifests/cilium"
+  cp -rL "$C/install/kubernetes/cilium" "$OUT/manifests/cilium/chart"
+  HELM_CACHE_HOME="$W/helm/cache" HELM_CONFIG_HOME="$W/helm/config" HELM_DATA_HOME="$W/helm/data" \
+    "$B/helm" template cilium "$OUT/manifests/cilium/chart" --namespace kube-system --kube-version "$KUBERNETES_VERSION" \
+      --values "$here/cilium-values-check.yaml" > "$CB/rendered.yaml" \
+    || die "Cilium's chart $CILIUM_VERSION does not render with bundle/cilium-values-check.yaml"
+  if grep -E '^\s*-?\s*image:' "$CB/rendered.yaml" | grep -v 'registry.sk8s.invalid:5000/'; then
+    die "the rendered Cilium chart still points at a public registry (see above)"
+  fi
+}
+
 step_binaries() {
   log "Binaries"
   PATH="$(gobin):$PATH"
@@ -205,11 +262,12 @@ step_binaries() {
   (cd "$SRC/regclient" && go build -ldflags "$ld" -o "$B/regctl" ./cmd/regctl)
   (cd "$SRC/local-path" && go build -ldflags "$ld -X main.VERSION=$LOCAL_PATH_VERSION" -o "$B/local-path-provisioner" .)
   build_calico "$B"
+  build_cilium "$B"
   (cd "$SRC/cloudnative-pg" && CGO_ENABLED=0 go build -ldflags "$ld -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildVersion=${CNPG_VERSION#v} -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildCommit=$(git rev-parse --short HEAD)" \
      -o "$B/cnpg-manager" ./cmd/manager)
   (cd "$repo" && for c in sk8s-console sk8s-autoscaler sk8s-operator sk8s-updater; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
 
-  for f in kubeadm kubelet kubectl containerd containerd-shim-runc-v2 ctr runc crictl registry regctl calicoctl; do cp "$B/$f" "$OUT/bin/"; done
+  for f in kubeadm kubelet kubectl containerd containerd-shim-runc-v2 ctr runc crictl registry regctl calicoctl helm; do cp "$B/$f" "$OUT/bin/"; done
 }
 
 rootfs() { # rootfs OUT.tar PACKAGES [HOOK] - a minimal Debian from the EU mirror
@@ -229,6 +287,13 @@ step_base() {
   # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
   rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64" \
     'rm -f "$1/etc/service"'
+  # cilium-agent: iproute2, iptables and kmod like upstream's runtime image,
+  # plus clang/llc (it compiles its BPF programs on the node) and bpftool.
+  local llvm; llvm=$(cilium_llvm)
+  # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
+  rootfs "$W/base/base-cilium.tar" "ca-certificates,tzdata,bash,iproute2,iptables,ipset,kmod,libatomic1,procps,bpftool,clang-$llvm,llvm-$llvm" \
+    'for t in clang llc; do ln -sf "/usr/lib/llvm-'"$llvm"'/bin/$t" "$1/usr/local/bin/$t"; done' \
+    || die "no Debian base for cilium-agent: Cilium $CILIUM_VERSION wants LLVM $llvm (clang-$llvm, llvm-$llvm in $DEBIAN_SUITE or its backports)"
   local env='ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
   # PostgreSQL for CloudNativePG: postgres runs as uid/gid 26 (the CNPG default).
   # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
@@ -241,6 +306,7 @@ step_base() {
   docker import -c "$env" "$W/base/base-net.tar" "$IMG_PREFIX/base-net:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-calico.tar" "$IMG_PREFIX/base-calico:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-postgres.tar" "$IMG_PREFIX/base-postgres:$BASE_TAG" >/dev/null
+  docker import -c "$env" "$W/base/base-cilium.tar" "$IMG_PREFIX/base-cilium:$BASE_TAG" >/dev/null
   # sk8s-updater: runs the installer (Ansible) inside the cluster; its pods
   # also serve as the node shells (nsenter from util-linux).
   rootfs "$W/base/base-updater.tar" "ca-certificates,tzdata,ansible-core,python3,openssl,util-linux,coreutils,tar,gzip,procps"
@@ -325,6 +391,17 @@ step_images() {
   image calico-cni-plugins calico/third-party-cni-plugins "$CALICO_VERSION" scratch 0 /usr/local/bin/install-cni-plugins \
     "$OUT/cni/host-local:/plugins/host-local" "$OUT/cni/portmap:/plugins/portmap" "$OUT/cni/loopback:/plugins/loopback" \
     "$OUT/cni/tuning:/plugins/tuning" "$OUT/cni/bandwidth:/plugins/bandwidth" "$CB/install-cni-plugins"
+  # Cilium (same layout as upstream's images; the agent on a Debian base with clang)
+  local LB="$W/cilium"
+  IMAGE_EXTRA=$'ENV HUBBLE_SERVER=unix:///var/run/cilium/hubble.sock INITSYSTEM=SYSTEMD\nWORKDIR /home/cilium' \
+  image cilium cilium/cilium "$CILIUM_VERSION" base-cilium 0 cmd:/usr/bin/cilium-dbg "$LB/agent:/"
+  # The chart starts both by name: /usr/bin has to be in PATH.
+  IMAGE_EXTRA='ENV PATH=/usr/bin:/usr/local/bin' \
+  image cilium-operator cilium/operator-generic "$CILIUM_VERSION" scratch 0 "" \
+    "$LB/operator/usr/bin/cilium-operator-generic:/usr/bin/cilium-operator-generic" "$LB/LICENSE:/LICENSE.all"
+  IMAGE_EXTRA=$'ENV PATH=/usr/bin:/usr/local/bin GOPS_CONFIG_DIR=/tmp\nWORKDIR /tmp\nCMD ["serve"]' \
+  image hubble-relay cilium/hubble-relay "$CILIUM_VERSION" scratch 65532:65532 /usr/bin/hubble-relay \
+    "$LB/relay/usr/bin/hubble-relay:/usr/bin/hubble-relay" "$LB/LICENSE:/LICENSE.all"
   image sk8s-console sk8s/console "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-console "$B/sk8s-console"
   image sk8s-autoscaler sk8s/autoscaler "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-autoscaler "$B/sk8s-autoscaler"
   image sk8s-operator sk8s/operator "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-operator "$B/sk8s-operator"

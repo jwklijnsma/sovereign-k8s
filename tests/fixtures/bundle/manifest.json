@@ -9,7 +9,9 @@
   "versions": {
     "kubernetes": "v1.37.4",
     "calico": "v3.33.1",
-    "cnpg": "v1.31.0"
+    "cnpg": "v1.31.0",
+    "cilium": "v1.20.5",
+    "helm": "v4.3.3"
   },
   "os_image": {
     "file": "debian-13-genericcloud-amd64.qcow2"
@@ -148,6 +150,24 @@
       "repo": "sk8s/updater",
       "tag": "0.1.0",
       "file": "sk8s-updater.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "cilium": {
+      "repo": "cilium/cilium",
+      "tag": "v1.20.5",
+      "file": "cilium.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "cilium-operator": {
+      "repo": "cilium/operator-generic",
+      "tag": "v1.20.5",
+      "file": "cilium-operator.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "hubble-relay": {
+      "repo": "cilium/hubble-relay",
+      "tag": "v1.20.5",
+      "file": "hubble-relay.tar",
       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     }
   }
