@@ -109,6 +109,12 @@ flowchart LR
 5. Then it re-encrypts the Secrets, saves the installer state (PKI, generated secrets; never the
    SSH key) in `sk8s-system/sk8s-installer-state`, and updates itself.
 
+The updater and the registry VM reach each other by address, not only by name: the updater
+pod gets the registry's IP as a host alias, the registry VM gets the apps VIP with
+`curl --resolve`. A DNS wildcard for your domain (one record for `*.<domain>` pointing at a
+reverse proxy, say) therefore cannot send them elsewhere. For people and the EU builder, give
+the cluster names real DNS records (`api.`, `*.apps.` and `registry.<cluster>.<domain>`).
+
 What still needs the installer host (root on Proxmox): the first deploy, new or rebuilt
 templates (`./sk8s.sh rebuild-template`), Proxmox users and pools. After an update from the
 console, a later `./sk8s.sh deploy` there uses its own state again; PKI renewals made in the
