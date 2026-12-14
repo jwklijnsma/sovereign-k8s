@@ -305,6 +305,20 @@ func TestStepRunsTheAskedForUpdate(t *testing.T) {
 	if len(run.calls) != 3 || kube.Str(f.get(cmPath+UpdateConfigMap), "data.state") != "Completed" {
 		t.Fatalf("retry: %v", run.calls)
 	}
+	// A failure is cleared once the cluster runs another release.
+	run.err = errors.New("boom")
+	cv(f, "2026.12.14-abc", "t5")
+	f.put(cmPath+"sk8s-release", kube.Object{"data": map[string]any{"version": "2026.12.13-old"}})
+	_ = u.Step(ctx)
+	if kube.Str(f.get(cmPath+UpdateConfigMap), "data.state") != "Failed" {
+		t.Fatal("expected a failure first")
+	}
+	run.err = nil
+	f.put(cmPath+"sk8s-release", kube.Object{"data": map[string]any{"version": "2026.12.15-installed-by-hand"}})
+	_ = u.Step(ctx)
+	if st := kube.Str(f.get(cmPath+UpdateConfigMap), "data.state"); st != "Idle" {
+		t.Fatalf("a failure from an older release must clear, state %q", st)
+	}
 	// A restart in the middle of an update is reported as a failure.
 	u.set(func(s *Status) { s.State = "Running" })
 	u2 := &Updater{Data: u.Data, Now: u.Now}
