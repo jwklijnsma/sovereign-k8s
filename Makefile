@@ -28,6 +28,8 @@ lint:
 render:
 	ansible-playbook tests/render-templates.yml
 	EXPECT_CALICO=1 RENDER_OUT=/tmp/sk8s-render-calico ansible-playbook tests/render-templates.yml -e @tests/render-calico.yml
+	EXPECT_CILIUM=1 RENDER_OUT=/tmp/sk8s-render-cilium ansible-playbook tests/render-templates.yml -e @tests/render-cilium.yml
+	EXPECT_FLUX=1 RENDER_OUT=/tmp/sk8s-render-flux ansible-playbook tests/render-templates.yml -e @tests/render-flux.yml
 	EXPECT_LXC=1 RENDER_OUT=/tmp/sk8s-render-lxc ansible-playbook tests/render-templates.yml -e @tests/render-lxc.yml
 bundle-test:
 	bash tests/bundle-roundtrip.sh

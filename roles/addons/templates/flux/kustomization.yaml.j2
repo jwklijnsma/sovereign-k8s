@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+{% if sk8s_flux | default(false) | bool %}
+# Flux's own install manifests (from the bundle, built from the controllers'
+# sources), with images from the cluster registry.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - upstream.yaml
+images:
+{% for c in sk8s_flux_controllers %}
+  - name: ghcr.io/fluxcd/{{ c }}
+    newName: {{ sk8s_registry }}/{{ sk8s_manifest.images['flux-' ~ c].repo }}
+    newTag: "{{ sk8s_manifest.images['flux-' ~ c].tag }}"
+{% endfor %}
+patches:
+{% for c in sk8s_flux_controllers %}
+  - target: {group: apps, version: v1, kind: Deployment, name: {{ c }}, namespace: flux-system}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --log-level={{ gitops.flux.log_level | default('info') }}
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+{% endfor %}
+{% else %}
+# gitops.provider is {{ sk8s_gitops | default('none') }}: not used.
+{% endif %}

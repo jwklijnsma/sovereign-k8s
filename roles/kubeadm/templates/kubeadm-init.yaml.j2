@@ -13,7 +13,7 @@ nodeRegistration:
     - name: node-ip
       value: {{ ansible_host }}
 {% if not sk8s_kube_proxy %}
-# {{ 'kube-router' if not sk8s_calico else "Calico's eBPF dataplane" }} is the service proxy; no kube-proxy.
+# {{ 'Cilium (eBPF)' if sk8s_cilium | default(false) else ('kube-router' if not sk8s_calico else "Calico's eBPF dataplane") }} is the service proxy; no kube-proxy.
 skipPhases:
   - addon/kube-proxy
 {% endif %}
@@ -111,8 +111,8 @@ tlsMinVersion: VersionTLS12
 ---
 apiVersion: kubeproxy.config.k8s.io/v1alpha1
 kind: KubeProxyConfiguration
-# Same packet-filter backend as Calico's dataplane.
-mode: {{ cni.calico.dataplane }}
+# Same packet-filter backend as Calico's dataplane (iptables next to Cilium).
+mode: {{ sk8s_kube_proxy_mode }}
 clusterCIDR: {{ kubernetes.pod_cidr }}
 metricsBindAddress: 0.0.0.0:10249
 {% if sk8s_lxc | bool %}

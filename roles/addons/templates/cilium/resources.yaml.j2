@@ -1,0 +1,42 @@
+# {{ ansible_managed }}
+{% if sk8s_cilium | default(false) | bool %}
+# Cilium objects from cluster.yml: LoadBalancer pools (cni.cilium.loadbalancer_pools)
+# and everything in cni.cilium.resources.
+{% for p in cni.cilium.loadbalancer_pools %}
+---
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: {{ p.name }}
+spec:
+  blocks:
+{% for c in p.cidrs | default([]) %}
+    - cidr: {{ c | to_json }}
+{% endfor %}
+{% if p.start is defined %}
+    - start: {{ p.start | to_json }}
+      stop: {{ p.stop | default(p.start) | to_json }}
+{% endif %}
+{% if p.service_selector is defined %}
+  serviceSelector: {{ p.service_selector | to_json }}
+{% endif %}
+{% endfor %}
+{% for r in cni.cilium.resources %}
+---
+{{ r | to_nice_yaml(indent=2) }}
+{% endfor %}
+---
+# So this file is never empty.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sk8s-cilium-settings
+  namespace: kube-system
+  labels: {app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  routing: {{ cni.cilium.routing | to_json }}
+  kubeProxyReplacement: {{ (cni.cilium.kube_proxy_replacement | bool) | string | lower | to_json }}
+  encryption: {{ cni.cilium.encryption | to_json }}
+{% else %}
+# cni.plugin is {{ cni.plugin }}: not used.
+{% endif %}

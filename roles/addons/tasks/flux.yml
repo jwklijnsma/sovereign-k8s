@@ -1,0 +1,49 @@
+---
+# Flux: its own install manifests from the bundle (built on the EU builder
+# from the controllers' sources) + a kustomize overlay for the images, then
+# the repository this cluster follows.
+- name: Flux directory
+  ansible.builtin.file:
+    path: "{{ sk8s_addons_dir }}/flux"
+    state: directory
+    mode: "0700"
+
+- name: Flux's own manifests from the bundle
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/manifests/flux/flux.yaml"
+    dest: "{{ sk8s_addons_dir }}/flux/upstream.yaml"
+    mode: "0600"
+
+- name: Kustomization and the repository to follow
+  ansible.builtin.template:
+    src: "flux/{{ item }}.j2"
+    dest: "{{ sk8s_addons_dir }}/flux/{{ item }}"
+    mode: "0600"
+  loop:
+    - kustomization.yaml
+    - flux-config.yaml
+
+- name: Apply Flux (CRDs, RBAC, network policies, controllers)
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -k {{ sk8s_addons_dir }}/flux"
+  register: _flux
+  changed_when: "'serverside-applied' in _flux.stdout"
+
+- name: Wait for the Flux CRDs
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} wait --for condition=established --timeout=120s
+    crd/gitrepositories.source.toolkit.fluxcd.io crd/kustomizations.kustomize.toolkit.fluxcd.io
+    crd/helmreleases.helm.toolkit.fluxcd.io crd/helmrepositories.source.toolkit.fluxcd.io
+  changed_when: false
+
+- name: Wait for the Flux controllers
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n flux-system rollout status deployment/{{ item }} --timeout={{ rollout_timeout | default('20m') }}"
+  loop: "{{ sk8s_flux_controllers }}"
+  changed_when: false
+
+- name: The repository this cluster follows, and your Flux objects
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/flux/flux-config.yaml"
+  register: _fluxcfg
+  changed_when: "'serverside-applied' in _fluxcfg.stdout"
+  until: _fluxcfg.rc == 0
+  retries: 10
+  delay: 6

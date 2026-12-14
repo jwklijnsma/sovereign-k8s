@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+{% if sk8s_cilium | default(false) | bool %}
+# Values for Cilium's Helm chart {{ sk8s_cilium_image.tag }} (the chart is in the bundle):
+# cni.cilium in cluster.yml, with cni.cilium.values merged on top.
+{{ sk8s_cilium_values | to_nice_yaml(indent=2) }}
+{% else %}
+# cni.plugin is {{ cni.plugin }}: not used.
+{% endif %}

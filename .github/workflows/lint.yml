@@ -92,6 +92,14 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           RENDER_OUT="$RUNNER_TEMP/render-calico" EXPECT_CALICO=1 ansible-playbook tests/render-templates.yml -e @tests/render-calico.yml
+      - name: Render again with Cilium (native routing, WireGuard, Hubble relay, BGP, LB pools, every option)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          RENDER_OUT="$RUNNER_TEMP/render-cilium" EXPECT_CILIUM=1 ansible-playbook tests/render-templates.yml -e @tests/render-cilium.yml
+      - name: Render again with GitOps (Flux following a repository, Helm source and release)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          RENDER_OUT="$RUNNER_TEMP/render-flux" EXPECT_FLUX=1 ansible-playbook tests/render-templates.yml -e @tests/render-flux.yml
       - name: Render again with LXC container nodes (and a VM registry)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
@@ -101,6 +109,8 @@ jobs:
           . "$RUNNER_TEMP/venv/bin/activate"
           python3 tests/check_security.py "$RUNNER_TEMP/render"
           python3 tests/check_security.py "$RUNNER_TEMP/render-calico"
+          python3 tests/check_security.py "$RUNNER_TEMP/render-cilium"
+          python3 tests/check_security.py "$RUNNER_TEMP/render-flux"
           python3 tests/check_security.py "$RUNNER_TEMP/render-lxc" --lxc
       - name: Bundle signature round trip (sign, tamper, verify) and update agent
         run: |

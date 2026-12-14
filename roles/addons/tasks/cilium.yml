@@ -1,0 +1,101 @@
+---
+# Cilium: its own Helm chart from the bundle, rendered on this node with the
+# helm binary from the bundle (built from source like the rest; nothing is
+# fetched), applied with kubectl, then the Cilium objects from cluster.yml.
+- name: Cilium directory
+  ansible.builtin.file:
+    path: "{{ sk8s_addons_dir }}/cilium"
+    state: directory
+    mode: "0700"
+
+- name: Helm (renders the chart; it never talks to the cluster or the internet)
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/bin/helm"
+    dest: /usr/local/bin/helm
+    mode: "0755"
+
+- name: Remove the chart of an older bundle
+  ansible.builtin.file:
+    path: "{{ sk8s_addons_dir }}/cilium/chart"
+    state: absent
+  changed_when: false
+
+- name: Cilium's own chart from the bundle
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/manifests/cilium/chart"
+    dest: "{{ sk8s_addons_dir }}/cilium/"
+    mode: "0600"
+    directory_mode: "0700"
+  changed_when: false
+
+- name: Values and Cilium objects
+  ansible.builtin.template:
+    src: "cilium/{{ item }}.j2"
+    dest: "{{ sk8s_addons_dir }}/cilium/{{ item }}"
+    mode: "0600"
+  loop:
+    - values.yaml
+    - resources.yaml
+
+# Offline: the chart has no dependencies, and "template" needs no cluster.
+- name: Render the chart
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail &&
+      helm template cilium {{ sk8s_addons_dir }}/cilium/chart
+      --namespace kube-system
+      --kube-version {{ sk8s_k8s_version | quote }}
+      --values {{ sk8s_addons_dir }}/cilium/values.yaml
+      > {{ sk8s_addons_dir }}/cilium/cilium.yaml.new
+      && mv {{ sk8s_addons_dir }}/cilium/cilium.yaml.new {{ sk8s_addons_dir }}/cilium/cilium.yaml
+    executable: /bin/bash
+  environment:
+    HELM_CACHE_HOME: "{{ sk8s_addons_dir }}/cilium/.helm/cache"
+    HELM_CONFIG_HOME: "{{ sk8s_addons_dir }}/cilium/.helm/config"
+    HELM_DATA_HOME: "{{ sk8s_addons_dir }}/cilium/.helm/data"
+  changed_when: true
+
+- name: Nothing in it may come from outside the cluster registry
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail &&
+      { grep -E '^\s*-?\s*image:' {{ sk8s_addons_dir }}/cilium/cilium.yaml || true; }
+      | grep -v -F {{ (sk8s_registry ~ '/') | quote }} || true
+    executable: /bin/bash
+  register: _cilium_foreign
+  changed_when: false
+  failed_when: _cilium_foreign.stdout | trim | length > 0
+
+- name: Apply Cilium (agent, operator, Hubble)
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/cilium/cilium.yaml
+  register: _cilium
+  changed_when: "'serverside-applied' in _cilium.stdout"
+
+- name: Wait for the Cilium operator (it registers the Cilium CRDs)
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status deployment/cilium-operator --timeout={{ rollout_timeout | default('20m') }}"
+  changed_when: false
+
+- name: Wait for the Cilium CRDs
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} wait --for condition=established --timeout=300s
+    crd/ciliumnetworkpolicies.cilium.io crd/ciliumclusterwidenetworkpolicies.cilium.io
+    crd/ciliumloadbalancerippools.cilium.io crd/ciliumnodes.cilium.io
+  register: _cilium_crds
+  changed_when: false
+  until: _cilium_crds.rc == 0
+  retries: 10
+  delay: 6
+
+- name: Cilium objects (LoadBalancer pools, policies, BGP, L2 announcements)
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/cilium/resources.yaml"
+  register: _cilium_res
+  changed_when: "'serverside-applied' in _cilium_res.stdout"
+  until: _cilium_res.rc == 0
+  retries: 10
+  delay: 6
+
+- name: Wait for the Cilium agents
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout={{ rollout_timeout | default('20m') }}"
+  loop: "{{ sk8s_cilium_workloads | map(attribute='kind') | map('lower') | zip(sk8s_cilium_workloads | map(attribute='name')) | map('join', '/') | list }}"
+  changed_when: false

@@ -3,7 +3,7 @@
 #  - sk8s-release: the version of this platform (from the signed bundle);
 #  - one payload ConfigMap per platform component: the manifests the
 #    installer just applied, as JSON (the operator re-applies them when they
-#    drift) or, for Calico, only the workloads to watch;
+#    drift) or, for Calico and Cilium, only the workloads to watch;
 #  - the operator catalog of the bundle (OperatorHub).
 
 - name: Payload directory
@@ -15,11 +15,12 @@
 - name: Read the rendered addon manifests
   ansible.builtin.slurp:
     src: "{{ sk8s_addons_dir }}/{{ item.file }}"
-  # network (kube-router) only without Calico; Calico gets a health-only payload
+  # network (kube-router) only with kube-router; Calico and Cilium get a
+  # health-only payload
   loop: >-
-    {{ sk8s_components | rejectattr('when_calico', 'defined') | list
-       + (sk8s_components | selectattr('when_calico', 'defined')
-          | selectattr('when_calico', 'equalto', sk8s_calico | bool) | list) }}
+    {{ sk8s_components | rejectattr('when_cni', 'defined') | list
+       + (sk8s_components | selectattr('when_cni', 'defined')
+          | selectattr('when_cni', 'equalto', cni.plugin) | list) }}
   loop_control:
     label: "{{ item.name }}"
   register: _rendered

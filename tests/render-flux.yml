@@ -1,0 +1,25 @@
+---
+# Extra vars for the GitOps render pass: Flux following a repository over
+# ssh, with an extra Helm source and release.
+gitops:
+  provider: flux
+  flux:
+    repository:
+      url: ssh://git@git.example.eu/platform/cluster.git
+      branch: production
+      path: ./clusters/lab
+      interval: 2m
+      prune: true
+      secret_ref: cluster-git
+    log_level: debug
+    resources:
+      - apiVersion: source.toolkit.fluxcd.io/v1
+        kind: HelmRepository
+        metadata: {name: charts, namespace: flux-system}
+        spec: {interval: 30m, url: "https://charts.example.eu"}
+      - apiVersion: helm.toolkit.fluxcd.io/v2
+        kind: HelmRelease
+        metadata: {name: demo, namespace: flux-system}
+        spec:
+          interval: 10m
+          chart: {spec: {chart: demo, version: "1.x", sourceRef: {kind: HelmRepository, name: charts}}}
