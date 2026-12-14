@@ -185,6 +185,8 @@ pull = text("roles/registry/files/sk8s-registry-pull.sh")
 check(0 < pull.find("openssl dgst -sha384 -verify") < pull.find('"$import"') and "sha256sum --quiet --strict -c" in pull,
       "SEC-030: the registry pull must verify the signature and checksums before importing")
 state_task = text("roles/addons/tasks/updater.yml")
+check("inventory_file" not in state_task,
+      "SEC-030: inventory_file is empty for hosts added at runtime; use ansible_inventory_sources")
 check("--exclude=./ssh" in state_task, "SEC-030: the installer state given to the cluster must not contain the SSH key")
 check("--proto \"=https\"" in text("bundle/push.sh"), "SEC-030: bundle/push.sh must only push over HTTPS")
 
