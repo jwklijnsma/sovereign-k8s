@@ -119,3 +119,81 @@ sk8s_calico_kube_controllers_spec: >-
          'loadBalancer': {'assignIPs': cni.calico.loadbalancer_assign},
        },
      } | combine(cni.calico.kube_controllers_extra, recursive=true) }}
+
+# ---- Cilium (cni.plugin: cilium) --------------------------------------------
+# The values for Cilium's own Helm chart (from the bundle, rendered with
+# "helm template" on the first control-plane node). Images come from the
+# cluster registry; Envoy (L7 policy, Gateway API, ingress controller) is not
+# built and therefore switched off.
+sk8s_cilium_image: "{{ sk8s_manifest.images['cilium'] | default({'repo': 'cilium/cilium', 'tag': 'missing'}) }}"
+sk8s_cilium_operator_image: "{{ sk8s_manifest.images['cilium-operator'] | default({'repo': 'cilium/operator-generic', 'tag': 'missing'}) }}"
+sk8s_cilium_relay_image: "{{ sk8s_manifest.images['hubble-relay'] | default({'repo': 'cilium/hubble-relay', 'tag': 'missing'}) }}"
+sk8s_cilium_native: "{{ cni.cilium.routing == 'native' }}"
+sk8s_cilium_operator_replicas: >-
+  {{ (cni.cilium.operator_replicas | int) if (cni.cilium.operator_replicas | int) > 0
+     else (2 if (control_plane.count | int) >= 3 else 1) }}
+sk8s_cilium_values: >-
+  {{ {
+       'cluster': {'name': cluster_name},
+       'k8sServiceHost': api_vip,
+       'k8sServicePort': 6443,
+       'image': {'repository': sk8s_registry ~ '/' ~ sk8s_cilium_image.repo, 'tag': sk8s_cilium_image.tag,
+                 'useDigest': false, 'pullPolicy': 'IfNotPresent'},
+       'operator': {
+         'image': {'override': sk8s_registry ~ '/' ~ sk8s_cilium_operator_image.repo ~ ':' ~ sk8s_cilium_operator_image.tag,
+                   'useDigest': false, 'pullPolicy': 'IfNotPresent'},
+         'replicas': sk8s_cilium_operator_replicas | int,
+         'rollOutPods': true,
+         'prometheus': {'enabled': cni.cilium.prometheus_metrics | bool},
+       },
+       'rollOutCiliumPods': true,
+       'kubeProxyReplacement': 'true' if cni.cilium.kube_proxy_replacement | bool else 'false',
+       'routingMode': 'native' if sk8s_cilium_native | bool else 'tunnel',
+       'tunnelProtocol': '' if sk8s_cilium_native | bool else cni.cilium.tunnel_protocol,
+       'autoDirectNodeRoutes': (sk8s_cilium_native | bool) and (cni.cilium.auto_direct_node_routes | bool),
+       'ipv4NativeRoutingCIDR': kubernetes.pod_cidr if sk8s_cilium_native | bool else '',
+       'MTU': cni.cilium.mtu | int,
+       'ipam': {
+         'mode': cni.cilium.ipam,
+         'operator': {'clusterPoolIPv4PodCIDRList': [kubernetes.pod_cidr],
+                      'clusterPoolIPv4MaskSize': cni.cilium.cluster_pool_mask_size | int},
+       },
+       'k8s': {'requireIPv4PodCIDR': cni.cilium.ipam == 'kubernetes'},
+       'ipv6': {'enabled': false},
+       'enableIPv4Masquerade': cni.cilium.masquerade | bool,
+       'bpf': {'masquerade': (cni.cilium.masquerade | bool) and (cni.cilium.bpf_masquerade | bool)},
+       'encryption': {'enabled': cni.cilium.encryption == 'wireguard', 'type': 'wireguard',
+                      'nodeEncryption': (cni.cilium.encryption == 'wireguard') and (cni.cilium.node_encryption | bool)},
+       'hubble': {
+         'enabled': cni.cilium.hubble.enabled | bool,
+         'listenAddress': ':4244' if cni.cilium.hubble.relay | bool else '',
+         'tls': {'enabled': cni.cilium.hubble.relay | bool,
+                 'auto': {'enabled': true, 'method': 'helm', 'certValidityDuration': 1095}},
+         'metrics': {'enabled': cni.cilium.hubble.metrics if cni.cilium.hubble.metrics | length > 0 else none},
+         'relay': {
+           'enabled': (cni.cilium.hubble.enabled | bool) and (cni.cilium.hubble.relay | bool),
+           'image': {'repository': sk8s_registry ~ '/' ~ sk8s_cilium_relay_image.repo, 'tag': sk8s_cilium_relay_image.tag,
+                     'useDigest': false, 'pullPolicy': 'IfNotPresent'},
+           'rollOutPods': true,
+         },
+         'ui': {'enabled': false},
+       },
+       'envoy': {'enabled': false},
+       'l7Proxy': false,
+       'gatewayAPI': {'enabled': false},
+       'ingressController': {'enabled': false},
+       'bgpControlPlane': {'enabled': cni.cilium.bgp | bool},
+       'l2announcements': {'enabled': cni.cilium.l2_announcements | bool},
+       'hostFirewall': {'enabled': cni.cilium.host_firewall | bool},
+       'policyEnforcementMode': cni.cilium.policy_enforcement,
+       'bandwidthManager': {'enabled': cni.cilium.bandwidth_manager | bool},
+       'prometheus': {'enabled': cni.cilium.prometheus_metrics | bool},
+       'debug': {'enabled': cni.cilium.debug | bool},
+       'cni': {'exclusive': true, 'binPath': '/opt/cni/bin', 'confPath': '/etc/cni/net.d'},
+     } | combine(cni.cilium['values'] | default({}), recursive=true) }}
+# What the operator watches (ClusterOperator "network").
+sk8s_cilium_workloads: >-
+  {{ [{'apiVersion': 'apps/v1', 'kind': 'DaemonSet', 'namespace': 'kube-system', 'name': 'cilium'},
+      {'apiVersion': 'apps/v1', 'kind': 'Deployment', 'namespace': 'kube-system', 'name': 'cilium-operator'}]
+     + ([{'apiVersion': 'apps/v1', 'kind': 'Deployment', 'namespace': 'kube-system', 'name': 'hubble-relay'}]
+        if (cni.cilium.hubble.enabled | bool) and (cni.cilium.hubble.relay | bool) else []) }}

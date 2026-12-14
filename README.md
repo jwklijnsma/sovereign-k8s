@@ -43,9 +43,11 @@ air-gapped site                                               ▼
 - **HA addresses like OpenShift** — keepalived (VRRP with health checks) holds the API VIP on
   the control plane and the apps VIP on the router nodes; kube-vip is the alternative.
   [HA addresses](docs/configuration/ha.md)
-- **Choice of pod network** — kube-router (small, default) or **Calico** with every option:
-  eBPF, nftables or iptables dataplane, BGP to your routers, VXLAN/IPIP, WireGuard encryption,
-  Typha, LoadBalancer IPAM, host protection, global policies and tiers.
+- **Choice of pod network** — kube-router (small, default), **Calico** with every option
+  (eBPF, nftables or iptables dataplane, BGP to your routers, VXLAN/IPIP, WireGuard encryption,
+  Typha, LoadBalancer IPAM, host protection, global policies and tiers) or **Cilium** (eBPF
+  kube-proxy replacement, VXLAN/Geneve or native routing, WireGuard, Hubble, BGP, L2
+  announcements, LoadBalancer IPAM, host firewall).
   [Pod network](docs/configuration/networking.md)
 - **Safe or light: VMs or LXC containers** — every node a QEMU/KVM VM with its own kernel
   (default), or a privileged LXC container that shares the Proxmox kernel for a fraction of the
@@ -87,6 +89,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 | containerd / runc / CNI plugins | v2.4.3 / v1.6.0 / v1.10.0 |
 | kube-router (network, NetworkPolicy, service proxy) — default CNI | v2.12.1 |
 | Calico (optional CNI: eBPF/nftables/iptables, BGP, VXLAN/IPIP, WireGuard, LB IPAM) | v3.33.1 |
+| Cilium (optional CNI: eBPF, kube-proxy replacement, WireGuard, Hubble, BGP, L2, LB IPAM) | v1.20.5 |
 | keepalived (API and apps VIPs, default) | Debian 13 package |
 | kube-vip (alternative VIP provider, LoadBalancer) | v1.3.2 |
 | Traefik (routes) | v3.8.2 |
