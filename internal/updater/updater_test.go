@@ -305,6 +305,20 @@ func TestStepRunsTheAskedForUpdate(t *testing.T) {
 	if len(run.calls) != 3 || kube.Str(f.get(cmPath+UpdateConfigMap), "data.state") != "Completed" {
 		t.Fatalf("retry: %v", run.calls)
 	}
+	// A failure is cleared once the cluster runs another release.
+	run.err = errors.New("boom")
+	cv(f, "2026.12.14-abc", "t5")
+	f.put(cmPath+"sk8s-release", kube.Object{"data": map[string]any{"version": "2026.12.13-old"}})
+	_ = u.Step(ctx)
+	if kube.Str(f.get(cmPath+UpdateConfigMap), "data.state") != "Failed" {
+		t.Fatal("expected a failure first")
+	}
+	run.err = nil
+	f.put(cmPath+"sk8s-release", kube.Object{"data": map[string]any{"version": "2026.12.15-installed-by-hand"}})
+	_ = u.Step(ctx)
+	if st := kube.Str(f.get(cmPath+UpdateConfigMap), "data.state"); st != "Idle" {
+		t.Fatalf("a failure from an older release must clear, state %q", st)
+	}
 	// A restart in the middle of an update is reported as a failure.
 	u.set(func(s *Status) { s.State = "Running" })
 	u2 := &Updater{Data: u.Data, Now: u.Now}
@@ -374,12 +388,17 @@ func TestAnsibleRunner(t *testing.T) {
 
 	var gotArgs []string
 	var sawShells int
+	var shellSC map[string]any
 	a := &Ansible{M: u.M, Log: u.Log, Namespace: "sk8s-system", Data: u.Data, Image: "reg/sk8s/updater:1",
 		Command: func(_ context.Context, dir string, args []string, out io.Writer) error {
 			gotArgs = args
 			for _, n := range []string{"cp-1", "worker-1"} {
-				if f.get("api/v1/namespaces/"+NodeShellNamespace+"/pods/sk8s-node-shell-"+n) != nil {
+				if p := f.get("api/v1/namespaces/" + NodeShellNamespace + "/pods/sk8s-node-shell-" + n); p != nil {
 					sawShells++
+					c, _ := kube.Lookup(p, "spec.containers").([]any)
+					if len(c) == 1 {
+						shellSC, _ = c[0].(map[string]any)["securityContext"].(map[string]any)
+					}
 				}
 			}
 			for _, p := range []string{"site.yml", "group_vars/all/cluster.yml", "inventory/hosts.yml", "keys/sk8s-builder.pub", ".work/state/demo/pki/ca.crt"} {
@@ -396,11 +415,17 @@ func TestAnsibleRunner(t *testing.T) {
 	if err := a.Update(ctx, bdir, m, func(s string) { msgs = append(msgs, s) }); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(strings.Join(gotArgs, " "), "ansible_become=false") {
+		t.Fatalf("in-cluster runs must not use sudo: %v", gotArgs)
+	}
 	if !strings.Contains(strings.Join(gotArgs, " "), "sk8s_in_cluster=true") || !strings.Contains(strings.Join(gotArgs, " "), "--skip-tags proxmox,registry") {
 		t.Fatalf("args %v", gotArgs)
 	}
 	if sawShells != 2 {
 		t.Fatalf("node shells during the run: %d", sawShells)
+	}
+	if shellSC["runAsUser"] != float64(0) || shellSC["privileged"] != true {
+		t.Fatalf("node shells must run as root and privileged: %v", shellSC)
 	}
 	if f.get("api/v1/namespaces/"+NodeShellNamespace+"/pods/sk8s-node-shell-cp-1") != nil {
 		t.Fatal("node shells must be removed after the run")
@@ -423,3 +448,15 @@ func TestAnsibleRunner(t *testing.T) {
 }
 
 func base64Std(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+func TestAnsibleEnvHasAUser(t *testing.T) {
+	env := strings.Join(ansibleEnv([]string{"PATH=/bin"}, "/data/home"), " ")
+	for _, want := range []string{"USER=sk8s-updater", "LOGNAME=sk8s-updater", "HOME=/data/home", "PATH=/bin"} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("%s missing in %s", want, env)
+		}
+	}
+	if env := strings.Join(ansibleEnv([]string{"USER=root"}, "/h"), " "); strings.Contains(env, "USER=sk8s-updater") {
+		t.Fatalf("an existing USER must stay: %s", env)
+	}
+}

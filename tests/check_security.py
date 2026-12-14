@@ -174,6 +174,8 @@ pod = dep["spec"]["template"]["spec"]
 check(not pod.get("hostNetwork") and not pod.get("hostPID") and all("hostPath" not in v for v in pod.get("volumes", [])),
       "SEC-030: sk8s-updater must not use the host's network, PIDs or paths")
 check(not any("ssh" in json.dumps(v).lower() for v in pod.get("volumes", [])), "SEC-030: sk8s-updater must not get an SSH key")
+reg_alias = [h for a in pod.get("hostAliases", []) for h in a.get("hostnames", [])]
+check(len(reg_alias) == 1, "sk8s-updater must reach the registry by its own address (hostAliases), not via upstream DNS")
 role = next(d for d in upd if d.get("kind") == "ClusterRole" and d["metadata"]["name"] == "sk8s-bundle-uploader")
 check(role["rules"] == [{"apiGroups": ["update.sk8s.io"], "resources": ["bundles"], "verbs": ["create"]}],
       "SEC-030: sk8s-bundle-uploader may do more than upload bundles")
@@ -198,6 +200,15 @@ lps = lp["spec"]["template"]["spec"]
 lpenv = {e["name"]: e.get("value") for e in lps["containers"][0].get("env", [])}
 check(lpenv.get("SERVICE_ACCOUNT_NAME") == lps["serviceAccountName"],
       "local-path-provisioner: SERVICE_ACCOUNT_NAME must name its own service account")
+
+# Tasks delegated to localhost run on the installer host or inside
+# sk8s-updater, which has no sudo: they must not inherit "become".
+for _f in glob.glob("roles/*/tasks/*.yml"):
+    _blocks = re.split(r"\n(?=\s*- name:)", text(_f))
+    for _b in _blocks:
+        if re.search(r"^\s*delegate_to: localhost\s*$", _b, re.MULTILINE):
+            check(re.search(r"^\s*become: false", _b, re.MULTILINE) is not None,
+                  f"{_f}: a task delegated to localhost needs become: false (no sudo in sk8s-updater)")
 
 if fails:
     print("\n".join("FAIL " + f for f in fails))

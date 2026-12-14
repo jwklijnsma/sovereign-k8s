@@ -106,7 +106,10 @@ func (a *Ansible) Update(ctx context.Context, bundleDir string, m *bundle.Manife
 	}()
 	args := []string{"-i", "inventory/hosts.yml", "site.yml",
 		"--tags", "kubernetes,addons", "--skip-tags", "proxmox,registry,template,vms",
-		"-e", "sk8s_in_cluster=true", "-e", "sk8s_node_shell_namespace=" + NodeShellNamespace}
+		"-e", "sk8s_in_cluster=true", "-e", "sk8s_node_shell_namespace=" + NodeShellNamespace,
+		// No sudo anywhere in here: the node shells are root in the host
+		// already, and this pod has no sudo (extra vars beat play keywords).
+		"-e", "ansible_become=false"}
 	err = a.Command(ctx, work, args, pw)
 	_ = pw.Close()
 	<-done
@@ -291,7 +294,11 @@ func (a *Ansible) nodeShells(ctx context.Context) ([]string, error) {
 				"priorityClassName":     "system-node-critical",
 				"containers": []any{map[string]any{
 					"name": "shell", "image": a.Image, "command": []any{"sleep", "14400"},
-					"securityContext": map[string]any{"privileged": true},
+					// Root: the image's default user (65532) would keep no
+					// privileges, and nsenter and the host's root-owned
+					// paths (Ansible's ~/.ansible/tmp) need them.
+					"securityContext": map[string]any{"privileged": true, "runAsUser": 0, "runAsGroup": 0, "runAsNonRoot": false},
+					"env":             []any{map[string]any{"name": "HOME", "value": "/root"}},
 					"resources":       map[string]any{"requests": map[string]any{"cpu": "10m", "memory": "16Mi"}},
 				}},
 			},
@@ -374,9 +381,30 @@ func runAnsible(ctx context.Context, dir string, args []string, out io.Writer) e
 	cmd := exec.CommandContext(ctx, "ansible-playbook", args...)
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = out, out
-	cmd.Env = append(os.Environ(), "ANSIBLE_FORCE_COLOR=0", "ANSIBLE_NOCOLOR=1", "ANSIBLE_HOST_KEY_CHECKING=False",
-		"HOME="+filepath.Join(filepath.Dir(dir), "home"))
+	cmd.Env = ansibleEnv(os.Environ(), filepath.Join(filepath.Dir(dir), "home"))
 	return cmd.Run()
+}
+
+// ansibleEnv is the environment for ansible-playbook. The updater runs as
+// a UID without a passwd entry, and Ansible asks getpass.getuser() at
+// start-up, which then fails ("No username set in the environment") unless
+// USER or LOGNAME is set.
+func ansibleEnv(base []string, home string) []string {
+	env := append([]string{}, base...)
+	has := func(k string) bool {
+		for _, e := range env {
+			if strings.HasPrefix(e, k+"=") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, k := range []string{"USER", "LOGNAME"} {
+		if !has(k) {
+			env = append(env, k+"=sk8s-updater")
+		}
+	}
+	return append(env, "ANSIBLE_FORCE_COLOR=0", "ANSIBLE_NOCOLOR=1", "ANSIBLE_HOST_KEY_CHECKING=False", "HOME="+home)
 }
 
 // --- tar helpers -----------------------------------------------------------

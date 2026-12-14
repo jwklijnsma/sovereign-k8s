@@ -44,8 +44,12 @@ bundle() { # bundle VERSION SIGNING_KEY [TAMPER]
   [ "${3:-}" = tamper ] && printf 'evil' > "$f/images/b.tar"
   printf '{"version":"%s","images":2}' "$1" > www/bundle/current
 }
-cat > bin/systemctl <<'EOF'
+# systemctl: logs what it is asked; the import instance is "active" only
+# when $t/import-active exists (another import running).
+cat > bin/systemctl <<EOF
 #!/bin/sh
+echo "\$*" >> "$t/systemctl"
+case "\$1" in is-active) [ -f "$t/import-active" ] && exit 0; exit 3 ;; esac
 exit 0
 EOF
 cat > bin/import <<EOF
@@ -83,4 +87,14 @@ run > log 2>&1
 [ "$(wc -l < imported)" = 2 ] || { echo "FAIL: imported twice"; exit 1; }
 [ "$(cat state/imported)" = 2026.12.14-c ] || { echo "FAIL: state"; exit 1; }
 echo "ok: imports a signed bundle once"
+
+# 4. while another import runs (the installer), it waits and stops nothing
+bundle 2026.12.14-d builder.key
+touch import-active; : > systemctl
+run > log 2>&1 || { echo "FAIL: busy import"; cat log; exit 1; }
+if grep -q "stop" systemctl || [ "$(cat state/imported)" != 2026.12.14-c ]; then
+  echo "FAIL: touched the running import"; cat systemctl; exit 1
+fi
+rm import-active
+echo "ok: leaves another running import alone"
 echo "registry pull: all checks passed"
