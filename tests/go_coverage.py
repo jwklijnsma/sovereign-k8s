@@ -15,13 +15,15 @@ MODULE = "github.com/jwklijnsma/sovereign-k8s/"
 # Floors in percent of statements. Keep them a little under the current value.
 FLOORS = {
     "internal/autoscaler": 70,
+    "internal/bundle": 70,
     "internal/console": 50,
     "internal/kube": 85,
     "internal/operator": 75,
     "internal/pve": 60,
+    "internal/updater": 70,
 }
 # main packages and the embed package have no logic worth a unit test.
-EXEMPT = {"cmd/sk8s-autoscaler", "cmd/sk8s-console", "cmd/sk8s-operator", "web"}
+EXEMPT = {"cmd/sk8s-autoscaler", "cmd/sk8s-console", "cmd/sk8s-operator", "cmd/sk8s-updater", "web"}
 
 
 def parse(lines):

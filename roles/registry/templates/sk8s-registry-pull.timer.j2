@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+[Unit]
+Description=sovereign-k8s: look for a bundle uploaded to the in-cluster updater
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
