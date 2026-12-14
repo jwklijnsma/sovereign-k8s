@@ -423,3 +423,15 @@ func TestAnsibleRunner(t *testing.T) {
 }
 
 func base64Std(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+func TestAnsibleEnvHasAUser(t *testing.T) {
+	env := strings.Join(ansibleEnv([]string{"PATH=/bin"}, "/data/home"), " ")
+	for _, want := range []string{"USER=sk8s-updater", "LOGNAME=sk8s-updater", "HOME=/data/home", "PATH=/bin"} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("%s missing in %s", want, env)
+		}
+	}
+	if env := strings.Join(ansibleEnv([]string{"USER=root"}, "/h"), " "); strings.Contains(env, "USER=sk8s-updater") {
+		t.Fatalf("an existing USER must stay: %s", env)
+	}
+}
