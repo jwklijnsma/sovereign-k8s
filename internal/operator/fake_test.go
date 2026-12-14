@@ -31,6 +31,7 @@ var fakeKinds = []kindInfo{
 	{"v1", "ConfigMap", "configmaps", true}, {"v1", "Pod", "pods", true}, {"v1", "Namespace", "namespaces", false},
 	{"v1", "ServiceAccount", "serviceaccounts", true}, {"v1", "Service", "services", true},
 	{"apps/v1", "Deployment", "deployments", true}, {"apps/v1", "DaemonSet", "daemonsets", true},
+	{"apps/v1", "StatefulSet", "statefulsets", true},
 	{"rbac.authorization.k8s.io/v1", "ClusterRole", "clusterroles", false},
 	{"rbac.authorization.k8s.io/v1", "ClusterRoleBinding", "clusterrolebindings", false},
 	{"apiextensions.k8s.io/v1", "CustomResourceDefinition", "customresourcedefinitions", false},

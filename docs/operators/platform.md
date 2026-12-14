@@ -27,7 +27,7 @@ console                      0.9.0     True        False         False      2d
 
 | ClusterOperator | What | Managed by |
 |---|---|---|
-| `gitops` | Flux, with `gitops.provider: flux` | installer (health only) |
+| `gitops` | Flux or Argo CD, with `gitops.provider` | installer (health only) |
 | `network` | kube-router, Calico or Cilium | operator (kube-router); installer (Calico and Cilium, health only) |
 | `dns` | CoreDNS | kubeadm (health only) |
 | `etcd`, `kube-apiserver`, `kube-controller-manager`, `kube-scheduler` | control plane static pods | kubeadm (health only) |

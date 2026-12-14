@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { R, ciliumRules, fluxReady, listPath, objPath } from "./resources";
+import { R, argoHealth, argoSync, ciliumRules, fluxReady, listPath, objPath } from "./resources";
 
 describe("resource table", () => {
   it("gives every key its own definition", () => {
@@ -50,7 +50,7 @@ describe("ciliumRules", () => {
 
 describe("GitOps (Flux) objects", () => {
   it("lists the four Flux kinds per project", () => {
-    const flux = Object.values(R).filter((r) => r.gitops);
+    const flux = Object.values(R).filter((r) => r.gitops && r.g !== "argoproj.io");
     expect(flux.map((r) => r.kind).sort()).toEqual(["GitRepository", "HelmRelease", "HelmRepository", "Kustomization"]);
     expect(flux.every((r) => r.ns && !r.calico && !r.cilium)).toBe(true);
     expect(listPath(R.gitrepositories, "flux-system")).toBe("/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories");
@@ -67,5 +67,29 @@ describe("GitOps (Flux) objects", () => {
     expect(fluxReady({ status: { conditions: [{ type: "Reconciling", status: "True" }] } })).toBe("Pending");
     expect(fluxReady({})).toBe("Pending");
     expect(fluxReady({ spec: { suspend: true }, ...ready("True") })).toBe("Suspended");
+  });
+});
+
+describe("GitOps (Argo CD) objects", () => {
+  it("lists Applications, ApplicationSets and projects", () => {
+    const argo = Object.values(R).filter((r) => r.g === "argoproj.io");
+    expect(argo.map((r) => r.kind).sort()).toEqual(["AppProject", "Application", "ApplicationSet"]);
+    expect(argo.every((r) => r.gitops && r.ns && r.v === "v1alpha1")).toBe(true);
+    expect(listPath(R.applications, "argocd")).toBe("/apis/argoproj.io/v1alpha1/namespaces/argocd/applications");
+    expect(objPath(R.appprojects, "argocd", "default")).toBe("/apis/argoproj.io/v1alpha1/namespaces/argocd/appprojects/default");
+  });
+
+  it("maps sync and health to the console's statuses", () => {
+    const app = (sync?: string, health?: string) => ({ status: { sync: { status: sync }, health: { status: health } } });
+    expect(argoSync(app("Synced"))).toBe("Ready");
+    expect(argoSync(app("OutOfSync"))).toBe("Pending");
+    expect(argoSync(app("Unknown"))).toBe("Unknown");
+    expect(argoSync({})).toBe("Unknown");
+    expect(argoHealth(app("Synced", "Healthy"))).toBe("Available");
+    expect(argoHealth(app("Synced", "Degraded"))).toBe("Degraded");
+    expect(argoHealth(app("Synced", "Missing"))).toBe("Failed");
+    expect(argoHealth(app("Synced", "Progressing"))).toBe("Progressing");
+    expect(argoHealth(app("Synced", "Suspended"))).toBe("Suspended");
+    expect(argoHealth(undefined)).toBe("Unknown");
   });
 });

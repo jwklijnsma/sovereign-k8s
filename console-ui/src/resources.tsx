@@ -24,6 +24,16 @@ export const fluxReady = (o: any): string => {
   const c = (o?.status?.conditions || []).find((x: any) => x.type === "Ready");
   return !c ? "Pending" : c.status === "True" ? "Ready" : c.reason === "Progressing" || c.status === "Unknown" ? "Progressing" : "Failed";
 };
+// Argo CD: sync and health of an Application, as statuses the labels know.
+export const argoSync = (o: any): string => {
+  const s = o?.status?.sync?.status;
+  return s === "Synced" ? "Ready" : s === "OutOfSync" ? "Pending" : "Unknown";
+};
+export const argoHealth = (o: any): string => {
+  const h = o?.status?.health?.status;
+  return h === "Healthy" ? "Available" : h === "Degraded" ? "Degraded" : h === "Missing" ? "Failed"
+    : h === "Progressing" ? "Progressing" : h === "Suspended" ? "Suspended" : "Unknown";
+};
 // "2 ingress, 1 egress" for a Cilium policy (spec, or several in specs).
 export const ciliumRules = (o: any): string => {
   const specs: any[] = [...(o?.spec ? [o.spec] : []), ...(o?.specs || [])];
@@ -157,6 +167,16 @@ const defs: Omit<Res, "key">[] = [
   { title: "Helm releases", kind: "HelmRelease", g: "helm.toolkit.fluxcd.io", v: "v2", plural: "helmreleases", ns: true, gitops: true, abbr: "HR", cols: [
     { title: "Chart", cell: (o) => o.spec?.chart?.spec?.chart || o.spec?.chartRef?.name || "" }, { title: "Version", cell: (o) => o.status?.history?.[0]?.chartVersion || o.spec?.chart?.spec?.version || "" },
     { title: "Ready", cell: (o) => <StatusLabel status={fluxReady(o)} /> }] },
+  { title: "Applications", kind: "Application", g: "argoproj.io", v: "v1alpha1", plural: "applications", ns: true, gitops: true, abbr: "APP", cols: [
+    { title: "Project", cell: (o) => o.spec?.project || "default" },
+    { title: "Source", cell: (o) => mono(`${o.spec?.source?.repoURL || o.spec?.sources?.[0]?.repoURL || ""} ${o.spec?.source?.path || o.spec?.source?.chart || ""}`.trim()) },
+    { title: "Sync", cell: (o) => <StatusLabel status={argoSync(o)} /> }, { title: "Health", cell: (o) => <StatusLabel status={argoHealth(o)} /> }] },
+  { title: "ApplicationSets", kind: "ApplicationSet", g: "argoproj.io", v: "v1alpha1", plural: "applicationsets", ns: true, gitops: true, abbr: "AS", cols: [
+    { title: "Generators", cell: (o) => (o.spec?.generators || []).map((g: any) => Object.keys(g)[0]).join(", ") || "-" },
+    { title: "Applications", cell: (o) => (o.status?.resources || []).length || "" }] },
+  { title: "Argo CD projects", kind: "AppProject", g: "argoproj.io", v: "v1alpha1", plural: "appprojects", ns: true, gitops: true, abbr: "PRJ", cols: [
+    { title: "Repositories", cell: (o) => lines(o.spec?.sourceRepos || []) },
+    { title: "Destinations", cell: (o) => lines((o.spec?.destinations || []).map((d: any) => `${d.namespace || "*"} @ ${d.name || d.server || "*"}`)) }] },
   { title: "ClusterOperators", kind: "ClusterOperator", g: "config.sk8s.io", v: "v1", plural: "clusteroperators", abbr: "CO", cols: [
     { title: "Version", cell: (o) => (o.status?.versions || [])[0]?.version || "-" },
     { title: "Available", cell: (o) => <StatusLabel status={condText(o, "Available", "Available", "Unavailable")} /> },
@@ -182,7 +202,7 @@ const keys = ["pods", "deployments", "statefulsets", "daemonsets", "jobs", "cron
   "storageclasses", "configmaps", "secrets", "nodes", "nodepools", "rolebindings", "clusterrolebindings", "roles", "clusterroles", "serviceaccounts",
   "resourcequotas", "limitranges", "crds", "ippools", "globalnetworkpolicies", "calicopolicies", "globalnetworksets", "hostendpoints", "bgppeers",
   "bgpconfigurations", "felixconfigurations", "ciliumnetworkpolicies", "ciliumclusterwidepolicies", "ciliumlbpools", "ciliumnodes",
-  "ciliumbgpclusterconfigs", "ciliuml2policies", "gitrepositories", "kustomizations", "helmrepositories", "helmreleases", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
+  "ciliumbgpclusterconfigs", "ciliuml2policies", "gitrepositories", "kustomizations", "helmrepositories", "helmreleases", "applications", "applicationsets", "appprojects", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
   "packagemanifests", "events"];
 export const R: Record<string, Res> = Object.fromEntries(defs.map((d, i) => [keys[i], { ...d, key: keys[i] }]));
 

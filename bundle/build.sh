@@ -97,6 +97,11 @@ step_sources() {
   fetch cilium https://github.com/cilium/cilium "$CILIUM_VERSION"
   fetch helm https://github.com/helm/helm "$HELM_VERSION"
   fetch flux2 https://github.com/fluxcd/flux2 "$FLUX_VERSION"
+  fetch argo-cd https://github.com/argoproj/argo-cd "$ARGOCD_VERSION"
+  local kz
+  kz=$(sed -nE 's/^KUSTOMIZE_VERSION=([0-9.]+)$/\1/p' "$SRC/argo-cd/hack/tool-versions.sh")
+  [ -n "$kz" ] || die "cannot read KUSTOMIZE_VERSION from argo-cd/hack/tool-versions.sh"
+  fetch kustomize https://github.com/kubernetes-sigs/kustomize "kustomize/v$kz"
   local c v
   for c in $FLUX_CONTROLLERS; do
     v=$(flux_controller_version "$c")
@@ -218,6 +223,52 @@ build_flux() {
   cp "$SRC/flux2/LICENSE" "$FB/LICENSE"
 }
 
+# Argo CD: one Go binary for every component (argocd-server, repo-server,
+# application-controller, ... are links to it) with the web UI embedded.
+# The UI is a JavaScript build (pnpm, with the lock file's checksums): it
+# needs Node.js and corepack on the builder and the npm registry.
+# SK8S_ARGOCD_UI=0 skips it: Argo CD then has its API, CLI and kubectl, but
+# no web pages. kustomize for the repo-server is built from source too; Helm
+# is the bundle's own; git-lfs is left out.
+build_argocd() {
+  local B=$1 C="$SRC/argo-cd" AB="$W/argocd" pkg=github.com/argoproj/argo-cd/v3/common
+  rm -rf "${AB:?}"
+  mkdir -p "$AB/bin" "$OUT/manifests/argocd"
+  if [ "${SK8S_ARGOCD_UI:-1}" = 1 ]; then
+    if ! command -v node >/dev/null || ! command -v corepack >/dev/null; then
+      die "Argo CD's web UI needs Node.js and corepack on the builder (apt install nodejs npm && npm install -g corepack), or build without it: SK8S_ARGOCD_UI=0"
+    fi
+    (cd "$C/ui" && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm install --frozen-lockfile >/dev/null \
+       && NODE_ENV=production NODE_ONLINE_ENV=online NODE_OPTIONS=--max_old_space_size=8192 ARGO_VERSION="$ARGOCD_VERSION" \
+            COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm build >/dev/null) \
+      || die "Argo CD's web UI did not build (see $C/ui; SK8S_ARGOCD_UI=0 builds without it)"
+    [ -f "$C/ui/dist/app/index.html" ] || die "Argo CD's web UI build left no ui/dist/app/index.html"
+  else
+    echo "  Argo CD without its web UI (SK8S_ARGOCD_UI=0)"
+  fi
+  local l="-s -w -buildid= -X $pkg.version=${ARGOCD_VERSION#v} -X $pkg.gitTag=$ARGOCD_VERSION -X $pkg.gitTreeState=clean"
+  l+=" -X $pkg.gitCommit=$(git -C "$C" rev-parse HEAD) -X $pkg.buildDate=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)"
+  (cd "$C" && CGO_ENABLED=0 go build -ldflags "$l" -o "$AB/bin/argocd" ./cmd)
+  local n
+  for n in argocd-server argocd-repo-server argocd-cmp-server argocd-application-controller argocd-dex argocd-notifications \
+           argocd-applicationset-controller argocd-k8s-auth argocd-commit-server; do
+    ln -sf argocd "$AB/bin/$n"
+  done
+  (cd "$SRC/kustomize/kustomize" && go build -ldflags "-s -w -buildid=" -o "$AB/bin/kustomize" .)
+  cp "$B/helm" "$AB/bin/helm"
+  cp "$C/entrypoint.sh" "$C/hack/gpg-wrapper.sh" "$C/hack/git-verify-wrapper.sh" "$AB/bin/"
+  chmod 0755 "$AB/bin"/*.sh
+  ln -sf entrypoint.sh "$AB/bin/uid_entrypoint.sh"
+  cp "$C/LICENSE" "$AB/LICENSE"
+  # Argo CD's own install manifest for this tag; the installer layers the
+  # namespace, the images and its settings on top with kustomize.
+  cp "$C/manifests/install.yaml" "$OUT/manifests/argocd/install.yaml"
+  local got
+  got=$(sed -nE 's/^\s*-?\s*image:\s*"?([^":]+(:[0-9]+\/[^":]+)?):[^"]+"?\s*$/\1/p' "$OUT/manifests/argocd/install.yaml" | sort -u | tr '\n' ' ')
+  [ "$got" = "ghcr.io/dexidp/dex public.ecr.aws/docker/library/redis quay.io/argoproj/argocd " ] \
+    || die "Argo CD $ARGOCD_VERSION uses other images than the installer replaces: $got"
+}
+
 # The LLVM major version this Cilium release compiles its BPF programs with
 # (Cilium's runtime image pins it); the agent image gets Debian's clang of
 # that version.
@@ -312,6 +363,7 @@ step_binaries() {
   build_calico "$B"
   build_cilium "$B"
   build_flux "$B"
+  build_argocd "$B"
   (cd "$SRC/cloudnative-pg" && CGO_ENABLED=0 go build -ldflags "$ld -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildVersion=${CNPG_VERSION#v} -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildCommit=$(git rev-parse --short HEAD)" \
      -o "$B/cnpg-manager" ./cmd/manager)
   (cd "$repo" && for c in sk8s-console sk8s-autoscaler sk8s-operator sk8s-updater; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
@@ -336,6 +388,16 @@ step_base() {
   # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
   rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64" \
     'rm -f "$1/etc/service"'
+  # Argo CD: git, ssh and gpg for the repo-server, the argocd user (999) and
+  # the directories its ConfigMaps are mounted on, like upstream's image.
+  # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
+  rootfs "$W/base/base-argocd.tar" "ca-certificates,tzdata,git,tini,gpg,gpg-agent,connect-proxy,openssh-client" \
+    'chroot "$1" sh -c "groupadd -g 999 argocd && useradd -r -u 999 -g argocd -d /home/argocd argocd && mkdir -p /home/argocd /app/config/ssh /app/config/tls /app/config/gpg/source /app/config/gpg/keys && chown argocd:0 /home/argocd && chmod g=u /home/argocd && touch /app/config/ssh/ssh_known_hosts && ln -sf /app/config/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts && chown argocd /app/config/gpg/keys && chmod 0700 /app/config/gpg/keys"'
+  # Argo CD's cache: Valkey (Redis protocol) from Debian's own packages.
+  rootfs "$W/base/base-valkey.tar" "ca-certificates,tzdata,valkey-server"
+  tar -xOf "$W/base/base-valkey.tar" ./var/lib/dpkg/status \
+    | awk '$1=="Package:"{x=($2=="valkey-server")} x&&$1=="Version:"{split($2,v,"-");sub(/^[0-9]+:/,"",v[1]);print v[1];exit}' > "$W/base/valkey-version"
+  [ -s "$W/base/valkey-version" ] || die "cannot read the valkey-server version from the rootfs"
   # Flux's kustomize-controller: git and ssh for remote bases, gnupg for SOPS, tini as init.
   rootfs "$W/base/base-flux.tar" "ca-certificates,tzdata,git,openssh-client,gnupg,tini"
   # cilium-agent: iproute2, iptables and kmod like upstream's runtime image,
@@ -359,6 +421,8 @@ step_base() {
   docker import -c "$env" "$W/base/base-postgres.tar" "$IMG_PREFIX/base-postgres:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-cilium.tar" "$IMG_PREFIX/base-cilium:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-flux.tar" "$IMG_PREFIX/base-flux:$BASE_TAG" >/dev/null
+  docker import -c "$env" "$W/base/base-argocd.tar" "$IMG_PREFIX/base-argocd:$BASE_TAG" >/dev/null
+  docker import -c "$env" "$W/base/base-valkey.tar" "$IMG_PREFIX/base-valkey:$BASE_TAG" >/dev/null
   # sk8s-updater: runs the installer (Ansible) inside the cluster; its pods
   # also serve as the node shells (nsenter from util-linux).
   rootfs "$W/base/base-updater.tar" "ca-certificates,tzdata,ansible-core,python3,openssl,util-linux,coreutils,tar,gzip,procps"
@@ -462,6 +526,13 @@ step_images() {
   IMAGE_EXTRA='ENTRYPOINT ["/usr/bin/tini", "--", "kustomize-controller"]' \
   image flux-kustomize-controller fluxcd/kustomize-controller "$(flux_controller_version kustomize-controller)" base-flux 65534:65534 "" \
     "$FB/bin/kustomize-controller" "$FB/LICENSE:/licenses/LICENSE"
+  # Argo CD (same layout as upstream's image) and its cache
+  local AB="$W/argocd"
+  IMAGE_EXTRA=$'ENV USER=argocd HOME=/home/argocd GRPC_ENABLE_TXT_SERVICE_CONFIG=false\nWORKDIR /home/argocd\nENTRYPOINT ["/usr/bin/tini", "--"]' \
+  image argocd argoproj/argocd "$ARGOCD_VERSION" base-argocd 999 "" "$AB/bin:/usr/local/bin" "$AB/LICENSE:/licenses/LICENSE"
+  IMAGE_EXTRA='WORKDIR /tmp' \
+  image argocd-valkey argoproj/valkey "$(cat "$W/base/valkey-version")-system-$DEBIAN_SUITE" base-valkey 999 /usr/bin/valkey-server \
+    "$repo/LICENSE:/usr/share/doc/sovereign-k8s/LICENSE"
   image sk8s-console sk8s/console "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-console "$B/sk8s-console"
   image sk8s-autoscaler sk8s/autoscaler "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-autoscaler "$B/sk8s-autoscaler"
   image sk8s-operator sk8s/operator "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-operator "$B/sk8s-operator"

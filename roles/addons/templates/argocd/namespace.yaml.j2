@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    app.kubernetes.io/part-of: argocd
+    pod-security.kubernetes.io/enforce: baseline

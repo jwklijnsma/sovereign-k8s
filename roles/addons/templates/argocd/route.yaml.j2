@@ -1,0 +1,17 @@
+# {{ ansible_managed }}
+# The Argo CD UI and API behind the router (TLS ends there, with the
+# cluster's wildcard certificate).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: argocd-server
+  namespace: argocd
+spec:
+  tls: [{hosts: ["{{ sk8s_argocd_fqdn | default('argocd.' ~ sk8s_apps_domain) }}"]}]
+  rules:
+    - host: {{ sk8s_argocd_fqdn | default('argocd.' ~ sk8s_apps_domain) }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: argocd-server, port: {number: 80}}}
