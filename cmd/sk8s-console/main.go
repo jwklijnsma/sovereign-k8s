@@ -53,6 +53,7 @@ func main() {
 		registry   = flag.String("registry", env("SK8S_REGISTRY", ""), "cluster registry host:port (shown in the UI)")
 		appsDomain = flag.String("apps-domain", env("SK8S_APPS_DOMAIN", ""), "wildcard domain for routes, e.g. apps.lab.example")
 		namespace  = flag.String("namespace", env("POD_NAMESPACE", "sk8s-console"), "namespace with the project-template ConfigMap")
+		updaterURL = flag.String("updater-url", env("SK8S_UPDATER_URL", ""), "in-cluster sk8s-updater for bundle uploads (empty = none)")
 		issuer     = flag.String("oidc-issuer", env("SK8S_OIDC_ISSUER", ""), "OIDC issuer URL (empty = token login only)")
 		clientID   = flag.String("oidc-client-id", env("SK8S_OIDC_CLIENT_ID", "sk8s-console"), "OIDC client id")
 		redirect   = flag.String("oidc-redirect-url", env("SK8S_OIDC_REDIRECT_URL", ""), "https://console.apps.<domain>/auth/callback")
@@ -86,7 +87,7 @@ func main() {
 	}
 	srv := &console.Server{
 		API: api, Sealer: sealer, AllowTokenLogin: *tokenLogin, ClusterName: *cluster,
-		PublicAPI: *publicAPI, Registry: *registry, AppsDomain: *appsDomain, Version: version, Secure: !*insecure, Namespace: *namespace,
+		PublicAPI: *publicAPI, Registry: *registry, AppsDomain: *appsDomain, Version: version, Secure: !*insecure, Namespace: *namespace, UpdaterURL: *updaterURL,
 		Static: web.Static(), Log: log,
 	}
 	if *issuer != "" {

@@ -11,7 +11,7 @@
     path: "{{ item }}"
     state: directory
     mode: "0750"
-  loop: [/etc/sk8s-registry, "{{ sk8s_registry_root }}", "{{ sk8s_images_dir }}"]
+  loop: [/etc/sk8s-registry, "{{ sk8s_registry_root }}", "{{ sk8s_images_dir }}", /usr/local/lib/sk8s]
 
 - name: Binaries
   ansible.builtin.copy:
@@ -95,3 +95,41 @@
     path: "{{ sk8s_images_dir }}"
     state: absent
   when: not (sk8s_keep_image_archives | default(false) | bool)
+
+# Bundles uploaded to the in-cluster updater: this VM pulls and verifies them
+# itself (the cluster never gets write access to the registry).
+- name: Pull bundles from the in-cluster updater
+  when: sk8s_updater | default(true) | bool
+  block:
+    - name: Pull scripts
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: /usr/local/lib/sk8s/{{ item }}
+        mode: "0755"
+      loop: [import-image.sh, sk8s-registry-pull.sh]
+
+    - name: Builder key and cluster CA for the pull
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: /etc/sk8s-registry/{{ item.dest }}
+        mode: "0644"
+      loop:
+        - { src: "{{ bundle_public_key }}", dest: sk8s-builder.pub }
+        - { src: "{{ sk8s_pki }}/ca.crt", dest: ca.crt }
+
+    - name: Pull service, timer and config
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { src: pull.env.j2, dest: /etc/sk8s-registry/pull.env }
+        - { src: sk8s-registry-pull.service.j2, dest: /etc/systemd/system/sk8s-registry-pull.service }
+        - { src: sk8s-registry-pull.timer.j2, dest: /etc/systemd/system/sk8s-registry-pull.timer }
+
+    - name: Look for uploaded bundles every minute
+      ansible.builtin.systemd_service:
+        name: sk8s-registry-pull.timer
+        enabled: true
+        state: started
+        daemon_reload: true

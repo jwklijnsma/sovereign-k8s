@@ -150,6 +150,7 @@
   ansible.builtin.command:
     cmd: ssh-keygen -q -t ed25519 -N '' -C sk8s-{{ cluster_name }} -f {{ sk8s_ssh_key | quote }}
     creates: "{{ sk8s_ssh_key }}"
+  when: not (sk8s_in_cluster | default(false) | bool)  # the in-cluster updater has no SSH key
 
 - name: Generated secrets (kept in the state directory)
   ansible.builtin.set_fact:

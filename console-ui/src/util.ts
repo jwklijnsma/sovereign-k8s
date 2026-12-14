@@ -43,10 +43,31 @@ export const store = {
 };
 
 // What the update agent on the installer host reports (ClusterVersion status).
-export type UpdateView = { available: any | null; state: string; target: string; message: string; agent: "none" | "stale" | "ok" };
+export type UpdateView = { available: any | null; state: string; target: string; message: string; agent: "none" | "stale" | "ok"; inCluster: boolean };
 export function updateView(cv: any, now = Date.now()): UpdateView {
   const st = cv?.status || {}, u = st.update || {};
   const hb = u.heartbeat ? Date.parse(u.heartbeat) : NaN;
   const agent = isNaN(hb) ? "none" : now - hb > 3 * 60_000 ? "stale" : "ok";
-  return { available: (st.availableUpdates || [])[0] || null, state: u.state || "", target: u.target || "", message: u.message || "", agent };
+  return { available: (st.availableUpdates || [])[0] || null, state: u.state || "", target: u.target || "", message: u.message || "", agent,
+    inCluster: u.agent === "sk8s-updater" };
+}
+
+// Upload a bundle to sk8s-updater through the console (the user's own token;
+// the updater checks it and the bundle's signature). XHR for the progress.
+export function uploadBundle(file: File, onProgress: (pct: number) => void): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", "/api/bundle");
+    x.setRequestHeader("X-Sk8s-Console", "1");
+    x.setRequestHeader("Content-Type", "application/x-tar");
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((100 * e.loaded) / e.total)); };
+    x.onload = () => {
+      let body: any = {};
+      try { body = JSON.parse(x.responseText || "{}"); } catch { /* not JSON */ }
+      if (x.status >= 200 && x.status < 300) resolve(body);
+      else reject(new Error(body.error || body.message || `upload failed (${x.status})`));
+    };
+    x.onerror = () => reject(new Error("upload failed (network)"));
+    x.send(file);
+  });
 }

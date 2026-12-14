@@ -20,6 +20,7 @@ Usage: ./sk8s.sh <command> [args]
   kubeconfig           print the path of the break-glass admin kubeconfig
   reencrypt-secrets    rewrite every Secret so it is stored with the current encryption key
   cert-expiry          when the services CA and its certificates expire (registry, router)
+  pusher-token         print the token the EU builder uses to push bundles (bundle/push.sh)
   update-agent [run|once|install|remove]
                        run updates asked for in the console (Cluster Settings > Update);
                        install = as a systemd service on this host
@@ -192,6 +193,10 @@ EOF
     done < <(kc get secrets -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}')
     echo "re-encrypted $n secrets"
     ;;
+  pusher-token)
+    need kubectl
+    kc -n sk8s-system get secret sk8s-bundle-pusher-token -o jsonpath='{.data.token}' | base64 -d; echo
+    ;;
   update-agent)
     need kubectl; need python3
     [ -f "$(state)/kubeconfig" ] || { echo "no cluster yet: run ./sk8s.sh deploy first" >&2; exit 1; }
@@ -200,6 +205,11 @@ EOF
     case "${1:-run}" in
       once) ua_step ;;
       run)
+        # The in-cluster updater (sk8s-updater) replaces this agent.
+        if kc -n sk8s-system get deployment sk8s-updater >/dev/null 2>&1; then
+          echo "sk8s-updater runs in the cluster; this agent is not needed (./sk8s.sh update-agent remove)"
+          exit 0
+        fi
         # An update that was running when the agent stopped did not finish.
         if [ "$(ua_get state)" = Running ]; then
           ua_set state Failed; ua_set completed "$(now)"
@@ -218,7 +228,7 @@ EOF
           "WorkingDirectory=$PWD" \
           "Environment=PATH=$PATH" \
           "ExecStart=$PWD/sk8s.sh update-agent run" \
-          "Restart=always" \
+          "Restart=on-failure" \
           "RestartSec=30" \
           "" \
           "[Install]" \

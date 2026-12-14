@@ -9,6 +9,7 @@ BIO2), so a failure says what would be weakened.
 """
 import base64
 import glob
+import json
 import os
 import re
 import subprocess
@@ -137,7 +138,7 @@ imp_block = sk[sk.index("bundle-import)"):sk.index("bundle-info)")]
 check("verify-import.py" in imp_block and "tar -x" not in imp_block, "SEC-001: bundle-import extracts before verifying")
 
 # SK8S-SEC-012 workloads: no privilege escalation in sovereign-k8s' own pods.
-own = ["50-console", "60-autoscaler", "40-dex"]
+own = ["50-console", "60-autoscaler", "40-dex", "57-updater"]
 for f in own:
     for d in load(f"addons_templates_{f}.yaml"):
         if d.get("kind") in ("Deployment", "DaemonSet", "StatefulSet"):
@@ -163,7 +164,31 @@ tc = re.search(r"^toolchain go([0-9.]+)$", text("go.mod"), re.MULTILINE)
 check(gov and tc and gov.group(1) == tc.group(1),
       "SEC-024: go.mod toolchain differs from GO_VERSION in bundle/versions.env (CI would test another standard library)")
 
+# SK8S-SEC-030 in-cluster updates: the updater has no SSH key and no host
+# access of its own, the builder's token can only upload, node shells live in
+# their own privileged namespace, and the registry VM verifies every pulled
+# bundle before anything is imported.
+upd = load("addons_templates_57-updater.yaml")
+dep = next(d for d in upd if d.get("kind") == "Deployment")
+pod = dep["spec"]["template"]["spec"]
+check(not pod.get("hostNetwork") and not pod.get("hostPID") and all("hostPath" not in v for v in pod.get("volumes", [])),
+      "SEC-030: sk8s-updater must not use the host's network, PIDs or paths")
+check(not any("ssh" in json.dumps(v).lower() for v in pod.get("volumes", [])), "SEC-030: sk8s-updater must not get an SSH key")
+role = next(d for d in upd if d.get("kind") == "ClusterRole" and d["metadata"]["name"] == "sk8s-bundle-uploader")
+check(role["rules"] == [{"apiGroups": ["update.sk8s.io"], "resources": ["bundles"], "verbs": ["create"]}],
+      "SEC-030: sk8s-bundle-uploader may do more than upload bundles")
+nss = {d["metadata"]["name"]: d["metadata"]["labels"].get("pod-security.kubernetes.io/enforce")
+       for d in load("addons_templates_00-namespaces.yaml") if d.get("kind") == "Namespace"}
+check(nss.get("sk8s-node-shell") == "privileged" and nss.get("sk8s-system") == "restricted",
+      "SEC-030: node shells need their own privileged namespace; sk8s-system stays restricted")
+pull = text("roles/registry/files/sk8s-registry-pull.sh")
+check(0 < pull.find("openssl dgst -sha384 -verify") < pull.find('"$import"') and "sha256sum --quiet --strict -c" in pull,
+      "SEC-030: the registry pull must verify the signature and checksums before importing")
+state_task = text("roles/addons/tasks/updater.yml")
+check("--exclude=./ssh" in state_task, "SEC-030: the installer state given to the cluster must not contain the SSH key")
+check("--proto \"=https\"" in text("bundle/push.sh"), "SEC-030: bundle/push.sh must only push over HTTPS")
+
 if fails:
     print("\n".join("FAIL " + f for f in fails))
     sys.exit(1)
-print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, CI pins)")
+print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, in-cluster updates, CI pins)")

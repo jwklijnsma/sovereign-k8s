@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+[Unit]
+Description=sovereign-k8s: pull and import a bundle uploaded to the in-cluster updater
+After=network-online.target sk8s-registry.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=SK8S_REGCTL_HOME=/var/lib/sk8s/pull
+ExecStart=/usr/local/lib/sk8s/sk8s-registry-pull.sh
+TimeoutStartSec={{ sk8s_registry_import_max_runtime }}
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sk8s
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

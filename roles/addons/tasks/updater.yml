@@ -1,0 +1,59 @@
+---
+# sk8s-updater: its manifests, and what it needs to run the installer from
+# inside the cluster - the installer's config (cluster.yml, hosts.yml, the
+# builder's public key) and its state (PKI, generated secrets; never the SSH
+# key). Run from the installer host these are (re)written; run by the
+# updater itself they are not (it keeps the state up to date, and applying
+# its own Deployment would restart it in the middle of the update).
+- name: Updater manifests
+  ansible.builtin.template:
+    src: 57-updater.yaml.j2
+    dest: "{{ sk8s_addons_dir }}/57-updater.yaml"
+    mode: "0600"
+
+- name: The installer state for the updater (without the SSH key)
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail &&
+      tar -C {{ state_dir | quote }} --exclude=./ssh --exclude=./update-agent --exclude=./kubeconfig
+      --owner=0 --group=0 -czf - . | base64 -w0
+    executable: /bin/bash
+  delegate_to: localhost
+  register: _state_tar
+  changed_when: false
+  no_log: true
+  when: not (sk8s_in_cluster | default(false) | bool)
+
+- name: Installer config and state (root-only on this node)
+  ansible.builtin.copy:
+    dest: "{{ sk8s_addons_dir }}/secrets/installer.yaml"
+    mode: "0600"
+    content: |
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: {name: sk8s-installer, namespace: sk8s-system}
+      data:
+        cluster: {{ cluster_name | to_json }}
+        cluster.yml: {{ lookup('ansible.builtin.file', playbook_dir + '/group_vars/all/cluster.yml') | to_json }}
+        hosts.yml: {{ lookup('ansible.builtin.file', inventory_file) | to_json }}
+        sk8s-builder.pub: {{ lookup('ansible.builtin.file', bundle_public_key) | to_json }}
+      ---
+      apiVersion: v1
+      kind: Secret
+      metadata: {name: sk8s-installer-state, namespace: sk8s-system}
+      type: Opaque
+      data:
+        state.tar.gz: {{ _state_tar.stdout }}
+  no_log: true
+  when: not (sk8s_in_cluster | default(false) | bool)
+
+- name: Apply the installer config and state
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/secrets/installer.yaml"
+  changed_when: true
+  no_log: true
+  when: not (sk8s_in_cluster | default(false) | bool)
+
+- name: Apply the updater
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/57-updater.yaml"
+  changed_when: true
+  when: not (sk8s_in_cluster | default(false) | bool)

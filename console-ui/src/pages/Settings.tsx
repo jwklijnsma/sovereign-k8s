@@ -1,14 +1,14 @@
 import { useState } from "react";
 import {
   Alert, Button, Card, CardBody, CardHeader, CardTitle, DescriptionList, DescriptionListDescription, DescriptionListGroup, DescriptionListTerm,
-  Flex, FlexItem, Grid, GridItem, Label, LabelGroup, Switch, Tab, TabTitleText, Tabs, Title,
+  Flex, FlexItem, Grid, GridItem, Label, LabelGroup, Progress, ProgressMeasureLocation, ProgressSize, Switch, Tab, TabTitleText, Tabs, Title,
 } from "@patternfly/react-core";
 import { CheckCircleIcon, ExclamationCircleIcon, InProgressIcon } from "@patternfly/react-icons";
 import { k8s, mergePatch } from "../api";
 import { useLoad } from "../hooks";
 import { cond } from "../resources";
 import { useApp } from "../state";
-import { age, updateView } from "../util";
+import { age, updateView, uploadBundle } from "../util";
 import { UpdateClusterModal } from "../components/Modals";
 import { go } from "../router";
 import { DataTable } from "../components/DataTable";
@@ -36,7 +36,28 @@ const coMessage = (co: any) => {
   return "";
 };
 
-// Update card: what the installer host offers, the running update, or why
+// Upload a signed bundle to the in-cluster updater (cluster-admins).
+function UploadBundle({ onDone }: { onDone: () => void }) {
+  const { toast } = useApp();
+  const [pct, setPct] = useState<number | null>(null);
+  const pick = (f: File | undefined) => {
+    if (!f) return;
+    setPct(0);
+    uploadBundle(f, setPct)
+      .then((r) => { toast(`Bundle ${r.version} uploaded and verified`, "success"); onDone(); })
+      .catch((e) => toast(e.message, "danger"))
+      .finally(() => setPct(null));
+  };
+  if (pct !== null)
+    return <Progress className="pf-v6-u-mt-sm" value={pct} title={pct < 100 ? "Uploading the bundle" : "Verifying the signature and checksums"}
+      measureLocation={ProgressMeasureLocation.outside} size={ProgressSize.sm} />;
+  return <Button variant="secondary" component="label" className="pf-v6-u-mt-sm">
+    Upload bundle
+    <input type="file" accept=".tar" hidden onChange={(e) => pick(e.target.files?.[0])} />
+  </Button>;
+}
+
+// Update card: what the updater offers, the running update, or why
 // nothing can be offered.
 function UpdatePanel({ cv, reload }: { cv: any; reload: () => void }) {
   const { me, modal } = useApp();
@@ -44,31 +65,38 @@ function UpdatePanel({ cv, reload }: { cv: any; reload: () => void }) {
   const current = cv?.status?.desired?.version || "unknown";
   const ask = () => modal(<UpdateClusterModal current={current} update={u.available} onDone={reload} />);
   const admin = !!me?.isClusterAdmin;
+  const where = u.inCluster ? "the cluster's updater" : "the installer host";
   if (u.state === "Running")
     return <Alert isInline variant="info" customIcon={<InProgressIcon />} className="pf-v6-u-mt-md" title={`Updating to ${u.target}`}>
       <span className="sk8s-mono sk8s-small">{u.message}</span></Alert>;
   const failed = u.state === "Failed" && u.target !== current;
+  const upload = u.inCluster && u.agent === "ok" && admin ? <UploadBundle onDone={reload} /> : null;
   return <>
     {failed && <Alert isInline variant="danger" className="pf-v6-u-mt-md" title={`Update to ${u.target} failed`}
       actionLinks={u.available?.version === u.target && admin ? <Button variant="link" isInline onClick={ask}>Try again</Button> : undefined}>{u.message}</Alert>}
     {u.agent === "none" ? (
       <Alert isInline isPlain variant="info" className="pf-v6-u-mt-md" title="Updates come as signed bundles">
-        Import a new bundle on the installer host with <span className="sk8s-mono">./sk8s.sh bundle-import</span>. To update from here,
-        run <span className="sk8s-mono">./sk8s.sh update-agent install</span> there once; without it, run <span className="sk8s-mono">./sk8s.sh deploy</span> yourself.
+        Run <span className="sk8s-mono">./sk8s.sh deploy</span> once with this release on the installer host: it installs the in-cluster
+        updater, and after that bundles are uploaded and installed from this page.
       </Alert>
     ) : u.agent === "stale" ? (
-      <Alert isInline variant="warning" className="pf-v6-u-mt-md" title="The update agent is not reporting">
-        Nothing from the installer host for {age(cv?.status?.update?.heartbeat)}. Check <span className="sk8s-mono">systemctl status sk8s-update-agent</span> there.
+      <Alert isInline variant="warning" className="pf-v6-u-mt-md" title="The updater is not reporting">
+        Nothing from {where} for {age(cv?.status?.update?.heartbeat)}.{" "}
+        {u.inCluster ? <>Check the <span className="sk8s-mono">sk8s-updater</span> pod in <span className="sk8s-mono">sk8s-system</span>.</>
+          : <>Check <span className="sk8s-mono">systemctl status sk8s-update-agent</span> there.</>}
       </Alert>
     ) : u.available && !failed ? (
       <Alert isInline variant="custom" className="pf-v6-u-mt-md" title={`Update available: ${u.available.version}`}
         actionLinks={admin ? <Button variant="primary" onClick={ask}>Update</Button> : <span className="sk8s-muted sk8s-small">A cluster-admin can update.</span>}>
         {u.available.kubernetes && <>Kubernetes {u.available.kubernetes}, </>}built in {u.available.builtIn || "?"}
-        {u.available.builtAt && <> on {new Date(u.available.builtAt).toLocaleString()}</>}; imported and verified on the installer host.
+        {u.available.builtAt && <> on {new Date(u.available.builtAt).toLocaleString()}</>}; signature and checksums verified by {where}.
       </Alert>
     ) : !failed && (
-      <div className="sk8s-small sk8s-muted pf-v6-u-mt-md">No newer bundle on the installer host. Import one with <span className="sk8s-mono">./sk8s.sh bundle-import</span> to update.</div>
+      <div className="sk8s-small sk8s-muted pf-v6-u-mt-md">
+        No newer bundle. {u.inCluster ? "Upload a signed bundle, or push one from the EU builder (bundle/push.sh)." : <>Import one with <span className="sk8s-mono">./sk8s.sh bundle-import</span> to update.</>}
+      </div>
     )}
+    {upload}
   </>;
 }
 

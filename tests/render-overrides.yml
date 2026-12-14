@@ -5,3 +5,5 @@ state_dir: "{{ out }}/state"
 # keepalived role facts (set per node at deploy time)
 sk8s_ka_api: true
 sk8s_ka_apps: true
+# a builder public key for the updater's trust ConfigMap
+bundle_public_key: "{{ playbook_dir }}/fixtures/sk8s-builder.pub"
