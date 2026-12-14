@@ -291,7 +291,11 @@ func (a *Ansible) nodeShells(ctx context.Context) ([]string, error) {
 				"priorityClassName":     "system-node-critical",
 				"containers": []any{map[string]any{
 					"name": "shell", "image": a.Image, "command": []any{"sleep", "14400"},
-					"securityContext": map[string]any{"privileged": true},
+					// Root: the image's default user (65532) would keep no
+					// privileges, and nsenter and the host's root-owned
+					// paths (Ansible's ~/.ansible/tmp) need them.
+					"securityContext": map[string]any{"privileged": true, "runAsUser": 0, "runAsGroup": 0, "runAsNonRoot": false},
+					"env":             []any{map[string]any{"name": "HOME", "value": "/root"}},
 					"resources":       map[string]any{"requests": map[string]any{"cpu": "10m", "memory": "16Mi"}},
 				}},
 			},
