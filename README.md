@@ -43,6 +43,8 @@ air-gapped site                                               ▼
 - **HA addresses like OpenShift** — keepalived (VRRP with health checks) holds the API VIP on
   the control plane and the apps VIP on the router nodes; kube-vip is the alternative.
   [HA addresses](docs/configuration/ha.md)
+- **Router protection** — rate and open-request limits per client address and HSTS on everything
+  under `*.apps`, on by default. [Router protection](docs/configuration/router.md)
 - **Choice of pod network** — kube-router (small, default), **Calico** with every option
   (eBPF, nftables or iptables dataplane, BGP to your routers, VXLAN/IPIP, WireGuard encryption,
   Typha, LoadBalancer IPAM, host protection, global policies and tiers) or **Cilium** (eBPF

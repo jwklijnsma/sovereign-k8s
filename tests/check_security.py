@@ -210,7 +210,22 @@ for _f in glob.glob("roles/*/tasks/*.yml"):
             check(re.search(r"^\s*become: false", _b, re.MULTILINE) is not None,
                   f"{_f}: a task delegated to localhost needs become: false (no sudo in sk8s-updater)")
 
+# SK8S-SEC-031 router: limits per client address and HSTS on everything under *.apps.
+_tr = load("addons_templates_30-traefik.yaml")
+_args = next(d for d in _tr if d["kind"] in ("DaemonSet", "Deployment"))["spec"]["template"]["spec"]["containers"][0]["args"]
+_dyn = yaml.safe_load(next(d for d in _tr if d["kind"] == "ConfigMap" and "dynamic.yaml" in d.get("data", {}))["data"]["dynamic.yaml"])
+_mw = (_dyn.get("http") or {}).get("middlewares") or {}
+check("--entrypoints.websecure.http.middlewares=sk8s-protect@file" in _args, "SEC-031: the router's protection chain is not on the 443 entry point (A.8.20)")
+check((_mw.get("sk8s-protect") or {}).get("chain", {}).get("middlewares") == ["sk8s-headers", "sk8s-open-requests", "sk8s-rate-limit"],
+      "SEC-031: the router's protection chain lacks headers, open-request or rate limits")
+check(all(m in _mw for m in ("sk8s-headers", "sk8s-open-requests", "sk8s-rate-limit")), "SEC-031: a middleware of the protection chain is not defined")
+_rl = (_mw.get("sk8s-rate-limit") or {}).get("rateLimit", {})
+check(0 < _rl.get("average", 0) <= _rl.get("burst", 0) and "sourceCriterion" not in _rl,
+      "SEC-031: rate limit must count per connection address (no client-supplied header) with burst >= average")
+check((_mw.get("sk8s-open-requests") or {}).get("inFlightReq", {}).get("amount", 0) >= 10, "SEC-031: open-request limit missing")
+check((_mw.get("sk8s-headers") or {}).get("headers", {}).get("stsSeconds", 0) >= 31536000, "SEC-031: HSTS shorter than a year")
+
 if fails:
     print("\n".join("FAIL " + f for f in fails))
     sys.exit(1)
-print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, in-cluster updates, CI pins)")
+print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, in-cluster updates, router limits, CI pins)")
