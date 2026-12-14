@@ -58,6 +58,25 @@ if os.path.exists(traefik) and os.path.exists(os.path.join(out, "keepalived_temp
             and "--entrypoints.websecure.address=:443" in args):
         bad += 1
         print("FAIL traefik: not a host-network DaemonSet on :443 with keepalived")
+# Router protection: the chain the 443 entry point names must be defined, with
+# every middleware it lists (a missing one makes Traefik refuse every request).
+if os.path.exists(traefik):
+    with open(traefik) as f:
+        rdocs = [d for d in yaml.safe_load_all(f.read()) if d]
+    wl = next((d for d in rdocs if d["kind"] in ("DaemonSet", "Deployment")), None)
+    rargs = wl["spec"]["template"]["spec"]["containers"][0].get("args", []) if wl else []
+    dyn = next((d for d in rdocs if d["kind"] == "ConfigMap" and "dynamic.yaml" in d.get("data", {})), None)
+    mws = ((yaml.safe_load(dyn["data"]["dynamic.yaml"]) or {}).get("http") or {}).get("middlewares") or {} if dyn else {}
+    named = [a.split("=", 1)[1] for a in rargs if a.startswith("--entrypoints.websecure.http.middlewares=")]
+    if named:
+        chain = (mws.get("sk8s-protect") or {}).get("chain", {}).get("middlewares", [])
+        missing = [m for m in chain if m not in mws]
+        if named != ["sk8s-protect@file"] or not chain or missing:
+            bad += 1
+            print(f"FAIL traefik: entry point uses {named}, chain {chain}, undefined middlewares {missing}")
+    elif "sk8s-protect" in mws:
+        bad += 1
+        print("FAIL traefik: a protection chain is defined but the 443 entry point does not use it")
 # Cross-checks for the Calico render pass.
 calico_cfg = os.path.join(out, "addons_templates_calico_calico-config.yaml")
 if os.path.exists(calico_cfg) and os.environ.get("EXPECT_CALICO"):

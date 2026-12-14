@@ -63,6 +63,34 @@ data:
           defaultCertificate:
             certFile: /certs/tls.crt
             keyFile: /certs/tls.key
+{% if sk8s_router_chain | length > 0 %}
+    # Router protection (router.protection in cluster.yml): every request on
+    # 443 passes this chain before it reaches a route.
+    http:
+      middlewares:
+        sk8s-protect:
+          chain:
+            middlewares: {{ sk8s_router_chain | to_json }}
+{% if sk8s_router_headers | bool %}
+        sk8s-headers:
+          headers:
+            stsSeconds: 31536000
+            stsIncludeSubdomains: true
+            contentTypeNosniff: true
+{% endif %}
+{% if sk8s_router_limits | bool %}
+        # Both count per client address: the address of the connection (the
+        # router is on the host network and sees it), never X-Forwarded-For.
+        sk8s-open-requests:
+          inFlightReq:
+            amount: {{ sk8s_router_protection.max_open_requests | int }}
+        sk8s-rate-limit:
+          rateLimit:
+            average: {{ sk8s_router_protection.rate_limit.average | int }}
+            period: {{ sk8s_router_protection.rate_limit.period | to_json }}
+            burst: {{ sk8s_router_protection.rate_limit.burst | int }}
+{% endif %}
+{% endif %}
 ---
 apiVersion: apps/v1
 {% if hostnet %}
@@ -120,6 +148,9 @@ spec:
             - --entrypoints.web.http.redirections.entryPoint.scheme=https
             - --entrypoints.websecure.address=:{{ websecure }}
             - --entrypoints.websecure.http.tls=true
+{% if sk8s_router_chain | length > 0 %}
+            - --entrypoints.websecure.http.middlewares=sk8s-protect@file
+{% endif %}
             # Bundle uploads (several GB) to the updater take longer than Traefik's
             # default 60 s read timeout; headers still have their own limit.
             - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=30m

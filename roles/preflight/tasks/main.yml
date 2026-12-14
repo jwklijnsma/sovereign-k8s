@@ -53,6 +53,25 @@
       Proxmox cluster CA by itself, so set api_insecure: false. For a lab only you can keep it with
       proxmox.allow_insecure_tls: true.
 
+- name: Check the router protection
+  ansible.builtin.assert:
+    that:
+      - (sk8s_router_protection.rate_limit.average | int) >= 1
+      - (sk8s_router_protection.rate_limit.burst | int) >= (sk8s_router_protection.rate_limit.average | int)
+      - (sk8s_router_protection.max_open_requests | int) >= 10
+      - sk8s_router_protection.rate_limit.period is match('^[0-9]+(ms|s|m|h)$')
+    fail_msg: >-
+      cluster.yml, router.protection: rate_limit.average is at least 1, burst at least average, period
+      like 1s or 1m, and max_open_requests at least 10 (the console alone keeps several requests open).
+
+- name: Warn when the router cannot limit per client
+  ansible.builtin.debug:
+    msg: >-
+      router.protection: with vip.provider {{ vip.provider }} the router sits behind a Service and does
+      not see client addresses, so the limits per client are not applied (the security headers are).
+      Use vip.provider: keepalived for rate limiting at the router.
+  when: (sk8s_router_protection.enabled | bool) and not (sk8s_router_hostnet | bool)
+
 - name: Warn when no time servers are set
   ansible.builtin.debug:
     msg: >-
