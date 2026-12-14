@@ -62,6 +62,23 @@
 # it on success and on every failure (wait, import, interrupted loop).
 - name: Import the images through the localhost-only import instance
   block:
+    # The pull timer (bundles uploaded to the in-cluster updater) uses the
+    # same import instance; it waits until this import is done.
+    - name: Pause pulls from the in-cluster updater
+      ansible.builtin.systemd_service:
+        name: sk8s-registry-pull.timer
+        state: stopped
+      failed_when: false
+
+    - name: Wait for a running pull to finish
+      ansible.builtin.service_facts:
+      register: _svc
+      until: >-
+        (_svc.ansible_facts.services['sk8s-registry-pull.service'] | default({})).state | default('stopped')
+        not in ['running', 'activating']
+      retries: 360
+      delay: 10
+
     - name: Start the import instance
       ansible.builtin.systemd_service:
         name: sk8s-registry-import

@@ -28,8 +28,11 @@ get() { # get PATH OUT
 }
 
 d=$(mktemp -d "$state/pull.XXXXXX")
+started=""
 cleanup() {
-  systemctl stop sk8s-registry-import.service 2>/dev/null || true
+  # Only stop the import instance if this run started it: the installer
+  # (./sk8s.sh deploy) uses the same instance for its own import.
+  [ -n "$started" ] && systemctl stop sk8s-registry-import.service 2>/dev/null
   rm -rf "${d:?}"
 }
 trap cleanup EXIT
@@ -65,6 +68,11 @@ for k, v in m["images"].items():
     print(f, repo, tag, dig)
 PY
 
+if systemctl is-active --quiet sk8s-registry-import.service; then
+  echo "bundle $version: another import is running (the installer?); trying again next round"
+  exit 0
+fi
+started=1
 systemctl start sk8s-registry-import.service
 for _ in $(seq 60); do
   [ -z "$import_url" ] && break
