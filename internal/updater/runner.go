@@ -106,7 +106,10 @@ func (a *Ansible) Update(ctx context.Context, bundleDir string, m *bundle.Manife
 	}()
 	args := []string{"-i", "inventory/hosts.yml", "site.yml",
 		"--tags", "kubernetes,addons", "--skip-tags", "proxmox,registry,template,vms",
-		"-e", "sk8s_in_cluster=true", "-e", "sk8s_node_shell_namespace=" + NodeShellNamespace}
+		"-e", "sk8s_in_cluster=true", "-e", "sk8s_node_shell_namespace=" + NodeShellNamespace,
+		// No sudo anywhere in here: the node shells are root in the host
+		// already, and this pod has no sudo (extra vars beat play keywords).
+		"-e", "ansible_become=false"}
 	err = a.Command(ctx, work, args, pw)
 	_ = pw.Close()
 	<-done

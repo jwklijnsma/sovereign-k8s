@@ -19,6 +19,7 @@
       --owner=0 --group=0 -czf - . | base64 -w0
     executable: /bin/bash
   delegate_to: localhost
+  become: false  # the installer host / the in-cluster updater: no sudo
   register: _state_tar
   changed_when: false
   no_log: true

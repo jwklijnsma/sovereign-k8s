@@ -415,6 +415,9 @@ func TestAnsibleRunner(t *testing.T) {
 	if err := a.Update(ctx, bdir, m, func(s string) { msgs = append(msgs, s) }); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(strings.Join(gotArgs, " "), "ansible_become=false") {
+		t.Fatalf("in-cluster runs must not use sudo: %v", gotArgs)
+	}
 	if !strings.Contains(strings.Join(gotArgs, " "), "sk8s_in_cluster=true") || !strings.Contains(strings.Join(gotArgs, " "), "--skip-tags proxmox,registry") {
 		t.Fatalf("args %v", gotArgs)
 	}

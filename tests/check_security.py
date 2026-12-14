@@ -201,6 +201,15 @@ lpenv = {e["name"]: e.get("value") for e in lps["containers"][0].get("env", [])}
 check(lpenv.get("SERVICE_ACCOUNT_NAME") == lps["serviceAccountName"],
       "local-path-provisioner: SERVICE_ACCOUNT_NAME must name its own service account")
 
+# Tasks delegated to localhost run on the installer host or inside
+# sk8s-updater, which has no sudo: they must not inherit "become".
+for _f in glob.glob("roles/*/tasks/*.yml"):
+    _blocks = re.split(r"\n(?=\s*- name:)", text(_f))
+    for _b in _blocks:
+        if re.search(r"^\s*delegate_to: localhost\s*$", _b, re.MULTILINE):
+            check(re.search(r"^\s*become: false", _b, re.MULTILINE) is not None,
+                  f"{_f}: a task delegated to localhost needs become: false (no sudo in sk8s-updater)")
+
 if fails:
     print("\n".join("FAIL " + f for f in fails))
     sys.exit(1)
