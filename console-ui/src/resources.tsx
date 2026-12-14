@@ -7,7 +7,7 @@ import { nodeRoles, nodeStatus, podStatus, ready, restarts, subjectList } from "
 export type Column = { title: string; cell: (o: any) => ReactNode; sort?: (o: any) => string | number };
 export type Res = {
   key: string; title: string; kind: string; g?: string; v: string; plural: string;
-  ns?: boolean; scale?: boolean; calico?: boolean; cilium?: boolean; abbr: string; cols: Column[];
+  ns?: boolean; scale?: boolean; calico?: boolean; cilium?: boolean; gitops?: boolean; abbr: string; cols: Column[];
 };
 
 export const cond = (o: any, type: string): string => (o?.status?.conditions || []).find((c: any) => c.type === type)?.status || "Unknown";
@@ -18,6 +18,12 @@ const labels = (m?: Record<string, string>) =>
     <LabelGroup numLabels={3}>{Object.entries(m).map(([k, v]) => <Label key={k} isCompact variant="outline">{v ? `${k}=${v}` : k}</Label>)}</LabelGroup>
   ) : "-";
 const lines = (xs: string[]) => (xs.length ? xs.map((x) => <div key={x}>{x}</div>) : "-");
+// The Ready condition of a Flux object, as a status the labels know.
+export const fluxReady = (o: any): string => {
+  if (o?.spec?.suspend) return "Suspended";
+  const c = (o?.status?.conditions || []).find((x: any) => x.type === "Ready");
+  return !c ? "Pending" : c.status === "True" ? "Ready" : c.reason === "Progressing" || c.status === "Unknown" ? "Progressing" : "Failed";
+};
 // "2 ingress, 1 egress" for a Cilium policy (spec, or several in specs).
 export const ciliumRules = (o: any): string => {
   const specs: any[] = [...(o?.spec ? [o.spec] : []), ...(o?.specs || [])];
@@ -139,6 +145,18 @@ const defs: Omit<Res, "key">[] = [
   { title: "L2 announcement policies", kind: "CiliumL2AnnouncementPolicy", g: "cilium.io", v: "v2alpha1", plural: "ciliuml2announcementpolicies", cilium: true, abbr: "L2", cols: [
     { title: "Announces", cell: (o) => [o.spec?.loadBalancerIPs && "LoadBalancer IPs", o.spec?.externalIPs && "External IPs"].filter(Boolean).join(", ") || "-" },
     { title: "Interfaces", cell: (o) => (o.spec?.interfaces || []).join(", ") || "all" }] },
+  { title: "Git repositories", kind: "GitRepository", g: "source.toolkit.fluxcd.io", v: "v1", plural: "gitrepositories", ns: true, gitops: true, abbr: "GIT", cols: [
+    { title: "URL", cell: (o) => mono(o.spec?.url || "") },
+    { title: "Ref", cell: (o) => o.spec?.ref?.branch || o.spec?.ref?.tag || o.spec?.ref?.semver || o.spec?.ref?.commit || "" },
+    { title: "Ready", cell: (o) => <StatusLabel status={fluxReady(o)} /> }, { title: "Revision", cell: (o) => mono(o.status?.artifact?.revision || "") }] },
+  { title: "Kustomizations", kind: "Kustomization", g: "kustomize.toolkit.fluxcd.io", v: "v1", plural: "kustomizations", ns: true, gitops: true, abbr: "KS", cols: [
+    { title: "Source", cell: (o) => `${o.spec?.sourceRef?.kind || ""}/${o.spec?.sourceRef?.name || ""}` }, { title: "Path", cell: (o) => mono(o.spec?.path || "./") },
+    { title: "Ready", cell: (o) => <StatusLabel status={fluxReady(o)} /> }, { title: "Applied", cell: (o) => mono(o.status?.lastAppliedRevision || "") }] },
+  { title: "Helm repositories", kind: "HelmRepository", g: "source.toolkit.fluxcd.io", v: "v1", plural: "helmrepositories", ns: true, gitops: true, abbr: "HR", cols: [
+    { title: "URL", cell: (o) => mono(o.spec?.url || "") }, { title: "Type", cell: (o) => o.spec?.type || "default" }] },
+  { title: "Helm releases", kind: "HelmRelease", g: "helm.toolkit.fluxcd.io", v: "v2", plural: "helmreleases", ns: true, gitops: true, abbr: "HR", cols: [
+    { title: "Chart", cell: (o) => o.spec?.chart?.spec?.chart || o.spec?.chartRef?.name || "" }, { title: "Version", cell: (o) => o.status?.history?.[0]?.chartVersion || o.spec?.chart?.spec?.version || "" },
+    { title: "Ready", cell: (o) => <StatusLabel status={fluxReady(o)} /> }] },
   { title: "ClusterOperators", kind: "ClusterOperator", g: "config.sk8s.io", v: "v1", plural: "clusteroperators", abbr: "CO", cols: [
     { title: "Version", cell: (o) => (o.status?.versions || [])[0]?.version || "-" },
     { title: "Available", cell: (o) => <StatusLabel status={condText(o, "Available", "Available", "Unavailable")} /> },
@@ -164,7 +182,7 @@ const keys = ["pods", "deployments", "statefulsets", "daemonsets", "jobs", "cron
   "storageclasses", "configmaps", "secrets", "nodes", "nodepools", "rolebindings", "clusterrolebindings", "roles", "clusterroles", "serviceaccounts",
   "resourcequotas", "limitranges", "crds", "ippools", "globalnetworkpolicies", "calicopolicies", "globalnetworksets", "hostendpoints", "bgppeers",
   "bgpconfigurations", "felixconfigurations", "ciliumnetworkpolicies", "ciliumclusterwidepolicies", "ciliumlbpools", "ciliumnodes",
-  "ciliumbgpclusterconfigs", "ciliuml2policies", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
+  "ciliumbgpclusterconfigs", "ciliuml2policies", "gitrepositories", "kustomizations", "helmrepositories", "helmreleases", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
   "packagemanifests", "events"];
 export const R: Record<string, Res> = Object.fromEntries(defs.map((d, i) => [keys[i], { ...d, key: keys[i] }]));
 

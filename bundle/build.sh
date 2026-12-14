@@ -96,6 +96,13 @@ step_sources() {
   fetch cloudnative-pg https://github.com/cloudnative-pg/cloudnative-pg "$CNPG_VERSION"
   fetch cilium https://github.com/cilium/cilium "$CILIUM_VERSION"
   fetch helm https://github.com/helm/helm "$HELM_VERSION"
+  fetch flux2 https://github.com/fluxcd/flux2 "$FLUX_VERSION"
+  local c v
+  for c in $FLUX_CONTROLLERS; do
+    v=$(flux_controller_version "$c")
+    [ -n "$v" ] || die "cannot read the $c version from flux2/manifests/bases/$c/kustomization.yaml"
+    fetch "flux-$c" "https://github.com/fluxcd/$c" "$v"
+  done
   # BIRD and libbpf: exactly the versions this Calico release was tested with.
   local bird libbpf
   bird=$(sed -nE 's/^BIRD_VERSION=.*-g([0-9a-f]+)$/\1/p' "$SRC/calico/metadata.mk")
@@ -168,6 +175,47 @@ build_calico() {
   mkdir -p "$OUT/manifests/calico"
   cp "$C/manifests/calico-typha.yaml" "$OUT/manifests/calico/calico.yaml"
   cp "$C/LICENSE.md" "$CB/LICENSE"
+}
+
+# Flux: the controllers sovereign-k8s ships, and the version of each that
+# this Flux release pins (its manifests name the controller's release).
+FLUX_CONTROLLERS="source-controller kustomize-controller helm-controller notification-controller"
+flux_controller_version() {
+  sed -nE "s#.*fluxcd/$1/releases/download/(v[0-9][^/]*)/.*#\\1#p" "$SRC/flux2/manifests/bases/$1/kustomization.yaml" | head -1
+}
+
+# Flux: every controller is one static Go binary. Its install manifests are
+# put together like Flux's own release does it, but from the sources: the
+# CRDs and the Deployment of each controller come from its config/ directory
+# (Flux's bases download exactly those files from the controller's release
+# page), then Flux's install overlay (RBAC, network policies, labels) is
+# built with kustomize. The controllers sovereign-k8s doesn't ship (image
+# automation, source-watcher) are left out.
+build_flux() {
+  local B=$1 FB="$W/flux" c v
+  rm -rf "${FB:?}"
+  mkdir -p "$FB/bin" "$OUT/manifests/flux"
+  cp -r "$SRC/flux2/manifests" "$FB/manifests"
+  for c in $FLUX_CONTROLLERS; do
+    v=$(flux_controller_version "$c")
+    (cd "$SRC/flux-$c" && go build -ldflags "-s -w -buildid=" -o "$FB/bin/$c" main.go)
+    "$B/kubectl" kustomize "$SRC/flux-$c/config/crd" > "$FB/manifests/bases/$c/$c.crds.yaml"
+    "$B/kubectl" kustomize "$SRC/flux-$c/config/manager" > "$FB/manifests/bases/$c/$c.deployment.yaml"
+    sed -i -E "s#https://github.com/fluxcd/$c/releases/download/[^/]+/##" "$FB/manifests/bases/$c/kustomization.yaml"
+    grep -q "newTag: $v" "$SRC/flux-$c/config/manager/kustomization.yaml" || die "$c $v: its manifests carry another image tag"
+  done
+  sed -i -E '/image-reflector-controller|image-automation-controller|source-watcher/d' "$FB/manifests/install/kustomization.yaml"
+  if grep -rn 'https\?://' "$FB/manifests/install/kustomization.yaml" "$FB"/manifests/bases/*-controller/kustomization.yaml; then
+    die "Flux's manifests would still be fetched from the network (see above)"
+  fi
+  "$B/kubectl" kustomize "$FB/manifests/install" > "$OUT/manifests/flux/flux.yaml"
+  # Exactly the four controllers, each from ghcr.io/fluxcd (the installer
+  # points these names at the cluster registry).
+  local want got
+  want=$(for c in $FLUX_CONTROLLERS; do echo "ghcr.io/fluxcd/$c:$(flux_controller_version "$c")"; done | sort)
+  got=$(sed -nE 's/^\s*-?\s*image:\s*"?([^"]+)"?\s*$/\1/p' "$OUT/manifests/flux/flux.yaml" | sort -u)
+  [ "$want" = "$got" ] || die "Flux manifests: images are [$got], expected [$want]"
+  cp "$SRC/flux2/LICENSE" "$FB/LICENSE"
 }
 
 # The LLVM major version this Cilium release compiles its BPF programs with
@@ -263,6 +311,7 @@ step_binaries() {
   (cd "$SRC/local-path" && go build -ldflags "$ld -X main.VERSION=$LOCAL_PATH_VERSION" -o "$B/local-path-provisioner" .)
   build_calico "$B"
   build_cilium "$B"
+  build_flux "$B"
   (cd "$SRC/cloudnative-pg" && CGO_ENABLED=0 go build -ldflags "$ld -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildVersion=${CNPG_VERSION#v} -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildCommit=$(git rev-parse --short HEAD)" \
      -o "$B/cnpg-manager" ./cmd/manager)
   (cd "$repo" && for c in sk8s-console sk8s-autoscaler sk8s-operator sk8s-updater; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
@@ -287,6 +336,8 @@ step_base() {
   # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
   rootfs "$W/base/base-calico.tar" "ca-certificates,tzdata,iptables,ipset,conntrack,iproute2,nftables,kmod,runit,procps,iputils-ping,net-tools,findutils,debianutils,gzip,libelf1,zlib1g,libcap2,libpcap0.8t64" \
     'rm -f "$1/etc/service"'
+  # Flux's kustomize-controller: git and ssh for remote bases, gnupg for SOPS, tini as init.
+  rootfs "$W/base/base-flux.tar" "ca-certificates,tzdata,git,openssh-client,gnupg,tini"
   # cilium-agent: iproute2, iptables and kmod like upstream's runtime image,
   # plus clang/llc (it compiles its BPF programs on the node) and bpftool.
   local llvm; llvm=$(cilium_llvm)
@@ -307,6 +358,7 @@ step_base() {
   docker import -c "$env" "$W/base/base-calico.tar" "$IMG_PREFIX/base-calico:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-postgres.tar" "$IMG_PREFIX/base-postgres:$BASE_TAG" >/dev/null
   docker import -c "$env" "$W/base/base-cilium.tar" "$IMG_PREFIX/base-cilium:$BASE_TAG" >/dev/null
+  docker import -c "$env" "$W/base/base-flux.tar" "$IMG_PREFIX/base-flux:$BASE_TAG" >/dev/null
   # sk8s-updater: runs the installer (Ansible) inside the cluster; its pods
   # also serve as the node shells (nsenter from util-linux).
   rootfs "$W/base/base-updater.tar" "ca-certificates,tzdata,ansible-core,python3,openssl,util-linux,coreutils,tar,gzip,procps"
@@ -402,6 +454,14 @@ step_images() {
   IMAGE_EXTRA=$'ENV PATH=/usr/bin:/usr/local/bin GOPS_CONFIG_DIR=/tmp\nWORKDIR /tmp\nCMD ["serve"]' \
   image hubble-relay cilium/hubble-relay "$CILIUM_VERSION" scratch 65532:65532 /usr/bin/hubble-relay \
     "$LB/relay/usr/bin/hubble-relay:/usr/bin/hubble-relay" "$LB/LICENSE:/LICENSE.all"
+  # Flux (the Deployments start the controllers by their image entrypoint)
+  local FB="$W/flux" c
+  for c in source-controller helm-controller notification-controller; do
+    image "flux-$c" "fluxcd/$c" "$(flux_controller_version "$c")" scratch 65534:65534 "/usr/local/bin/$c" "$FB/bin/$c" "$FB/LICENSE:/licenses/LICENSE"
+  done
+  IMAGE_EXTRA='ENTRYPOINT ["/usr/bin/tini", "--", "kustomize-controller"]' \
+  image flux-kustomize-controller fluxcd/kustomize-controller "$(flux_controller_version kustomize-controller)" base-flux 65534:65534 "" \
+    "$FB/bin/kustomize-controller" "$FB/LICENSE:/licenses/LICENSE"
   image sk8s-console sk8s/console "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-console "$B/sk8s-console"
   image sk8s-autoscaler sk8s/autoscaler "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-autoscaler "$B/sk8s-autoscaler"
   image sk8s-operator sk8s/operator "$SK8S_VERSION" scratch 65532 /usr/local/bin/sk8s-operator "$B/sk8s-operator"

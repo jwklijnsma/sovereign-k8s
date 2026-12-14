@@ -146,3 +146,54 @@ func TestNetworkOperatorDoesNotApply(t *testing.T) {
 		t.Fatal("network should be available")
 	}
 }
+
+const fluxWorkloads = `[{"apiVersion":"apps/v1","kind":"Deployment","namespace":"flux-system","name":"source-controller"},` +
+	`{"apiVersion":"apps/v1","kind":"Deployment","namespace":"flux-system","name":"kustomize-controller"},` +
+	`{"apiVersion":"apps/v1","kind":"Deployment","namespace":"flux-system","name":"helm-controller"},` +
+	`{"apiVersion":"apps/v1","kind":"Deployment","namespace":"flux-system","name":"notification-controller"}]`
+
+// The gitops ClusterOperator (gitops.provider: flux) follows the four Flux
+// controllers; one of them down degrades GitOps but not the pod network.
+func TestGitOpsOperatorWatchesFlux(t *testing.T) {
+	f, m := newFake(t)
+	ctx := context.Background()
+	gitops := networkPayload(t, "v2.10.2", fluxWorkloads)
+	gitops["metadata"].(map[string]any)["name"] = "payload-gitops"
+	gitops["data"].(map[string]any)["name"] = "gitops"
+	f.put(gitops)
+	f.put(networkPayload(t, "v1.20.5", `[{"apiVersion":"apps/v1","kind":"DaemonSet","namespace":"kube-system","name":"cilium"}]`))
+	f.put(daemonSet("kube-system", "cilium", "reg:5000/cilium/cilium:v1.20.5", 3, 3, 3))
+	for _, c := range []string{"source-controller", "kustomize-controller", "helm-controller", "notification-controller"} {
+		f.put(deployment("flux-system", c, "reg:5000/fluxcd/"+c+":v1.10.3", 1, 1))
+	}
+	p := &Platform{M: m, Log: quiet, Now: at}
+	if err := p.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	co := f.get("clusteroperators/gitops")
+	if co == nil {
+		t.Fatal("no ClusterOperator gitops")
+	}
+	if cond(co, "Available") != "True" || cond(co, "Degraded") != "False" || cond(co, "Progressing") != "False" {
+		t.Fatalf("healthy Flux: %v", co["status"])
+	}
+	if up := condOf(co, "Upgradeable"); up.Reason != "InstallerManaged" {
+		t.Fatalf("Flux is installed by the installer: %+v", up)
+	}
+
+	// The kustomize-controller loses its only pod.
+	f.put(deployment("flux-system", "kustomize-controller", "reg:5000/fluxcd/kustomize-controller:v1.10.3", 1, 0))
+	if err := p.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	co = f.get("clusteroperators/gitops")
+	if cond(co, "Available") != "False" || cond(co, "Degraded") != "True" {
+		t.Fatalf("Flux without kustomize-controller must be degraded: %v", co["status"])
+	}
+	if msg := condOf(co, "Degraded").Message; !strings.Contains(msg, "kustomize-controller") || strings.Contains(msg, "source-controller") {
+		t.Fatalf("message should name only the broken controller: %q", msg)
+	}
+	if net := f.get("clusteroperators/network"); cond(net, "Available") != "True" || cond(net, "Degraded") != "False" {
+		t.Fatalf("the pod network is not affected by Flux: %v", net["status"])
+	}
+}

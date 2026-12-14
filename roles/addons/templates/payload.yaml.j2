@@ -62,3 +62,23 @@ data:
   apply: "false"
   workloads.json: {{ sk8s_cilium_workloads | to_json | to_json }}
 {% endif %}
+{% if sk8s_flux | default(false) | bool %}
+{%   set _flux_workloads = [] %}
+{%   for c in sk8s_flux_controllers %}
+{%     set _ = _flux_workloads.append({'apiVersion': 'apps/v1', 'kind': 'Deployment', 'namespace': 'flux-system', 'name': c}) %}
+{%   endfor %}
+---
+# Flux is installed from its own manifests by the installer; the operator
+# reports its health (ClusterOperator "gitops").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payload-gitops
+  namespace: sk8s-system
+  labels: {config.sk8s.io/payload: "true", app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  name: gitops
+  version: {{ sk8s_versions['flux'] | default('') | string | to_json }}
+  apply: "false"
+  workloads.json: {{ _flux_workloads | to_json | to_json }}
+{% endif %}

@@ -150,6 +150,52 @@ if os.path.exists(cilium_values) and os.environ.get("EXPECT_CILIUM"):
         bad += 1
         print("FAIL kubeadm: Cilium's kube-proxy replacement must skip kube-proxy")
     print("cilium checks done")
+# Cross-checks for the GitOps (Flux) render pass.
+flux_kust = os.path.join(out, "addons_templates_flux_kustomization.yaml")
+if os.path.exists(flux_kust) and os.environ.get("EXPECT_FLUX"):
+    with open(flux_kust) as f:
+        kust = yaml.safe_load(f.read()) or {}
+    controllers = ["source-controller", "kustomize-controller", "helm-controller", "notification-controller"]
+    imgs = {i["name"]: i for i in kust.get("images", [])}
+    for c in controllers:
+        img = imgs.get(f"ghcr.io/fluxcd/{c}")
+        if not img or not img["newName"].endswith(f":5000/fluxcd/{c}") or not str(img.get("newTag", "")).startswith("v"):
+            bad += 1
+            print(f"FAIL flux kustomization: {c} is not taken from the cluster registry: {img}")
+    targets = sorted(p["target"]["name"] for p in kust.get("patches", []))
+    if targets != sorted(controllers) or not all("--log-level=debug" in p["patch"] for p in kust.get("patches", [])):
+        bad += 1
+        print(f"FAIL flux kustomization: log level patches for {targets}")
+    if kust.get("resources") != ["upstream.yaml"]:
+        bad += 1
+        print(f"FAIL flux kustomization: resources {kust.get('resources')}")
+    with open(os.path.join(out, "addons_templates_flux_flux-config.yaml")) as f:
+        fdocs = [d for d in yaml.safe_load_all(f.read()) if d]
+    by_kind = {}
+    for d in fdocs:
+        by_kind.setdefault(d["kind"], []).append(d)
+    git = (by_kind.get("GitRepository") or [{}])[0].get("spec", {})
+    if not (git.get("url", "").startswith("ssh://") and git.get("ref") == {"branch": "production"}
+            and git.get("secretRef") == {"name": "cluster-git"} and git.get("interval") == "2m"):
+        bad += 1
+        print(f"FAIL flux GitRepository: {git}")
+    ks = (by_kind.get("Kustomization") or [{}])[0].get("spec", {})
+    if not (ks.get("path") == "./clusters/lab" and ks.get("prune") is True
+            and ks.get("sourceRef") == {"kind": "GitRepository", "name": "cluster"}):
+        bad += 1
+        print(f"FAIL flux Kustomization: {ks}")
+    for want in ("HelmRepository", "HelmRelease"):
+        if want not in by_kind:
+            bad += 1
+            print(f"FAIL flux config: no {want} from gitops.flux.resources")
+    with open(os.path.join(out, "addons_templates_payload.yaml")) as f:
+        pdocs = [d for d in yaml.safe_load_all(f.read()) if d]
+    gitops = next((d for d in pdocs if d["metadata"]["name"] == "payload-gitops"), None)
+    watched = sorted(w["name"] for w in json.loads(gitops["data"]["workloads.json"])) if gitops else []
+    if not gitops or gitops["data"].get("apply") != "false" or watched != sorted(controllers):
+        bad += 1
+        print(f"FAIL payload-gitops: watches {watched}")
+    print("flux checks done")
 # Machine list: VM or LXC per machine (guest.type / guest.roles).
 machines_file = os.path.join(out, "machines.json")
 if os.path.exists(machines_file):

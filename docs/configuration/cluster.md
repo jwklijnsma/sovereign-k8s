@@ -20,6 +20,7 @@ talks to is in `inventory/hosts.yml`.
 | `registry`, `control_plane`, `workers` | Sizes; `control_plane.count` is 1 or 3 |
 | `autoscale.*` | The `workers` NodePool: min/max, VM size, address range |
 | `kubernetes.*` | Pod and service CIDRs, DNS domain |
+| `gitops.*` | Optional GitOps with Flux: the repository the cluster follows; see [GitOps](gitops.md) |
 | `cni.*` | Pod network: `kube-router`, `calico` or `cilium` with all their options; see [Pod network](networking.md) |
 | `identity.*` | First admin, self-service projects, extra Dex connectors; see [Identity](identity.md) |
 | `rollout_timeout` | How long the deploy waits for each platform service to roll out (default `20m`; raise it on a busy host) |
