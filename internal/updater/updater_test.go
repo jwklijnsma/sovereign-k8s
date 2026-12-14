@@ -374,12 +374,17 @@ func TestAnsibleRunner(t *testing.T) {
 
 	var gotArgs []string
 	var sawShells int
+	var shellSC map[string]any
 	a := &Ansible{M: u.M, Log: u.Log, Namespace: "sk8s-system", Data: u.Data, Image: "reg/sk8s/updater:1",
 		Command: func(_ context.Context, dir string, args []string, out io.Writer) error {
 			gotArgs = args
 			for _, n := range []string{"cp-1", "worker-1"} {
-				if f.get("api/v1/namespaces/"+NodeShellNamespace+"/pods/sk8s-node-shell-"+n) != nil {
+				if p := f.get("api/v1/namespaces/" + NodeShellNamespace + "/pods/sk8s-node-shell-" + n); p != nil {
 					sawShells++
+					c, _ := kube.Lookup(p, "spec.containers").([]any)
+					if len(c) == 1 {
+						shellSC, _ = c[0].(map[string]any)["securityContext"].(map[string]any)
+					}
 				}
 			}
 			for _, p := range []string{"site.yml", "group_vars/all/cluster.yml", "inventory/hosts.yml", "keys/sk8s-builder.pub", ".work/state/demo/pki/ca.crt"} {
@@ -401,6 +406,9 @@ func TestAnsibleRunner(t *testing.T) {
 	}
 	if sawShells != 2 {
 		t.Fatalf("node shells during the run: %d", sawShells)
+	}
+	if shellSC["runAsUser"] != float64(0) || shellSC["privileged"] != true {
+		t.Fatalf("node shells must run as root and privileged: %v", shellSC)
 	}
 	if f.get("api/v1/namespaces/"+NodeShellNamespace+"/pods/sk8s-node-shell-cp-1") != nil {
 		t.Fatal("node shells must be removed after the run")
