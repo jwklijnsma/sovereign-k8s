@@ -11,7 +11,8 @@
     "calico": "v3.33.1",
     "cnpg": "v1.31.0",
     "cilium": "v1.20.5",
-    "helm": "v4.3.3"
+    "helm": "v4.3.3",
+    "flux": "v2.10.2"
   },
   "os_image": {
     "file": "debian-13-genericcloud-amd64.qcow2"
@@ -168,6 +169,30 @@
       "repo": "cilium/hubble-relay",
       "tag": "v1.20.5",
       "file": "hubble-relay.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "flux-source-controller": {
+      "repo": "fluxcd/source-controller",
+      "tag": "v1.10.3",
+      "file": "flux-source-controller.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "flux-kustomize-controller": {
+      "repo": "fluxcd/kustomize-controller",
+      "tag": "v1.10.3",
+      "file": "flux-kustomize-controller.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "flux-helm-controller": {
+      "repo": "fluxcd/helm-controller",
+      "tag": "v1.7.3",
+      "file": "flux-helm-controller.tar",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "flux-notification-controller": {
+      "repo": "fluxcd/notification-controller",
+      "tag": "v1.10.2",
+      "file": "flux-notification-controller.tar",
       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     }
   }

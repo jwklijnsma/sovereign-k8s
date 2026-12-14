@@ -49,6 +49,9 @@ air-gapped site                                               ▼
   kube-proxy replacement, VXLAN/Geneve or native routing, WireGuard, Hubble, BGP, L2
   announcements, LoadBalancer IPAM, host firewall).
   [Pod network](docs/configuration/networking.md)
+- **GitOps** — optional Flux (source, kustomize, helm and notification controllers, built from
+  source): the cluster follows a Git repository on your own network.
+  [GitOps](docs/configuration/gitops.md)
 - **Safe or light: VMs or LXC containers** — every node a QEMU/KVM VM with its own kernel
   (default), or a privileged LXC container that shares the Proxmox kernel for a fraction of the
   overhead; per role if you like (e.g. a container registry next to VM nodes).
@@ -90,6 +93,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 | kube-router (network, NetworkPolicy, service proxy) — default CNI | v2.12.1 |
 | Calico (optional CNI: eBPF/nftables/iptables, BGP, VXLAN/IPIP, WireGuard, LB IPAM) | v3.33.1 |
 | Cilium (optional CNI: eBPF, kube-proxy replacement, WireGuard, Hubble, BGP, L2, LB IPAM) | v1.20.5 |
+| Flux (optional GitOps: source, kustomize, helm, notification controllers) | v2.10.2 |
 | keepalived (API and apps VIPs, default) | Debian 13 package |
 | kube-vip (alternative VIP provider, LoadBalancer) | v1.3.2 |
 | Traefik (routes) | v3.8.2 |

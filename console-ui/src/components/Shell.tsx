@@ -24,6 +24,8 @@ const NAV: Record<Perspective, Group[]> = {
     { title: "Cilium", items: [["Cilium network policies", "/r/ciliumnetworkpolicies"], ["Clusterwide policies", "/r/ciliumclusterwidepolicies"],
       ["LoadBalancer IP pools", "/r/ciliumlbpools"], ["Cilium nodes", "/r/ciliumnodes"], ["BGP cluster configs", "/r/ciliumbgpclusterconfigs"],
       ["L2 announcement policies", "/r/ciliuml2policies"]] },
+    { title: "GitOps", items: [["Git repositories", "/r/gitrepositories"], ["Kustomizations", "/r/kustomizations"],
+      ["Helm repositories", "/r/helmrepositories"], ["Helm releases", "/r/helmreleases"]] },
     { title: "Storage", items: [["PersistentVolumeClaims", "/r/pvcs"], ["PersistentVolumes", "/r/pvs"], ["StorageClasses", "/r/storageclasses"]] },
     { title: "Compute", items: [["Nodes", "/r/nodes"], ["NodePools", "/r/nodepools"]] },
     { title: "User Management", items: [["Users & Groups", "/access"], ["RoleBindings", "/r/rolebindings"], ["ClusterRoleBindings", "/r/clusterrolebindings"],

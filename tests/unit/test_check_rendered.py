@@ -186,3 +186,49 @@ def test_cilium_pass_needs_the_objects_and_no_kube_proxy(run, out):
     assert r.returncode == 1
     for want in ("no CiliumClusterwideNetworkPolicy", "no CiliumL2AnnouncementPolicy", "1 LoadBalancer pools", "must skip kube-proxy"):
         assert want in r.stdout, r.stdout
+
+
+# ---- GitOps render pass (EXPECT_FLUX) ----------------------------------------
+FLUX_CONTROLLERS = ["source-controller", "kustomize-controller", "helm-controller", "notification-controller"]
+
+
+def write_flux(out, registry="registry.lab.example.eu:5000", log="debug", branch="production", watched=None, kinds=("HelmRepository", "HelmRelease")):
+    import yaml
+
+    kust = {
+        "kind": "Kustomization", "resources": ["upstream.yaml"],
+        "images": [{"name": f"ghcr.io/fluxcd/{c}", "newName": f"{registry}/fluxcd/{c}", "newTag": "v1.0.0"} for c in FLUX_CONTROLLERS],
+        "patches": [{"target": {"kind": "Deployment", "name": c}, "patch": f"- op: add\n  value: --log-level={log}\n"} for c in FLUX_CONTROLLERS],
+    }
+    (out / "addons_templates_flux_kustomization.yaml").write_text(yaml.safe_dump(kust))
+    docs = [
+        {"kind": "GitRepository", "metadata": {"name": "cluster"}, "spec": {
+            "url": "ssh://git@git.example.eu/platform/cluster.git", "interval": "2m", "ref": {"branch": branch}, "secretRef": {"name": "cluster-git"}}},
+        {"kind": "Kustomization", "metadata": {"name": "cluster"}, "spec": {
+            "path": "./clusters/lab", "prune": True, "sourceRef": {"kind": "GitRepository", "name": "cluster"}}},
+    ] + [{"kind": k, "metadata": {"name": "x"}} for k in kinds]
+    (out / "addons_templates_flux_flux-config.yaml").write_text(yaml.safe_dump_all(docs))
+    refs = [{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": "flux-system", "name": c} for c in (FLUX_CONTROLLERS if watched is None else watched)]
+    payload = {"kind": "ConfigMap", "metadata": {"name": "payload-gitops"}, "data": {"apply": "false", "workloads.json": json.dumps(refs)}}
+    (out / "addons_templates_payload.yaml").write_text(yaml.safe_dump(payload))
+
+
+def test_flux_pass_accepts_a_good_render(run, out):
+    write_flux(out)
+    r = check(run, out, EXPECT_FLUX="1")
+    assert r.returncode == 0, r.stdout
+    assert "flux checks done" in r.stdout
+
+
+@pytest.mark.parametrize("kwargs,why", [
+    ({"registry": "ghcr.io"}, "not taken from the cluster registry"),
+    ({"log": "info"}, "log level patches"),
+    ({"branch": "main"}, "FAIL flux GitRepository"),
+    ({"watched": ["source-controller"]}, "FAIL payload-gitops"),
+    ({"kinds": ("HelmRepository",)}, "no HelmRelease"),
+])
+def test_flux_pass_flags_a_wrong_render(run, out, kwargs, why):
+    write_flux(out, **kwargs)
+    r = check(run, out, EXPECT_FLUX="1")
+    assert r.returncode == 1
+    assert why in r.stdout, r.stdout

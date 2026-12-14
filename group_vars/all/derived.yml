@@ -74,3 +74,9 @@ sk8s_kube_proxy: >-
 # kube-proxy's packet-filter backend: the same as Calico's dataplane.
 sk8s_kube_proxy_mode: "{{ cni.calico.dataplane if sk8s_calico else 'iptables' }}"
 sk8s_calico_ip_autodetection: "{{ cni.calico.ip_autodetection or ('cidr=' ~ network.cidr) }}"
+
+# GitOps (gitops.provider in cluster.yml; cluster.yml files from before the
+# option existed have no gitops section).
+sk8s_gitops: "{{ (gitops | default({})).provider | default('none') }}"
+sk8s_flux: "{{ sk8s_gitops == 'flux' }}"
+sk8s_flux_controllers: [source-controller, kustomize-controller, helm-controller, notification-controller]

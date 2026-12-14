@@ -4,9 +4,13 @@
 useDefault = true
 
 [allowlist]
-description = "test fixtures and docs examples"
+description = "test fixtures, docs examples and the alphabet bootstrap tokens are drawn from"
 paths = [
   '''^tests/''',
   '''^docs/.*\.md$''',
   '''^plan\.md$''',
+]
+# internal/autoscaler: the character set random join tokens are made of, not a key.
+regexes = [
+  '''^abcdefghijklmnopqrstuvwxyz0123456789$''',
 ]

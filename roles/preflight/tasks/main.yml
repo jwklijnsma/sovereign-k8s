@@ -205,6 +205,36 @@
     quiet: true
   when: sk8s_cilium | bool
 
+- name: Check the GitOps option
+  ansible.builtin.assert:
+    that:
+      - sk8s_gitops in ['none', 'flux']
+      - not (sk8s_flux | bool) or ((gitops.flux | default({})).repository is defined)
+      - not (sk8s_flux | bool) or ((gitops.flux.log_level | default('info')) in ['info', 'debug', 'error'])
+      - not (sk8s_flux | bool) or not gitops.flux.repository.url or (gitops.flux.repository.url is match('^(ssh|https|http)://'))
+    fail_msg: >-
+      cluster.yml: gitops.provider is none or flux; with flux, gitops.flux.repository must be there
+      (url "" = install only), its url starts with ssh://, https:// or http://, and log_level is
+      info, debug or error. See docs/configuration/gitops.md.
+
+- name: Are Flux's manifests in the bundle?
+  ansible.builtin.stat:
+    path: "{{ bundle_dir }}/manifests/flux/flux.yaml"
+  register: _fluxyaml
+  when: sk8s_flux | bool
+
+- name: Does the bundle have Flux?
+  ansible.builtin.assert:
+    that:
+      - sk8s_flux_controllers | map('regex_replace', '^', 'flux-') | difference(sk8s_manifest.images.keys() | list) | length == 0
+      - _fluxyaml.stat.exists
+    fail_msg: >-
+      cluster.yml asks for Flux, but bundle {{ sk8s_manifest.bundle_version | default('?') }} was built
+      without it. Build a new bundle with this version of sovereign-k8s (bundle/build.sh all) or set
+      gitops.provider: none.
+    quiet: true
+  when: sk8s_flux | bool
+
 - name: SSH key for the cluster VMs
   ansible.builtin.command:
     cmd: ssh-keygen -q -t ed25519 -N '' -C sk8s-{{ cluster_name }} -f {{ sk8s_ssh_key | quote }}
