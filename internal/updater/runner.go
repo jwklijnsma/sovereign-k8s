@@ -374,9 +374,30 @@ func runAnsible(ctx context.Context, dir string, args []string, out io.Writer) e
 	cmd := exec.CommandContext(ctx, "ansible-playbook", args...)
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = out, out
-	cmd.Env = append(os.Environ(), "ANSIBLE_FORCE_COLOR=0", "ANSIBLE_NOCOLOR=1", "ANSIBLE_HOST_KEY_CHECKING=False",
-		"HOME="+filepath.Join(filepath.Dir(dir), "home"))
+	cmd.Env = ansibleEnv(os.Environ(), filepath.Join(filepath.Dir(dir), "home"))
 	return cmd.Run()
+}
+
+// ansibleEnv is the environment for ansible-playbook. The updater runs as
+// a UID without a passwd entry, and Ansible asks getpass.getuser() at
+// start-up, which then fails ("No username set in the environment") unless
+// USER or LOGNAME is set.
+func ansibleEnv(base []string, home string) []string {
+	env := append([]string{}, base...)
+	has := func(k string) bool {
+		for _, e := range env {
+			if strings.HasPrefix(e, k+"=") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, k := range []string{"USER", "LOGNAME"} {
+		if !has(k) {
+			env = append(env, k+"=sk8s-updater")
+		}
+	}
+	return append(env, "ANSIBLE_FORCE_COLOR=0", "ANSIBLE_NOCOLOR=1", "ANSIBLE_HOST_KEY_CHECKING=False", "HOME="+home)
 }
 
 // --- tar helpers -----------------------------------------------------------
