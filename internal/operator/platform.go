@@ -342,7 +342,8 @@ func (p *Platform) writeVersion(ctx context.Context, cv kube.Object, allOK, degr
 	if len(progressing) > 0 {
 		msg = fmt.Sprintf("Working towards %s: %d of %d done (%s rolling out)", version, total-len(progressing), total, strings.Join(progressing, ", "))
 	}
-	avail, upd := p.updateInfo(ctx, version)
+	builtAt, _ := data["builtAt"].(string)
+	avail, upd := p.updateInfo(ctx, version, builtAt)
 	running := upd["state"] == "Running"
 	if running {
 		msg = fmt.Sprintf("Updating to %s: %s", upd["target"], upd["message"])
@@ -374,7 +375,10 @@ func (p *Platform) writeVersion(ctx context.Context, cv kube.Object, allOK, degr
 // button only sets spec.desiredUpdate and the agent does the work.
 const UpdateConfigMap = "sk8s-update"
 
-func (p *Platform) updateInfo(ctx context.Context, current string) ([]any, map[string]any) {
+// updateInfo offers the agent's bundle only when it is newer than the
+// running release (by build time when both have one): an older bundle left
+// on the updater must not show up as an "update".
+func (p *Platform) updateInfo(ctx context.Context, current, currentBuiltAt string) ([]any, map[string]any) {
 	avail, upd := []any{}, map[string]any{}
 	cm, err := p.M.Get(ctx, kube.Object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": UpdateConfigMap, "namespace": SystemNamespace}})
 	if err != nil {
@@ -382,7 +386,8 @@ func (p *Platform) updateInfo(ctx context.Context, current string) ([]any, map[s
 	}
 	d, _ := cm["data"].(map[string]any)
 	s := func(k string) string { v, _ := d[k].(string); return v }
-	if v := s("available"); v != "" && v != current {
+	newer := currentBuiltAt == "" || s("availableBuiltAt") == "" || s("availableBuiltAt") > currentBuiltAt
+	if v := s("available"); v != "" && v != current && newer {
 		avail = append(avail, map[string]any{"version": v, "kubernetes": s("availableKubernetes"),
 			"sovereign-k8s": s("availableSovereign"), "builtIn": s("availableBuiltIn"), "builtAt": s("availableBuiltAt")})
 	}

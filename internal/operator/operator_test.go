@@ -286,6 +286,17 @@ func TestClusterVersionShowsUpdateFromAgent(t *testing.T) {
 	if len(u) != 1 || u[0].(map[string]any)["version"] != "2026.12.13" || u[0].(map[string]any)["kubernetes"] != "v1.37.4" {
 		t.Fatalf("available updates %v", u)
 	}
+	// A bundle older than the running release is no update.
+	f.put(kube.Object{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "sk8s-release", "namespace": SystemNamespace},
+		"data": map[string]any{"version": "2026.12.1", "builtAt": "2026-12-14T20:00:00Z"}})
+	agent(map[string]any{"available": "2026.11.30", "availableBuiltAt": "2026-11-30T10:00:00Z", "state": "Idle"})
+	if u := updates(); len(u) != 0 {
+		t.Fatalf("an older bundle must not be offered: %v", u)
+	}
+	agent(map[string]any{"available": "2026.12.13", "availableBuiltAt": "2026-12-15T08:00:00Z", "availableKubernetes": "v1.37.4", "state": "Idle"})
+	if u := updates(); len(u) != 1 {
+		t.Fatalf("a newer bundle must be offered: %v", u)
+	}
 	// The agent is running it: Progressing says so.
 	agent(map[string]any{"available": "2026.12.13", "state": "Running", "target": "2026.12.13", "message": "TASK [kubeadm : Upgrade]"})
 	updates()
