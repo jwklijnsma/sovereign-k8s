@@ -174,6 +174,8 @@ pod = dep["spec"]["template"]["spec"]
 check(not pod.get("hostNetwork") and not pod.get("hostPID") and all("hostPath" not in v for v in pod.get("volumes", [])),
       "SEC-030: sk8s-updater must not use the host's network, PIDs or paths")
 check(not any("ssh" in json.dumps(v).lower() for v in pod.get("volumes", [])), "SEC-030: sk8s-updater must not get an SSH key")
+reg_alias = [h for a in pod.get("hostAliases", []) for h in a.get("hostnames", [])]
+check(len(reg_alias) == 1, "sk8s-updater must reach the registry by its own address (hostAliases), not via upstream DNS")
 role = next(d for d in upd if d.get("kind") == "ClusterRole" and d["metadata"]["name"] == "sk8s-bundle-uploader")
 check(role["rules"] == [{"apiGroups": ["update.sk8s.io"], "resources": ["bundles"], "verbs": ["create"]}],
       "SEC-030: sk8s-bundle-uploader may do more than upload bundles")
