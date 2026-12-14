@@ -115,6 +115,10 @@
   ansible.builtin.include_tasks: flux.yml
   when: sk8s_flux | bool
 
+- name: GitOps with Argo CD
+  ansible.builtin.include_tasks: argocd.yml
+  when: sk8s_argocd | bool
+
 - name: Release payload and operator catalog for sk8s-operator
   ansible.builtin.include_tasks: operators.yml
 

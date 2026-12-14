@@ -1,0 +1,45 @@
+# {{ ansible_managed }}
+{% if sk8s_argocd | default(false) | bool %}
+{% set repo = gitops.argocd.repository %}
+# The repository this cluster follows (gitops.argocd.repository) and the Argo
+# CD objects from gitops.argocd.resources.
+{% if repo.url %}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cluster
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: {{ repo.url | to_json }}
+    targetRevision: {{ repo.revision | default('main') | to_json }}
+    path: {{ repo.path | default('.') | to_json }}
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: {{ repo.prune | default(true) | bool | to_json }}
+      selfHeal: {{ repo.self_heal | default(true) | bool | to_json }}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+{% endif %}
+{% for r in gitops.argocd.resources | default([]) %}
+---
+{{ r | to_nice_yaml(indent=2) }}
+{% endfor %}
+---
+# So this file is never empty.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sk8s-gitops-settings
+  namespace: argocd
+  labels: {app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  provider: argocd
+  repository: {{ repo.url | default('') | to_json }}
+  path: {{ repo.path | default('') | to_json }}
+{% else %}
+# gitops.provider is {{ sk8s_gitops | default('none') }}: not used.
+{% endif %}

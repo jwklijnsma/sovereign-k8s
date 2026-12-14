@@ -232,3 +232,68 @@ def test_flux_pass_flags_a_wrong_render(run, out, kwargs, why):
     r = check(run, out, EXPECT_FLUX="1")
     assert r.returncode == 1
     assert why in r.stdout, r.stdout
+
+
+# ---- GitOps render pass with Argo CD (EXPECT_ARGOCD) -------------------------
+ARGO_WATCHED = ["argocd-application-controller", "argocd-server", "argocd-repo-server", "argocd-applicationset-controller",
+                "argocd-notifications-controller", "argocd-redis"]
+
+
+def write_argocd(out, registry="registry.lab.example.eu:5000", dex_replicas=0, insecure="true", admins=("admin@example.eu", "ops@example.eu", "platform-admins"),
+                 default="", redirect="https://argocd.apps.lab.example.eu/auth/callback", watched=None, self_heal=False):
+    import yaml
+
+    def dump(name, docs):
+        (out / name).write_text(yaml.safe_dump_all(docs))
+
+    dump("addons_templates_argocd_kustomization.yaml", [{
+        "kind": "Kustomization", "namespace": "argocd", "resources": ["namespace.yaml", "upstream.yaml", "route.yaml"],
+        "images": [{"name": n, "newName": f"{registry}/x/y", "newTag": "v1"}
+                   for n in ("quay.io/argoproj/argocd", "public.ecr.aws/docker/library/redis", "ghcr.io/dexidp/dex")],
+        "patches": [{"target": {"kind": "Deployment", "name": "argocd-dex-server"},
+                     "patch": f"- op: add\n  path: /spec/replicas\n  value: {dex_replicas}\n"}]}])
+    oidc = {"clientID": "argocd", "issuer": "https://oauth.apps.lab.example.eu", "clientSecret": "$oidc.sk8s.clientSecret",
+            "rootCA": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}
+    dump("addons_templates_argocd_settings.yaml", [
+        {"kind": "ConfigMap", "metadata": {"name": "argocd-cm"}, "data": {
+            "url": "https://argocd.apps.lab.example.eu", "admin.enabled": "true", "oidc.config": yaml.safe_dump(oidc)}},
+        {"kind": "ConfigMap", "metadata": {"name": "argocd-cmd-params-cm"}, "data": {"server.insecure": insecure}},
+        {"kind": "ConfigMap", "metadata": {"name": "argocd-rbac-cm"}, "data": {
+            "policy.default": default, "policy.csv": "".join(f"g, {a}, role:admin\n" for a in admins)}},
+        {"kind": "Secret", "metadata": {"name": "argocd-secret"}, "stringData": {"oidc.sk8s.clientSecret": "z"}}])
+    dump("addons_templates_argocd_argocd-config.yaml", [
+        {"kind": "Application", "metadata": {"name": "cluster"}, "spec": {
+            "source": {"targetRevision": "production", "path": "clusters/lab"},
+            "syncPolicy": {"automated": {"prune": True, "selfHeal": self_heal}}}},
+        {"kind": "AppProject", "metadata": {"name": "shop"}}, {"kind": "ApplicationSet", "metadata": {"name": "shop"}}])
+    dump("addons_templates_argocd_route.yaml", [{"kind": "Ingress", "metadata": {"name": "argocd-server"},
+                                                 "spec": {"rules": [{"host": "argocd.apps.lab.example.eu"}]}}])
+    dexcfg = {"issuer": "https://oauth.apps.lab.example.eu", "staticClients": [{"id": "sk8s-console"}, {"id": "argocd", "redirectURIs": [redirect]}]}
+    dump("addons_templates_secrets.yaml", [{"kind": "Secret", "metadata": {"name": "dex"}, "stringData": {"config.yaml": yaml.safe_dump(dexcfg)}}])
+    refs = [{"kind": "Deployment", "name": n} for n in (ARGO_WATCHED if watched is None else watched)]
+    dump("addons_templates_payload.yaml", [{"kind": "ConfigMap", "metadata": {"name": "payload-gitops"},
+                                            "data": {"apply": "false", "workloads.json": json.dumps(refs)}}])
+
+
+def test_argocd_pass_accepts_a_good_render(run, out):
+    write_argocd(out)
+    r = check(run, out, EXPECT_ARGOCD="1")
+    assert r.returncode == 0, r.stdout
+    assert "argocd checks done" in r.stdout
+
+
+@pytest.mark.parametrize("kwargs,why", [
+    ({"registry": "quay.io"}, "not taken from the cluster registry"),
+    ({"dex_replicas": 1}, "own Dex is not switched off"),
+    ({"insecure": "false"}, "TLS must end at the router"),
+    ({"admins": ("admin@example.eu",)}, "ops@example.eu is not an admin"),
+    ({"default": "role:admin"}, "policy.default"),
+    ({"redirect": "https://elsewhere.example.eu/auth/callback"}, "FAIL dex"),
+    ({"watched": ARGO_WATCHED + ["argocd-dex-server"]}, "FAIL payload-gitops"),
+    ({"self_heal": True}, "FAIL argocd Application"),
+])
+def test_argocd_pass_flags_a_wrong_render(run, out, kwargs, why):
+    write_argocd(out, **kwargs)
+    r = check(run, out, EXPECT_ARGOCD="1")
+    assert r.returncode == 1
+    assert why in r.stdout, r.stdout

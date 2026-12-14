@@ -1,0 +1,42 @@
+# {{ ansible_managed }}
+{% if sk8s_argocd | default(false) | bool %}
+{% set I = sk8s_manifest.images %}
+# Argo CD's own install manifest (from the bundle) in the namespace argocd,
+# with images from the cluster registry and the sovereign-k8s settings:
+# login through the cluster's Dex, TLS at the router, no bundled Dex.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - namespace.yaml
+  - upstream.yaml
+  - route.yaml
+images:
+  - name: quay.io/argoproj/argocd
+    newName: {{ sk8s_registry }}/{{ I['argocd'].repo }}
+    newTag: "{{ I['argocd'].tag }}"
+  - name: public.ecr.aws/docker/library/redis
+    newName: {{ sk8s_registry }}/{{ I['argocd-valkey'].repo }}
+    newTag: "{{ I['argocd-valkey'].tag }}"
+  - name: ghcr.io/dexidp/dex
+    newName: {{ sk8s_registry }}/{{ I['dex'].repo }}
+    newTag: "{{ I['dex'].tag }}"
+patches:
+  - path: settings.yaml
+  # Argo CD's own Dex is not used: the cluster already has one.
+  - target: {group: apps, version: v1, kind: Deployment, name: argocd-dex-server}
+    patch: |-
+      - op: add
+        path: /spec/replicas
+        value: 0
+  # The server finds the cluster's Dex at the apps VIP, also without DNS.
+  - target: {group: apps, version: v1, kind: Deployment, name: argocd-server}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/hostAliases
+        value:
+          - ip: "{{ apps_vip }}"
+            hostnames: ["{{ sk8s_oauth_fqdn }}"]
+{% else %}
+# gitops.provider is {{ sk8s_gitops | default('none') }}: not used.
+{% endif %}

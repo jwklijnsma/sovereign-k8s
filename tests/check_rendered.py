@@ -196,6 +196,77 @@ if os.path.exists(flux_kust) and os.environ.get("EXPECT_FLUX"):
         bad += 1
         print(f"FAIL payload-gitops: watches {watched}")
     print("flux checks done")
+# Cross-checks for the GitOps (Argo CD) render pass.
+argo_kust = os.path.join(out, "addons_templates_argocd_kustomization.yaml")
+if os.path.exists(argo_kust) and os.environ.get("EXPECT_ARGOCD"):
+
+    def load_all(name):
+        with open(os.path.join(out, name)) as f:
+            return [d for d in yaml.safe_load_all(f.read()) if d]
+
+    kust = (load_all("addons_templates_argocd_kustomization.yaml") or [{}])[0]
+    imgs = {i["name"]: i["newName"] for i in kust.get("images", [])}
+    for name in ("quay.io/argoproj/argocd", "public.ecr.aws/docker/library/redis", "ghcr.io/dexidp/dex"):
+        if ":5000/" not in imgs.get(name, ""):
+            bad += 1
+            print(f"FAIL argocd kustomization: {name} is not taken from the cluster registry: {imgs.get(name)}")
+    if kust.get("namespace") != "argocd" or kust.get("resources") != ["namespace.yaml", "upstream.yaml", "route.yaml"]:
+        bad += 1
+        print(f"FAIL argocd kustomization: namespace {kust.get('namespace')}, resources {kust.get('resources')}")
+    dexoff = [p for p in kust.get("patches", []) if p.get("target", {}).get("name") == "argocd-dex-server"]
+    if not dexoff or "value: 0" not in dexoff[0].get("patch", ""):
+        bad += 1
+        print("FAIL argocd kustomization: Argo CD's own Dex is not switched off")
+    settings = {d["metadata"]["name"]: d for d in load_all("addons_templates_argocd_settings.yaml")}
+    cm = settings.get("argocd-cm", {}).get("data", {})
+    oidc = yaml.safe_load(cm.get("oidc.config", "")) or {}
+    if not (cm.get("url", "").startswith("https://argocd.apps.") and oidc.get("clientID") == "argocd"
+            and oidc.get("issuer", "").startswith("https://oauth.apps.") and oidc.get("clientSecret") == "$oidc.sk8s.clientSecret"
+            and "BEGIN CERTIFICATE" in oidc.get("rootCA", "")):
+        bad += 1
+        print(f"FAIL argocd-cm: url {cm.get('url')}, oidc {dict(oidc, rootCA='...')}")
+    if cm.get("admin.enabled") != "true":
+        bad += 1
+        print(f"FAIL argocd-cm: admin.enabled = {cm.get('admin.enabled')!r} with local_admin: true")
+    if settings.get("argocd-cmd-params-cm", {}).get("data", {}).get("server.insecure") != "true":
+        bad += 1
+        print("FAIL argocd-cmd-params-cm: TLS must end at the router (server.insecure)")
+    rbac = settings.get("argocd-rbac-cm", {}).get("data", {})
+    for who in ("admin@example.eu", "ops@example.eu", "platform-admins"):
+        if f"g, {who}, role:admin" not in rbac.get("policy.csv", ""):
+            bad += 1
+            print(f"FAIL argocd-rbac-cm: {who} is not an admin")
+    if rbac.get("policy.default") != "":
+        bad += 1
+        print(f"FAIL argocd-rbac-cm: policy.default = {rbac.get('policy.default')!r}, want no access")
+    if "oidc.sk8s.clientSecret" not in settings.get("argocd-secret", {}).get("stringData", {}):
+        bad += 1
+        print("FAIL argocd-secret: no OIDC client secret")
+    adocs = load_all("addons_templates_argocd_argocd-config.yaml")
+    app = next((d for d in adocs if d["kind"] == "Application"), {}).get("spec", {})
+    if not (app.get("source", {}).get("targetRevision") == "production" and app.get("source", {}).get("path") == "clusters/lab"
+            and app.get("syncPolicy", {}).get("automated") == {"prune": True, "selfHeal": False}):
+        bad += 1
+        print(f"FAIL argocd Application: {app}")
+    for want in ("AppProject", "ApplicationSet"):
+        if want not in [d["kind"] for d in adocs]:
+            bad += 1
+            print(f"FAIL argocd config: no {want} from gitops.argocd.resources")
+    route = (load_all("addons_templates_argocd_route.yaml") or [{}])[0]
+    if route.get("spec", {}).get("rules", [{}])[0].get("host", "") != cm.get("url", "x").removeprefix("https://"):
+        bad += 1
+        print("FAIL argocd route: host differs from argocd-cm url")
+    dex = next(d for d in load_all("addons_templates_secrets.yaml") if d["kind"] == "Secret" and "config.yaml" in d.get("stringData", {}))
+    clients = {c["id"]: c for c in yaml.safe_load(dex["stringData"]["config.yaml"])["staticClients"]}
+    if clients.get("argocd", {}).get("redirectURIs") != [cm.get("url", "") + "/auth/callback"] or "sk8s-console" not in clients:
+        bad += 1
+        print(f"FAIL dex: clients {sorted(clients)}, argocd redirect {clients.get('argocd', {}).get('redirectURIs')}")
+    gitops = next((d for d in load_all("addons_templates_payload.yaml") if d["metadata"]["name"] == "payload-gitops"), None)
+    watched = sorted(w["name"] for w in json.loads(gitops["data"]["workloads.json"])) if gitops else []
+    if not gitops or "argocd-server" not in watched or "argocd-dex-server" in watched or len(watched) != 6:
+        bad += 1
+        print(f"FAIL payload-gitops: watches {watched}")
+    print("argocd checks done")
 # Machine list: VM or LXC per machine (guest.type / guest.roles).
 machines_file = os.path.join(out, "machines.json")
 if os.path.exists(machines_file):

@@ -1,0 +1,56 @@
+---
+# Argo CD: its own install manifest from the bundle + a kustomize overlay
+# (namespace, images, login through the cluster's Dex, route), then the
+# repository this cluster follows.
+- name: Argo CD directory
+  ansible.builtin.file:
+    path: "{{ sk8s_addons_dir }}/argocd"
+    state: directory
+    mode: "0700"
+
+- name: Argo CD's own manifest from the bundle
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/manifests/argocd/install.yaml"
+    dest: "{{ sk8s_addons_dir }}/argocd/upstream.yaml"
+    mode: "0600"
+
+- name: Kustomization, settings, route and the repository to follow
+  ansible.builtin.template:
+    src: "argocd/{{ item }}.j2"
+    dest: "{{ sk8s_addons_dir }}/argocd/{{ item }}"
+    mode: "0600"
+  loop:
+    - kustomization.yaml
+    - namespace.yaml
+    - route.yaml
+    - settings.yaml
+    - argocd-config.yaml
+  no_log: true  # settings.yaml holds the OIDC client secret
+
+- name: Apply Argo CD (CRDs, RBAC, network policies, server, controllers, Valkey)
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -k {{ sk8s_addons_dir }}/argocd"
+  register: _argocd
+  changed_when: "'serverside-applied' in _argocd.stdout"
+
+- name: Wait for the Argo CD CRDs
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} wait --for condition=established --timeout=120s
+    crd/applications.argoproj.io crd/applicationsets.argoproj.io crd/appprojects.argoproj.io
+  changed_when: false
+
+- name: Wait for Argo CD
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} -n argocd rollout status {{ item.kind | lower }}/{{ item.name }}
+    --timeout={{ rollout_timeout | default('20m') }}
+  loop: "{{ sk8s_argocd_workloads }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+
+- name: The repository this cluster follows, and your Argo CD objects
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/argocd/argocd-config.yaml"
+  register: _argocfg
+  changed_when: "'serverside-applied' in _argocfg.stdout"
+  until: _argocfg.rc == 0
+  retries: 10
+  delay: 6

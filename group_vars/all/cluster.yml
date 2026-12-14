@@ -271,6 +271,8 @@ cni:
 # GitOps: the cluster follows a Git repository (optional).
 #   none - nothing is installed
 #   flux - Flux: source, kustomize, helm and notification controllers
+#   argocd - Argo CD: web UI at argocd.apps.<cluster>.<domain>, login through
+#            the cluster's single sign-on, Applications and ApplicationSets
 gitops:
   provider: none
   flux:
@@ -291,6 +293,25 @@ gitops:
     log_level: info            # info | debug | error
     # Extra Flux objects (toolkit.fluxcd.io YAML): GitRepository, Kustomization,
     # HelmRepository, HelmRelease, Provider, Alert, Receiver, ...
+    resources: []
+  argocd:
+    # The repository the cluster follows: an Application "cluster" in the
+    # namespace argocd. url "" = install Argo CD only and add Applications
+    # yourself (UI, kubectl or resources below).
+    repository:
+      url: ""                  # ssh://git@git.example.eu/platform/cluster.git or https://git.example.eu/platform/cluster.git
+      revision: main           # branch, tag or commit
+      path: clusters/lab       # directory in the repository (YAML, Kustomize or a Helm chart)
+      prune: true              # delete what is removed from the repository
+      self_heal: true          # put back what was changed in the cluster
+    # Who is Argo CD admin: e-mail addresses (and groups from your Dex
+    # connectors). identity.admin_email always is. Everyone else who can log
+    # in gets default_role.
+    admins: []
+    default_role: readonly     # readonly | "" (no access)
+    # Argo CD's own "admin" user with a generated password (break glass).
+    local_admin: false
+    # Extra Argo CD objects (argoproj.io YAML): Application, ApplicationSet, AppProject.
     resources: []
 
 identity:
