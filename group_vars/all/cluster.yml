@@ -83,6 +83,25 @@ vip:
     unicast: true            # unicast VRRP between the nodes (no multicast needed)
     advert_int: 1
 
+# Protection at the router, for everything under *.apps: limits per client
+# address, so one client (or one attacker) cannot use up the router or the
+# applications behind it. Applied when the router sees the client's own
+# address (vip.provider: keepalived). See docs/configuration/router.md.
+router:
+  protection:
+    enabled: true
+    # Requests per client address: "average" per "period" over time, with
+    # short peaks up to "burst". Beyond that the router answers 429.
+    rate_limit:
+      average: 100
+      period: 1s
+      burst: 300
+    # Requests one client address may have open at the same time (log
+    # streams, uploads and slow requests count for as long as they last).
+    max_open_requests: 200
+    # Strict-Transport-Security and X-Content-Type-Options on every answer.
+    security_headers: true
+
 # Short-lived VM (and/or container) used once to build the golden template(s).
 template_build_ip: 192.168.1.59
 

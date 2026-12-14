@@ -90,3 +90,17 @@ sk8s_argocd_workloads:
   - {apiVersion: apps/v1, kind: Deployment, namespace: argocd, name: argocd-notifications-controller}
   - {apiVersion: apps/v1, kind: Deployment, namespace: argocd, name: argocd-redis}
 sk8s_flux_controllers: [source-controller, kustomize-controller, helm-controller, notification-controller]
+
+# Router protection (router.protection in cluster.yml; absent in older files:
+# the defaults below). Limits per client address only make sense when the
+# router sees that address, i.e. on the host network (keepalived); behind a
+# Service every client would share the node's address and one limit.
+sk8s_router_protection: >-
+  {{ {'enabled': true, 'rate_limit': {'average': 100, 'period': '1s', 'burst': 300},
+      'max_open_requests': 200, 'security_headers': true}
+     | combine((router | default({})).protection | default({}), recursive=true) }}
+sk8s_router_limits: "{{ (sk8s_router_protection.enabled | bool) and (sk8s_router_hostnet | bool) }}"
+sk8s_router_headers: "{{ (sk8s_router_protection.enabled | bool) and (sk8s_router_protection.security_headers | bool) }}"
+sk8s_router_chain: >-
+  {{ (['sk8s-headers'] if sk8s_router_headers | bool else [])
+     + (['sk8s-open-requests', 'sk8s-rate-limit'] if sk8s_router_limits | bool else []) }}
