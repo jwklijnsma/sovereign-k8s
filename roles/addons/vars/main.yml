@@ -26,15 +26,7 @@ sk8s_dex_config:
       username: admin
       userID: "{{ (cluster_name + identity.admin_email) | to_uuid }}"
       hash: "{{ sk8s_admin_hash }}"
-  staticClients:
-    - id: sk8s-console
-      name: sovereign-k8s console
-      secret: "{{ hostvars['localhost'].sk8s_console_client_secret }}"
-      redirectURIs: ["https://{{ sk8s_console_fqdn }}/auth/callback"]
-    - id: kubectl
-      name: kubectl (oidc-login)
-      public: true
-      redirectURIs: ["http://localhost:8000", "http://localhost:18000"]
+  staticClients: "{{ sk8s_dex_clients + (sk8s_dex_client_argocd if sk8s_argocd | default(false) | bool else []) }}"
   connectors: "{{ identity.connectors }}"
 
 # Objects created in every new project (see 50-console.yaml).
@@ -197,3 +189,30 @@ sk8s_cilium_workloads: >-
       {'apiVersion': 'apps/v1', 'kind': 'Deployment', 'namespace': 'kube-system', 'name': 'cilium-operator'}]
      + ([{'apiVersion': 'apps/v1', 'kind': 'Deployment', 'namespace': 'kube-system', 'name': 'hubble-relay'}]
         if (cni.cilium.hubble.enabled | bool) and (cni.cilium.hubble.relay | bool) else []) }}
+
+# ---- Dex clients -------------------------------------------------------------
+sk8s_dex_clients:
+  - id: sk8s-console
+    name: sovereign-k8s console
+    secret: "{{ hostvars['localhost'].sk8s_console_client_secret }}"
+    redirectURIs: ["https://{{ sk8s_console_fqdn }}/auth/callback"]
+  - id: kubectl
+    name: kubectl (oidc-login)
+    public: true
+    redirectURIs: ["http://localhost:8000", "http://localhost:18000"]
+# Argo CD logs in through the cluster's Dex (gitops.provider: argocd).
+sk8s_dex_client_argocd:
+  - id: argocd
+    name: Argo CD
+    secret: "{{ hostvars['localhost'].sk8s_argocd_client_secret | default('') }}"
+    redirectURIs: ["https://{{ sk8s_argocd_fqdn }}/auth/callback"]
+
+# ---- Argo CD (gitops.provider: argocd) ---------------------------------------
+sk8s_argocd_admins: "{{ ([identity.admin_email] + (gitops.argocd.admins | default([]))) | unique | list }}"
+sk8s_argocd_oidc:
+  name: "sovereign-k8s {{ cluster_name }}"
+  issuer: "https://{{ sk8s_oauth_fqdn }}"
+  clientID: argocd
+  clientSecret: $oidc.sk8s.clientSecret
+  requestedScopes: [openid, profile, email, groups]
+  rootCA: "{{ lookup('ansible.builtin.file', sk8s_pki + '/ca.crt') }}"

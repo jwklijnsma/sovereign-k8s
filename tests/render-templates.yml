@@ -55,6 +55,7 @@
     - name: Generated secrets
       ansible.builtin.set_fact:
         sk8s_console_client_secret: x
+        sk8s_argocd_client_secret: z
         sk8s_session_key: y
         sk8s_certificate_key: "{{ 'a' * 64 }}"
         sk8s_encryption_key: "{{ ('k' * 32) | b64encode }}"

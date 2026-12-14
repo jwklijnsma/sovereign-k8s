@@ -79,4 +79,14 @@ sk8s_calico_ip_autodetection: "{{ cni.calico.ip_autodetection or ('cidr=' ~ netw
 # option existed have no gitops section).
 sk8s_gitops: "{{ (gitops | default({})).provider | default('none') }}"
 sk8s_flux: "{{ sk8s_gitops == 'flux' }}"
+sk8s_argocd: "{{ sk8s_gitops == 'argocd' }}"
+sk8s_argocd_fqdn: "argocd.{{ sk8s_apps_domain }}"
+# Argo CD's Deployments and StatefulSet the gitops ClusterOperator watches.
+sk8s_argocd_workloads:
+  - {apiVersion: apps/v1, kind: StatefulSet, namespace: argocd, name: argocd-application-controller}
+  - {apiVersion: apps/v1, kind: Deployment, namespace: argocd, name: argocd-server}
+  - {apiVersion: apps/v1, kind: Deployment, namespace: argocd, name: argocd-repo-server}
+  - {apiVersion: apps/v1, kind: Deployment, namespace: argocd, name: argocd-applicationset-controller}
+  - {apiVersion: apps/v1, kind: Deployment, namespace: argocd, name: argocd-notifications-controller}
+  - {apiVersion: apps/v1, kind: Deployment, namespace: argocd, name: argocd-redis}
 sk8s_flux_controllers: [source-controller, kustomize-controller, helm-controller, notification-controller]

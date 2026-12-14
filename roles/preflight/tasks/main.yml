@@ -208,14 +208,18 @@
 - name: Check the GitOps option
   ansible.builtin.assert:
     that:
-      - sk8s_gitops in ['none', 'flux']
+      - sk8s_gitops in ['none', 'flux', 'argocd']
+      - not (sk8s_argocd | bool) or ((gitops.argocd | default({})).repository is defined)
+      - not (sk8s_argocd | bool) or not gitops.argocd.repository.url or (gitops.argocd.repository.url is match('^(ssh|https|http)://'))
+      - not (sk8s_argocd | bool) or ((gitops.argocd.default_role | default('readonly')) in ['readonly', ''])
       - not (sk8s_flux | bool) or ((gitops.flux | default({})).repository is defined)
       - not (sk8s_flux | bool) or ((gitops.flux.log_level | default('info')) in ['info', 'debug', 'error'])
       - not (sk8s_flux | bool) or not gitops.flux.repository.url or (gitops.flux.repository.url is match('^(ssh|https|http)://'))
     fail_msg: >-
-      cluster.yml: gitops.provider is none or flux; with flux, gitops.flux.repository must be there
-      (url "" = install only), its url starts with ssh://, https:// or http://, and log_level is
-      info, debug or error. See docs/configuration/gitops.md.
+      cluster.yml: gitops.provider is none, flux or argocd; gitops.flux.repository or
+      gitops.argocd.repository must be there (url "" = install only) and its url starts with ssh://,
+      https:// or http://. Flux: log_level is info, debug or error. Argo CD: default_role is
+      readonly or "". See docs/configuration/gitops.md.
 
 - name: Are Flux's manifests in the bundle?
   ansible.builtin.stat:
@@ -235,6 +239,25 @@
     quiet: true
   when: sk8s_flux | bool
 
+- name: Are Argo CD's manifests in the bundle?
+  ansible.builtin.stat:
+    path: "{{ bundle_dir }}/manifests/argocd/install.yaml"
+  register: _argoyaml
+  when: sk8s_argocd | bool
+
+- name: Does the bundle have Argo CD?
+  ansible.builtin.assert:
+    that:
+      - sk8s_manifest.images['argocd'] is defined
+      - sk8s_manifest.images['argocd-valkey'] is defined
+      - _argoyaml.stat.exists
+    fail_msg: >-
+      cluster.yml asks for Argo CD, but bundle {{ sk8s_manifest.bundle_version | default('?') }} was built
+      without it. Build a new bundle with this version of sovereign-k8s (bundle/build.sh all) or set
+      gitops.provider: none.
+    quiet: true
+  when: sk8s_argocd | bool
+
 - name: SSH key for the cluster VMs
   ansible.builtin.command:
     cmd: ssh-keygen -q -t ed25519 -N '' -C sk8s-{{ cluster_name }} -f {{ sk8s_ssh_key | quote }}
@@ -245,6 +268,7 @@
   ansible.builtin.set_fact:
     sk8s_admin_password: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/admin-password length=24 chars=ascii_letters,digits') }}"
     sk8s_console_client_secret: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/console-client-secret length=40 chars=ascii_letters,digits') }}"
+    sk8s_argocd_client_secret: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/argocd-client-secret length=40 chars=ascii_letters,digits') }}"
     sk8s_session_key: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/console-session-key length=48 chars=ascii_letters,digits') }}"
     sk8s_certificate_key: "{{ lookup('ansible.builtin.password', sk8s_secrets ~ '/kubeadm-certificate-key length=64 chars=hexdigits') | lower }}"
     # keepalived's PASS authentication uses at most 8 characters; VRRP is

@@ -1,0 +1,33 @@
+---
+# Extra vars for the second GitOps render pass: Argo CD following a
+# repository, with an extra project and ApplicationSet.
+gitops:
+  provider: argocd
+  argocd:
+    repository:
+      url: https://git.example.eu/platform/cluster.git
+      revision: production
+      path: clusters/lab
+      prune: true
+      self_heal: false
+    admins: [ops@example.eu, platform-admins]
+    default_role: ""
+    local_admin: true
+    resources:
+      - apiVersion: argoproj.io/v1alpha1
+        kind: AppProject
+        metadata: {name: shop, namespace: argocd}
+        spec:
+          sourceRepos: ["https://git.example.eu/shop/*"]
+          destinations: [{server: "https://kubernetes.default.svc", namespace: "shop-*"}]
+      - apiVersion: argoproj.io/v1alpha1
+        kind: ApplicationSet
+        metadata: {name: shop, namespace: argocd}
+        spec:
+          generators: [{list: {elements: [{name: web}, {name: api}]}}]
+          template:
+            metadata: {name: "shop-{{ '{{' }}name{{ '}}' }}"}
+            spec:
+              project: shop
+              source: {repoURL: "https://git.example.eu/shop/deploy.git", targetRevision: main, path: "{{ '{{' }}name{{ '}}' }}"}
+              destination: {server: "https://kubernetes.default.svc", namespace: "shop-{{ '{{' }}name{{ '}}' }}"}

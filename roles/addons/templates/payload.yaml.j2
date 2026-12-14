@@ -82,3 +82,19 @@ data:
   apply: "false"
   workloads.json: {{ _flux_workloads | to_json | to_json }}
 {% endif %}
+{% if sk8s_argocd | default(false) | bool %}
+---
+# Argo CD is installed from its own manifest by the installer; the operator
+# reports its health (ClusterOperator "gitops").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payload-gitops
+  namespace: sk8s-system
+  labels: {config.sk8s.io/payload: "true", app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  name: gitops
+  version: {{ sk8s_versions['argocd'] | default('') | string | to_json }}
+  apply: "false"
+  workloads.json: {{ sk8s_argocd_workloads | to_json | to_json }}
+{% endif %}

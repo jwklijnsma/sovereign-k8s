@@ -197,3 +197,56 @@ func TestGitOpsOperatorWatchesFlux(t *testing.T) {
 		t.Fatalf("the pod network is not affected by Flux: %v", net["status"])
 	}
 }
+
+func statefulSet(ns, name string, want, ready int) kube.Object {
+	return kube.Object{"apiVersion": "apps/v1", "kind": "StatefulSet",
+		"metadata": map[string]any{"name": name, "namespace": ns, "generation": float64(1)},
+		"spec":     map[string]any{"replicas": float64(want)},
+		"status":   map[string]any{"readyReplicas": float64(ready), "updatedReplicas": float64(want), "observedGeneration": float64(1)}}
+}
+
+// The gitops ClusterOperator with Argo CD (gitops.provider: argocd): the
+// application controller is a StatefulSet; Argo CD's own Dex is scaled to
+// zero by the installer and is not part of what is watched.
+func TestGitOpsOperatorWatchesArgoCD(t *testing.T) {
+	f, m := newFake(t)
+	ctx := context.Background()
+	deployments := []string{"argocd-server", "argocd-repo-server", "argocd-applicationset-controller", "argocd-notifications-controller", "argocd-redis"}
+	workloads := `[{"apiVersion":"apps/v1","kind":"StatefulSet","namespace":"argocd","name":"argocd-application-controller"}`
+	for _, d := range deployments {
+		workloads += `,{"apiVersion":"apps/v1","kind":"Deployment","namespace":"argocd","name":"` + d + `"}`
+		f.put(deployment("argocd", d, "reg:5000/argoproj/argocd:v3.6.6", 1, 1))
+	}
+	workloads += "]"
+	gitops := networkPayload(t, "v3.6.6", workloads)
+	gitops["metadata"].(map[string]any)["name"] = "payload-gitops"
+	gitops["data"].(map[string]any)["name"] = "gitops"
+	f.put(gitops)
+	f.put(deployment("argocd", "argocd-dex-server", "reg:5000/dex/dex:v2.46.1", 0, 0)) // switched off on purpose
+	p := &Platform{M: m, Log: quiet, Now: at}
+
+	// The application controller has not started yet.
+	f.put(statefulSet("argocd", "argocd-application-controller", 1, 0))
+	if err := p.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	co := f.get("clusteroperators/gitops")
+	if co == nil || cond(co, "Available") != "False" || cond(co, "Degraded") != "True" {
+		t.Fatalf("Argo CD without its application controller must be degraded: %v", co)
+	}
+	if msg := condOf(co, "Degraded").Message; !strings.Contains(msg, "argocd-application-controller") || strings.Contains(msg, "dex") {
+		t.Fatalf("message should name the controller and not the unused Dex: %q", msg)
+	}
+
+	f.put(statefulSet("argocd", "argocd-application-controller", 1, 1))
+	if err := p.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	co = f.get("clusteroperators/gitops")
+	if cond(co, "Available") != "True" || cond(co, "Degraded") != "False" || cond(co, "Progressing") != "False" {
+		t.Fatalf("healthy Argo CD: %v", co["status"])
+	}
+	if v, _ := kube.Lookup(co, "status.versions").([]any); len(v) == 0 || v[0].(map[string]any)["version"] != "v3.6.6" {
+		t.Fatalf("version: %v", kube.Lookup(co, "status.versions"))
+	}
+}

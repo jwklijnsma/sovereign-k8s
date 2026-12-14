@@ -40,7 +40,7 @@ export function ResourceList({ rkey, initialQuery }: { rkey: string; initialQuer
 
   const why = error?.status === 404 && (r.calico || r.cilium)
     ? { t: `${r.calico ? "Calico" : "Cilium"} is not installed`, b: "This cluster uses another network plugin (cni.plugin in cluster.yml)." }
-    : error?.status === 404 && r.gitops ? { t: "Flux is not installed", b: "GitOps is switched off on this cluster (gitops.provider in cluster.yml)." }
+    : error?.status === 404 && r.gitops ? { t: `${r.g === "argoproj.io" ? "Argo CD" : "Flux"} is not installed`, b: "This cluster uses another GitOps provider, or none (gitops.provider in cluster.yml)." }
     : error?.status === 403 ? { t: "Restricted access", b: `You don't have access to ${r.title}${scoped ? ` in ${ns}` : ""}.` }
     : error ? { t: `Could not load ${r.title}`, b: error.message } : null;
 

@@ -23,6 +23,9 @@ apt install git make gcc libc6-dev libseccomp-dev docker.io mmdebstrap zstd open
 apt install -t trixie-backports clang-21 llvm-21   # the LLVM version Calico pins
 ```
 
+For Argo CD's web UI the builder also needs Node.js and corepack (`apt install nodejs npm && npm install -g corepack`);
+without them, build with `SK8S_ARGOCD_UI=0`. See [GitOps](../configuration/gitops.md#building-it).
+
 and declares where it is, in its environment (for a GitHub runner: the runner's `.env`):
 
 ```bash
