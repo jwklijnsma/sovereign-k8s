@@ -26,7 +26,7 @@ const (
 	// InstallerConfig holds cluster.yml, hosts.yml and the builder's public
 	// key; InstallerState the installer's state directory (PKI, generated
 	// secrets) without SSH keys. Both are written by the installer on
-	// node04 the first time and kept up to date by the updater after that.
+	// the installer host the first time and kept up to date by the updater after that.
 	InstallerConfig = "sk8s-installer"
 	InstallerState  = "sk8s-installer-state"
 	// NodeShellNamespace holds the short-lived per-node pods through which

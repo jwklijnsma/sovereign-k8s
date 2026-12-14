@@ -27,7 +27,7 @@ and declares where it is, in its environment (for a GitHub runner: the runner's 
 
 ```bash
 SK8S_BUILD_COUNTRY=NL
-SK8S_BUILDER_NAME=node02-runner
+SK8S_BUILDER_NAME=eu-builder-01
 ```
 
 A full build takes 30–60 minutes on 16 cores and about 25 GB of disk.
