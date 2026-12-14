@@ -297,3 +297,40 @@ def test_argocd_pass_flags_a_wrong_render(run, out, kwargs, why):
     r = check(run, out, EXPECT_ARGOCD="1")
     assert r.returncode == 1
     assert why in r.stdout, r.stdout
+
+
+# ---- Router protection ---------------------------------------------------------
+def write_router(out, args, middlewares):
+    import yaml
+
+    docs = [
+        {"kind": "ConfigMap", "metadata": {"name": "traefik-dynamic"}, "data": {"dynamic.yaml": yaml.safe_dump({"http": {"middlewares": middlewares}} if middlewares else {"tls": {}})}},
+        {"kind": "Deployment", "spec": {"template": {"spec": {"containers": [{"args": args}]}}}},
+    ]
+    (out / "addons_templates_30-traefik.yaml").write_text(yaml.safe_dump_all(docs))
+
+
+PROTECT = "--entrypoints.websecure.http.middlewares=sk8s-protect@file"
+CHAIN = {"sk8s-protect": {"chain": {"middlewares": ["sk8s-headers", "sk8s-rate-limit"]}},
+         "sk8s-headers": {"headers": {"stsSeconds": 31536000}}, "sk8s-rate-limit": {"rateLimit": {"average": 100, "burst": 300}}}
+
+
+def test_router_protection_chain_is_complete(run, out):
+    write_router(out, [PROTECT], CHAIN)
+    assert check(run, out).returncode == 0
+    # Protection switched off: no flag and no chain is fine too.
+    write_router(out, ["--ping=true"], {})
+    assert check(run, out).returncode == 0
+
+
+@pytest.mark.parametrize("args,middlewares,why", [
+    ([PROTECT], {k: v for k, v in CHAIN.items() if k != "sk8s-rate-limit"}, "undefined middlewares ['sk8s-rate-limit']"),
+    ([PROTECT], {}, "chain []"),
+    (["--entrypoints.websecure.http.middlewares=other@file"], CHAIN, "entry point uses ['other@file']"),
+    (["--ping=true"], CHAIN, "does not use it"),
+])
+def test_router_protection_flags_a_broken_chain(run, out, args, middlewares, why):
+    write_router(out, args, middlewares)
+    r = check(run, out)
+    assert r.returncode == 1
+    assert why in r.stdout, r.stdout
