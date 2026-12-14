@@ -106,6 +106,10 @@ spec:
               valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
             - name: CONFIG_MOUNT_PATH
               value: /etc/config/
+            # The helper pods (create/delete a volume's directory) run with this
+            # service account; the provisioner's default name does not exist here.
+            - name: SERVICE_ACCOUNT_NAME
+              value: local-path-provisioner
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
