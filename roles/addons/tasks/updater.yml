@@ -35,7 +35,7 @@
       data:
         cluster: {{ cluster_name | to_json }}
         cluster.yml: {{ lookup('ansible.builtin.file', playbook_dir + '/group_vars/all/cluster.yml') | to_json }}
-        hosts.yml: {{ lookup('ansible.builtin.file', inventory_file) | to_json }}
+        hosts.yml: {{ lookup('ansible.builtin.file', ansible_inventory_sources | first) | to_json }}
         sk8s-builder.pub: {{ lookup('ansible.builtin.file', bundle_public_key) | to_json }}
       ---
       apiVersion: v1
