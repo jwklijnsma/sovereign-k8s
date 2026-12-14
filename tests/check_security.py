@@ -11,6 +11,7 @@ import base64
 import glob
 import os
 import re
+import subprocess
 import sys
 
 import yaml
@@ -101,6 +102,20 @@ check(not re.search(r"pveum acl modify / ", acc), "SEC-005: autoscaler granted r
 cl = yaml.safe_load(text("group_vars/all/cluster.yml"))
 check(cl["proxmox"]["api_insecure"] is False and cl["proxmox"].get("allow_insecure_tls") is False,
       "SEC-004: example cluster.yml turns Proxmox TLS verification off")
+
+for f, cmd in (("roles/proxmox_template/tasks/vm.yml", "qm create"), ("roles/proxmox_template/tasks/lxc.yml", "pct create")):
+    block = text(f)[text(f).index(cmd):][:400]
+    check("--pool {{ sk8s_pve_pool }}" in block, f"SEC-005: the template ({f}) is created outside the cluster pool, so the autoscaler cannot clone it")
+acc_loop = acc[acc.index("Put the cluster's guests"):][:700]
+check("sk8s_pool_vmid_first" in acc_loop, "SEC-005: autoscaled VMs outside the fixed VMID block are not moved into the pool")
+check("--hard-dereference" in text("bundle/build.sh"), "SEC-001: packed bundles may contain hard links that bundle-import refuses")
+
+# A.8.13 backups: scheduled etcd snapshots on the control planes.
+bk = text("roles/kubeadm/tasks/main.yml")
+check("backup.yml" in bk, "A.8.13: no scheduled etcd snapshots")
+script = os.path.join(out, "kubeadm_templates_sk8s-etcd-backup.sh")
+check(os.path.exists(script) and subprocess.run(["bash", "-n", script], check=False).returncode == 0,
+      "A.8.13: etcd backup script missing or not valid bash")
 
 # SK8S-SEC-006 LXC stays an explicit opt-in; VMs are the default.
 check(cl["guest"]["type"] == "vm", "SEC-006: default guest type is not vm")

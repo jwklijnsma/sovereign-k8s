@@ -9,7 +9,8 @@ talks to is in `inventory/hosts.yml`.
 | `proxmox.template_node` | Node that holds the golden template |
 | `proxmox.nodes` | Nodes to spread VMs over (round-robin); several nodes need shared storage |
 | `proxmox.storage`, `bridge`, `vlan`, `pool` | Where disks go, which bridge/VLAN, optional resource pool |
-| `proxmox.api_url`, `api_insecure` | Proxmox API for the in-cluster autoscaler |
+| `proxmox.api_url`, `api_ca_file`, `api_insecure` | Proxmox API for the in-cluster autoscaler; its certificate is verified against the Proxmox cluster CA (`api_insecure` only with `allow_insecure_tls`, labs) |
+| `proxmox.pool` | Proxmox pool for every guest of the cluster (default `sk8s-<cluster_name>`); the autoscaler's token only has rights there |
 | `proxmox.vmid_base` | VM template = base, registry = base+1, LXC template = base+2, control plane = base+10…, workers = base+20… |
 | `guest.type`, `guest.roles` | Machines as VMs (`vm`, safe, default) or LXC containers (`lxc`, light), per role if you like; see [VMs or LXC containers](guests.md) |
 | `network.*` | Subnet, gateway, DNS servers, search domain, `manage_etc_hosts` |

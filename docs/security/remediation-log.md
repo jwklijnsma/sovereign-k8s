@@ -16,6 +16,8 @@
 | 2026-12-13 | SEC-013, SEC-014 | actions pinned to commit SHAs (Renovate keeps them); govulncheck, npm audit, gitleaks in CI | `tests/check_security.py`, CI `security` job | — |
 | 2026-12-13 | SEC-024 | `toolchain go1.27.5` in go.mod; govulncheck on the bundle's Go; Renovate groups both | `tests/check_security.py` | — |
 | 2026-12-13 | SEC-025 | js-yaml 4.1.0 → 4.3.3 in the console; `web/static` rebuilt | `npm audit`, Vitest, type check | found by the new CI scan |
+| 2026-12-13 | SEC-026–028 | templates in the pool; pool migration covers the autoscale VMID range; `tar --hard-dereference` | `tests/check_security.py` | found in the self-review |
+| 2026-12-13 | SEC-029 | daily etcd snapshots per control plane (systemd timer) | `tests/check_security.py` (`bash -n` on the rendered script) | — |
 | 2026-12-13 | A.8.17 | `time.ntp_servers` for nodes; preflight warning | ansible-lint, renders | new package `systemd-timesyncd` in the next bundle |
 
 ## Rolling this out to an existing cluster
@@ -24,7 +26,7 @@
 2. In `cluster.yml`:
    - `proxmox.api_insecure: false`, and check that `api_url` uses a name or IP from the Proxmox node certificate;
    - for LXC nodes, `guest.accept_shared_kernel: true`;
-   - set `time.ntp_servers`.
+   - set `time.ntp_servers` (it reaches the nodes with the next template: `./sk8s.sh rebuild-template`, then new nodes).
 3. `./sk8s.sh deploy`:
    - moves the cluster's guests into the pool and narrows the autoscaler's Proxmox rights;
    - restarts each API server once (encryption and audit log);

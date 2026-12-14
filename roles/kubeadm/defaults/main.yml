@@ -1,3 +1,7 @@
 ---
 # Name of the active Secret encryption key (see the key rotation runbook).
 sk8s_encryption_key_name: key1
+# etcd snapshots on every control-plane node (backup.etcd in cluster.yml).
+sk8s_etcd_backup_dir: "{{ (backup | default({})).etcd_dir | default('/var/backups/sk8s-etcd') }}"
+sk8s_etcd_backup_schedule: "{{ (backup | default({})).etcd_schedule | default('daily') }}"
+sk8s_etcd_backup_keep_days: "{{ (backup | default({})).etcd_keep_days | default(14) }}"

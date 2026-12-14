@@ -64,7 +64,7 @@
     - name: Create the template container
       ansible.builtin.command: >-
         pct create {{ sk8s_lxc_template_vmid }} {{ proxmox.image_dir }}/{{ sk8s_manifest.lxc_image.file }}
-        --hostname {{ cluster_name }}-lxc-template --ostype debian
+        --hostname {{ cluster_name }}-lxc-template --ostype debian --pool {{ sk8s_pve_pool }}
         --unprivileged 0 --features nesting=1 --cores 2 --memory 4096 --swap 0
         --rootfs {{ proxmox.storage }}:{{ sk8s_lxc_template_disk_gb }}
         --net0 name=eth0,{{ sk8s_lxc_bridge }},ip={{ template_build_ip }}/{{ sk8s_prefix }},gw={{ network.gateway }}

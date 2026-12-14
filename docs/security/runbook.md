@@ -19,8 +19,9 @@ live cluster need the approval of the system owner, recorded in your change proc
 | VRRP password | `secrets/vrrp-password` | keepalived | delete the file, `./sk8s.sh deploy kubernetes` |
 | Bundle signing key | builder only (`SK8S_SIGNING_KEY`) | `bundle/build.sh sign` | [below](#bundle-signing-key-compromise) |
 
-**Backup:** back up the state directory encrypted (for example `tar | age -r <recipient>`), next to an etcd snapshot
-(`etcdctl snapshot save`, also encrypted). Without the state directory you cannot add nodes or decrypt the Secrets
+**Backup:** every control-plane node takes a daily etcd snapshot (`sk8s-etcd-backup.timer`, kept 14 days in
+`/var/backups/sk8s-etcd`, run one now with `systemctl start sk8s-etcd-backup`). Copy those snapshots off the
+nodes, and back up the state directory encrypted (for example `tar | age -r <recipient>`). Without the state directory you cannot add nodes or decrypt the Secrets
 in a restored etcd snapshot (the encryption key lives there). Test a restore at least once a year (A.8.13).
 
 ## Secret encryption key
