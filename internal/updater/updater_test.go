@@ -262,6 +262,11 @@ func TestStepRunsTheAskedForUpdate(t *testing.T) {
 	f, u, run, k := setup(t)
 	ctx := context.Background()
 	f.put(cmPath+"sk8s-release", kube.Object{"data": map[string]any{"version": "2026.12.13-old"}})
+	// Without a bundle the agent still owns (empties) the bundle fields.
+	_ = u.Step(ctx)
+	if d, _ := f.get(cmPath + UpdateConfigMap)["data"].(map[string]any); d == nil || d["available"] != "" {
+		t.Fatalf("available must be set empty without a bundle: %v", d)
+	}
 	upload(t, u, "admin-token", mkBundle(t, k, "2026.12.14-abc"))
 
 	// Nothing asked: nothing runs.
