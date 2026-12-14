@@ -140,6 +140,11 @@ func (u *Updater) Publish(ctx context.Context) error {
 		"startedTime": s.Started, "completionTime": s.Completed, "heartbeat": u.now(),
 		"agent": "sk8s-updater",
 	}
+	// Always set (also empty), so values another writer left (the old host
+	// agent) do not linger: server-side apply keeps fields it does not own.
+	for _, k := range []string{"available", "availableKubernetes", "availableSovereign", "availableBuiltIn", "availableBuiltAt"} {
+		d[k] = ""
+	}
 	if m := u.Manifest(); m != nil {
 		d["available"] = m.BundleVersion
 		d["availableKubernetes"] = m.Versions["kubernetes"]
