@@ -94,6 +94,13 @@ spec:
     spec:
       serviceAccountName: sk8s-updater
       priorityClassName: system-cluster-critical
+      # The registry by its own address, like the nodes' /etc/hosts: cluster
+      # DNS forwards upstream, where the name may not exist or may point
+      # somewhere else (a wildcard record), and the updater checks the
+      # registry for every image before it updates.
+      hostAliases:
+        - ip: "{{ registry.ip }}"
+          hostnames: ["{{ sk8s_registry.split(':') | first }}"]
       nodeSelector: {node-role.kubernetes.io/control-plane: ""}
       tolerations:
         - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
