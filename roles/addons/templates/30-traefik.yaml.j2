@@ -120,6 +120,9 @@ spec:
             - --entrypoints.web.http.redirections.entryPoint.scheme=https
             - --entrypoints.websecure.address=:{{ websecure }}
             - --entrypoints.websecure.http.tls=true
+            # Bundle uploads (several GB) to the updater take longer than Traefik's
+            # default 60 s read timeout; headers still have their own limit.
+            - --entrypoints.websecure.transport.respondingTimeouts.readTimeout=30m
             - --providers.kubernetesingress=true
             - --providers.kubernetesingress.ingressendpoint.ip={{ apps_vip }}
             - --providers.file.filename=/config/dynamic.yaml

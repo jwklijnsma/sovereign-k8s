@@ -32,6 +32,8 @@ render:
 bundle-test:
 	bash tests/bundle-roundtrip.sh
 	bash tests/update-agent.sh
+	bash tests/node-connection.sh
+	bash tests/registry-pull.sh
 docs:
 	zensical serve
 # The console UI (React + PatternFly) is built into web/static and committed,

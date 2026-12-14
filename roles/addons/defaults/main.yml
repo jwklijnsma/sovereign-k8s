@@ -16,6 +16,10 @@ sk8s_addons_common:
   - 60-autoscaler.yaml
 # sk8s-operator: how often it re-applies the platform and checks operators.
 sk8s_operator_interval: 30s
+# sk8s-updater (updates from the console): its volume holds the current and
+# the previous bundle and one upload in progress.
+sk8s_updater: true
+sk8s_updater_volume: 60Gi
 # Platform components the operator manages (ClusterOperator name, addon
 # file, version key in the bundle manifest). The installer applies them
 # first; afterwards the operator repairs drift unless a component is

@@ -4,7 +4,7 @@
 # the result has the digest the bundle manifest promises.
 set -euo pipefail
 archive=$1 repo=$2 tag=$3 want=${4:-}
-export HOME=/root
+export HOME=${SK8S_REGCTL_HOME:-/root}
 regctl registry set 127.0.0.1:5001 --tls disabled >/dev/null
 ref="127.0.0.1:5001/$repo:$tag"
 if have=$(regctl image digest "$ref" 2>/dev/null) && { [ -z "$want" ] || [ "$have" = "$want" ]; }; then

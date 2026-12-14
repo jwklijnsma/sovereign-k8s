@@ -108,6 +108,10 @@ describe("updateView", () => {
     const cv = { status: { availableUpdates: [{ version: "2026.12.20" }], update: { state: "Idle", heartbeat: "2026-12-13T11:59:30Z" } } };
     expect(updateView(cv, now)).toMatchObject({ available: { version: "2026.12.20" }, agent: "ok", state: "Idle" });
   });
+  it("knows the in-cluster updater", () => {
+    expect(updateView({ status: { update: { agent: "sk8s-updater", heartbeat: "2026-12-13T11:59:30Z" } } }, now).inCluster).toBe(true);
+    expect(updateView({ status: { update: { heartbeat: "2026-12-13T11:59:30Z" } } }, now).inCluster).toBe(false);
+  });
   it("calls an agent stale after three minutes", () => {
     expect(updateView({ status: { update: { heartbeat: "2026-12-13T11:50:00Z" } } }, now).agent).toBe("stale");
   });

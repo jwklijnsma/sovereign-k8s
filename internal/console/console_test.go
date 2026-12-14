@@ -209,3 +209,38 @@ func TestSealerAndReturn(t *testing.T) {
 		}
 	}
 }
+
+func TestBundleUploadGoesToTheUpdaterWithTheUsersToken(t *testing.T) {
+	var gotAuth, gotBody, gotPath, gotCookie string
+	upd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotAuth, gotBody, gotPath, gotCookie = r.Header.Get("Authorization"), string(b), r.URL.Path, r.Header.Get("Cookie")
+		_, _ = w.Write([]byte(`{"version":"2026.12.14-abc"}`))
+	}))
+	defer upd.Close()
+	api := &fakeAPI{}
+	apiSrv := httptest.NewServer(api)
+	defer apiSrv.Close()
+	sealer, _ := NewSealer(make([]byte, 32))
+	s := &Server{API: &kube.Client{Base: apiSrv.URL, Token: "sa-token", HTTP: apiSrv.Client()}, Sealer: sealer,
+		AllowTokenLogin: true, Namespace: "sk8s-console", UpdaterURL: upd.URL,
+		Static: fstest.MapFS{"index.html": {Data: []byte("x")}}}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	if code, _ := call(t, c, "PUT", srv.URL+"/api/bundle", "tar", true); code != 401 {
+		t.Fatalf("upload without login: %d", code)
+	}
+	call(t, c, "POST", srv.URL+"/auth/token", `{"token":"admin-token"}`, true)
+	if code, _ := call(t, c, "PUT", srv.URL+"/api/bundle", "tar", false); code != 403 {
+		t.Fatalf("upload without the CSRF header: %d", code)
+	}
+	code, b := call(t, c, "PUT", srv.URL+"/api/bundle", "tar-bytes", true)
+	if code != 200 || !strings.Contains(b, "2026.12.14-abc") {
+		t.Fatalf("upload: %d %s", code, b)
+	}
+	if gotAuth != "Bearer admin-token" || gotBody != "tar-bytes" || gotPath != "/api/bundle" || gotCookie != "" {
+		t.Fatalf("forwarded auth=%q body=%q path=%q cookie=%q", gotAuth, gotBody, gotPath, gotCookie)
+	}
+}

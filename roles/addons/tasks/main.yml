@@ -108,6 +108,10 @@
 - name: Release payload and operator catalog for sk8s-operator
   ansible.builtin.include_tasks: operators.yml
 
+- name: In-cluster updater (updates from the console)
+  ansible.builtin.include_tasks: updater.yml
+  when: sk8s_updater | bool
+
 - name: Wait for the network and DNS
   ansible.builtin.command: "{{ sk8s_kubectl }} -n kube-system rollout status {{ item }} --timeout={{ rollout_timeout | default('20m') }}"
   loop: "{{ ([] if sk8s_calico else ['daemonset/kube-router']) + ['deployment/coredns'] }}"

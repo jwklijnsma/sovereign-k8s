@@ -35,6 +35,7 @@ type Server struct {
 	Registry        string // cluster registry host:port, shown as the image source
 	AppsDomain      string // wildcard domain for routes (apps.<cluster domain>)
 	Version         string
+	UpdaterURL      string // in-cluster sk8s-updater (bundle uploads); "" = no uploads
 	Secure          bool   // cookies only over HTTPS
 	Namespace       string // where the project template ConfigMap lives
 	Static          fs.FS
@@ -64,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects", s.csrf(s.authed(s.createProject)))
 	mux.HandleFunc("DELETE /api/projects/{name}", s.csrf(s.authed(s.deleteProject)))
 	mux.HandleFunc("/api/kubernetes/", s.csrf(s.authed(s.proxy)))
+	mux.HandleFunc("PUT /api/bundle", s.csrf(s.authed(s.uploadBundle)))
 	static := http.FileServerFS(s.Static)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -345,6 +347,37 @@ func (s *Server) copyToken(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---- Kubernetes API proxy ----
+
+// uploadBundle streams a bundle to sk8s-updater with the user's own token;
+// the updater checks the token (TokenReview + SubjectAccessReview) and the
+// bundle's signature, so the console adds no rights here either.
+func (s *Server) uploadBundle(w http.ResponseWriter, r *http.Request) {
+	if s.UpdaterURL == "" {
+		httpError(w, http.StatusNotFound, "bundle uploads are not set up (no sk8s-updater)")
+		return
+	}
+	target, err := url.Parse(s.UpdaterURL)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	token := session(r).Token
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path, pr.Out.URL.RawPath = "/api/bundle", ""
+			pr.Out.Host = target.Host
+			h := pr.Out.Header
+			h.Del("Cookie")
+			h.Del("X-Sk8s-Console")
+			h.Set("Authorization", "Bearer "+token)
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			httpError(w, http.StatusBadGateway, "sk8s-updater: "+err.Error())
+		},
+	}
+	rp.ServeHTTP(w, r)
+}
 
 func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 	target, err := url.Parse(s.API.Base)

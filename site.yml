@@ -17,7 +17,7 @@
   gather_facts: false
   roles: [proxmox_access]
   # addons too: the autoscaler's ACLs and the Proxmox CA it trusts
-  tags: [template, vms, addons]
+  tags: [template, vms, addons, proxmox]
 
 - name: Golden VM template - create
   hosts: proxmox[0]
@@ -111,6 +111,10 @@
         ansible_user: "{{ sk8s_ssh_user }}"
         ansible_ssh_private_key_file: "{{ sk8s_ssh_key }}"
         ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ state_dir }}/ssh/known_hosts"
+        # In the cluster (sk8s-updater) there is no SSH key: Ansible reaches
+        # the nodes through the Kubernetes API (connection_plugins/sk8s_node.py).
+        ansible_connection: "{{ 'sk8s_node' if (sk8s_in_cluster | default(false) | bool) else 'ssh' }}"
+        sk8s_node_pod: "sk8s-node-shell-{{ item.name }}"
       loop: "{{ sk8s_vms }}"
       loop_control:
         label: "{{ item.name }} ({{ item.ip }})"

@@ -7,6 +7,7 @@ sk8s_registry_fqdn: "registry.{{ sk8s_domain }}"
 sk8s_registry: "{{ sk8s_registry_fqdn }}:5000"
 sk8s_oauth_fqdn: "oauth.{{ sk8s_apps_domain }}"
 sk8s_console_fqdn: "console.{{ sk8s_apps_domain }}"
+sk8s_updates_fqdn: "updates.{{ sk8s_apps_domain }}"
 sk8s_prefix: "{{ network.cidr.split('/')[1] }}"
 sk8s_template_vmid: "{{ proxmox.vmid_base | int }}"
 # Autoscaled workers get VMIDs in the cluster's own block (vmid_base +50..+99

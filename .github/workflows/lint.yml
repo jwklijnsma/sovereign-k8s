@@ -107,6 +107,8 @@ jobs:
           . "$RUNNER_TEMP/venv/bin/activate"
           bash tests/bundle-roundtrip.sh
           bash tests/update-agent.sh
+          bash tests/node-connection.sh
+          bash tests/registry-pull.sh
       - name: shellcheck
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"

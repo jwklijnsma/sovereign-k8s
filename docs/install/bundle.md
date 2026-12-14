@@ -72,23 +72,48 @@ and not automated yet. The same holds for the console's Update button below: it 
 
 ## Update from the console
 
-*Cluster Settings → Details* has an **Update** button, like OpenShift. The cluster cannot update
-itself: that needs the Proxmox API, the bundle and SSH to the nodes, which only the installer
-host has. So the button only sets `spec.desiredUpdate` on the ClusterVersion, and a small agent on
-the installer host does the work:
+*Cluster Settings → Details* has **Upload bundle** and **Update**, like OpenShift. Updates run
+**inside the cluster** (`sk8s-updater` in `sk8s-system`); nobody needs a shell on a Proxmox
+host for them.
 
-```bash
-./sk8s.sh update-agent install      # once, as root on the installer host (systemd service)
-./sk8s.sh bundle-import sk8s-bundle-<new>.tar
+```mermaid
+flowchart LR
+  B[EU builder] -- "bundle/push.sh<br/>(upload-only token)" --> U
+  C[Console: Upload bundle] -- "user's token" --> U[sk8s-updater<br/>verifies signature]
+  U -- "signed files<br/>(read-only)" --> R[Registry VM<br/>verifies again, imports]
+  A[Console: Update] -- "ClusterVersion<br/>spec.desiredUpdate" --> U
+  U -- "Ansible via Kubernetes API<br/>(node-shell pods, no SSH)" --> N[Nodes]
 ```
 
-The agent publishes the imported bundle to the cluster (ConfigMap `sk8s-system/sk8s-update`);
-the console then shows **Update available**. A cluster-admin clicks **Update**, the agent runs
-`./sk8s.sh deploy` and `./sk8s.sh reencrypt-secrets`, and the console shows the Ansible task it is
-on. A failed update shows its error and the log path on the installer host; **Try again** retries it.
+1. **Get a bundle in.** Either a cluster-admin clicks **Upload bundle** and picks the
+   `sk8s-bundle-*.tar`, or the EU builder pushes it after a build:
 
-- Only the bundle in `.work/bundle` can be installed, the one `bundle-import` verified
-  (signature and checksums). The console cannot point the agent at anything else.
-- Only cluster-admins can patch the ClusterVersion, so only they can start an update.
-- `./sk8s.sh deploy` takes a lock, so a manual deploy and the agent never run at the same time.
-- `./sk8s.sh update-agent once` runs one check by hand; `update-agent remove` uninstalls it.
+   ```bash
+   SK8S_UPDATES_URL=https://updates.apps.<cluster>.<domain> \
+   SK8S_PUSH_TOKEN=~/sk8s-push.token SK8S_CA_FILE=~/sk8s-ca.crt \
+     bundle/push.sh .work/build/sk8s-bundle-<version>.tar
+   ```
+
+   The token comes from `./sk8s.sh pusher-token` (once, on the installer host). It can upload
+   bundles and nothing else (`create bundles.update.sk8s.io`).
+2. The updater verifies the bundle like `bundle-import` does (ECDSA P-384 signature of the
+   builder key, every checksum, no links or paths outside the bundle) before it keeps it. A
+   refused bundle is deleted; the console shows why.
+3. The registry VM pulls the signed image archives from the updater every minute, checks the
+   signature **with its own copy of the builder key** and every checksum, and imports them with
+   the quarantine + digest check. The cluster never gets write access to the registry.
+4. A cluster-admin clicks **Update**. The updater runs the installer **from the bundle**
+   (`installer.tar`, the code that built it) with `--tags kubernetes,addons`. Ansible reaches
+   the nodes through the Kubernetes API: one short-lived privileged pod per node in
+   `sk8s-node-shell` (kubectl exec + nsenter). There is no SSH key in the cluster.
+5. Then it re-encrypts the Secrets, saves the installer state (PKI, generated secrets; never the
+   SSH key) in `sk8s-system/sk8s-installer-state`, and updates itself.
+
+What still needs the installer host (root on Proxmox): the first deploy, new or rebuilt
+templates (`./sk8s.sh rebuild-template`), Proxmox users and pools. After an update from the
+console, a later `./sk8s.sh deploy` there uses its own state again; PKI renewals made in the
+cluster are in the `sk8s-installer-state` Secret.
+
+The first `./sk8s.sh deploy` with this release installs the updater and writes its config and
+state into the cluster. The older host agent (`./sk8s.sh update-agent`) steps aside when the
+updater exists; remove it with `./sk8s.sh update-agent remove`.

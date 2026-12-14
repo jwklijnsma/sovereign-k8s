@@ -386,7 +386,7 @@ func (p *Platform) updateInfo(ctx context.Context, current string) ([]any, map[s
 		avail = append(avail, map[string]any{"version": v, "kubernetes": s("availableKubernetes"),
 			"sovereign-k8s": s("availableSovereign"), "builtIn": s("availableBuiltIn"), "builtAt": s("availableBuiltAt")})
 	}
-	for _, k := range []string{"state", "target", "message", "startedTime", "completionTime", "heartbeat"} {
+	for _, k := range []string{"state", "target", "message", "startedTime", "completionTime", "heartbeat", "agent"} {
 		if v := s(k); v != "" {
 			upd[k] = v
 		}
