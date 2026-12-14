@@ -210,7 +210,49 @@ for _f in glob.glob("roles/*/tasks/*.yml"):
             check(re.search(r"^\s*become: false", _b, re.MULTILINE) is not None,
                   f"{_f}: a task delegated to localhost needs become: false (no sudo in sk8s-updater)")
 
+# SK8S-SEC-032 Flux: locked down unless cluster.yml says otherwise; images from the cluster registry.
+_fk = (load("addons_templates_flux_kustomization.yaml") or [None])[0] if os.path.exists(os.path.join(out, "addons_templates_flux_kustomization.yaml")) else None
+if _fk:
+    _p = {p["target"]["name"]: p["patch"] for p in _fk.get("patches", [])}
+    for _c in ("kustomize-controller", "helm-controller", "notification-controller"):
+        check("--no-cross-namespace-refs=true" in _p.get(_c, ""), f"SEC-032: Flux {_c} may use sources of other namespaces (A.8.3)")
+    check("--no-remote-bases=true" in _p.get("kustomize-controller", ""), "SEC-032: Flux kustomize-controller may fetch bases from URLs (A.5.21)")
+    check(all(":5000/" in i.get("newName", "") for i in _fk.get("images", [])) and len(_fk.get("images", [])) == 4,
+          "SEC-032: a Flux image does not come from the cluster registry")
+
+# SK8S-SEC-033 Argo CD: single sign-on with the cluster CA, no admin by default, its own Dex off.
+_ak = (load("addons_templates_argocd_kustomization.yaml") or [None])[0] if os.path.exists(os.path.join(out, "addons_templates_argocd_kustomization.yaml")) else None
+if _ak:
+    _s = {d["metadata"]["name"]: d for d in load("addons_templates_argocd_settings.yaml")}
+    _cm = _s["argocd-cm"]["data"]
+    _oidc = yaml.safe_load(_cm["oidc.config"])
+    _rbac = _s["argocd-rbac-cm"]["data"]
+    check(_oidc.get("issuer", "").startswith("https://") and "BEGIN CERTIFICATE" in _oidc.get("rootCA", "")
+          and _oidc.get("clientSecret", "").startswith("$"), "SEC-033: Argo CD login must use the cluster's Dex over TLS with its CA and a secret reference")
+    check(_rbac.get("policy.default", "x") in ("", "role:readonly"), "SEC-033: Argo CD gives every user more than read access by default (A.8.2)")
+    check("role:admin" not in _rbac.get("policy.default", ""), "SEC-033: Argo CD default role is admin")
+    check(_cm.get("url", "").startswith("https://"), "SEC-033: Argo CD url is not https")
+    check(any(p.get("target", {}).get("name") == "argocd-dex-server" and "value: 0" in p.get("patch", "") for p in _ak.get("patches", [])),
+          "SEC-033: Argo CD's own Dex is running next to the cluster's")
+    check(all(":5000/" in i.get("newName", "") for i in _ak.get("images", [])) and len(_ak.get("images", [])) == 3,
+          "SEC-033: an Argo CD image does not come from the cluster registry")
+    check("exec.enabled" not in _cm, "SEC-033: the web terminal (exec) of Argo CD must stay off")
+
+# SK8S-SEC-034 Cilium: images from the cluster registry, Hubble relay only over TLS, no Envoy from elsewhere.
+_cvf = os.path.join(out, "addons_templates_cilium_values.yaml")
+_cv = None
+if os.path.exists(_cvf):
+    with open(_cvf) as _f:
+        _cv = yaml.safe_load(_f.read())
+if _cv:
+    _h = _cv.get("hubble", {})
+    check(":5000/" in _cv.get("image", {}).get("repository", "") and ":5000/" in _cv.get("operator", {}).get("image", {}).get("override", ""),
+          "SEC-034: a Cilium image does not come from the cluster registry")
+    check(not _h.get("relay", {}).get("enabled") or (_h.get("tls", {}).get("enabled") is True), "SEC-034: Hubble relay without TLS to the agents")
+    check(_h.get("relay", {}).get("enabled") or _h.get("listenAddress") == "", "SEC-034: Hubble listens on the node network without a relay")
+    check(_cv.get("envoy", {}).get("enabled") is False and _h.get("ui", {}).get("enabled") is False, "SEC-034: Envoy or Hubble UI enabled without an EU-built image")
+
 if fails:
     print("\n".join("FAIL " + f for f in fails))
     sys.exit(1)
-print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, in-cluster updates, CI pins)")
+print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, in-cluster updates, GitOps and Cilium when rendered, CI pins)")

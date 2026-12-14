@@ -55,6 +55,8 @@ Not included: the image reflector and image automation controllers, source-watch
 | `flux.repository.prune` | `true` | Delete objects that were removed from the repository. |
 | `flux.repository.secret_ref` | `""` | Secret in `flux-system` with the credentials. |
 | `flux.log_level` | `info` | `info`, `debug` or `error`, for all four controllers. |
+| `flux.cross_namespace_refs` | `false` | `false`: a Kustomization, HelmRelease or Alert may only use sources of its own namespace, so one project cannot use another project's repository or credentials. `true` allows it. |
+| `flux.remote_bases` | `false` | `false`: kustomize never fetches a base from a URL; everything comes from the sources you declared. |
 | `flux.resources` | `[]` | More Flux objects, applied as-is: `GitRepository`, `Kustomization`, `HelmRepository`, `HelmRelease`, `Provider`, `Alert`, `Receiver`. |
 
 With a `url`, sovereign-k8s creates a `GitRepository` and a `Kustomization`, both named
@@ -124,7 +126,7 @@ gitops:
       prune: true
       self_heal: true
     admins: []
-    default_role: readonly
+    default_role: ""
     local_admin: false
     resources: []
 ```
@@ -158,7 +160,7 @@ image: `kubectl -n argocd exec deploy/argocd-server -- argocd ...`).
 | `argocd.repository.prune` | `true` | Delete objects that were removed from the repository. |
 | `argocd.repository.self_heal` | `true` | Put back what was changed in the cluster. |
 | `argocd.admins` | `[]` | E-mail addresses (or groups from your Dex connectors) with Argo CD's `admin` role. `identity.admin_email` always has it. |
-| `argocd.default_role` | `readonly` | What everyone else who can log in gets: `readonly`, or `""` for no access. |
+| `argocd.default_role` | `""` | What everyone else who can log in gets: `""` for no access, or `readonly` to see every Application with its manifests. |
 | `argocd.local_admin` | `false` | Argo CD's own `admin` user as a break-glass account; its password is in the Secret `argocd-initial-admin-secret`. |
 | `argocd.resources` | `[]` | More Argo CD objects, applied as-is: `Application`, `ApplicationSet`, `AppProject`. |
 
@@ -203,7 +205,7 @@ registry, and the Git server has to be reachable from the cluster.
 !!! warning "What Argo CD may change"
     The application controller is cluster-admin, and the `default` project allows every
     repository and every namespace. Give teams their own `AppProject` with the repositories and
-    namespaces they may use, keep `default_role` at `readonly` or `""`, and keep platform
+    namespaces they may use, keep `default_role` at `""`, and keep platform
     components (`sk8s-*` namespaces, `kube-system`, `argocd` itself) out of the repositories.
 
 Switching from one provider to the other: set `provider`, run `./sk8s.sh deploy addons`, move

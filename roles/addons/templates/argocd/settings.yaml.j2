@@ -25,7 +25,7 @@ metadata:
   name: argocd-rbac-cm
 data:
   scopes: "[groups, email]"
-  policy.default: "{{ ('role:' ~ a.default_role) if (a.default_role | default('readonly')) else '' }}"
+  policy.default: "{{ ('role:' ~ a.default_role) if (a.default_role | default('')) else '' }}"
   policy.csv: |
 {% for who in sk8s_argocd_admins %}
     g, {{ who }}, role:admin

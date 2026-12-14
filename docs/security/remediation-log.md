@@ -19,6 +19,9 @@
 | 2026-12-13 | SEC-026–028 | templates in the pool; pool migration covers the autoscale VMID range; `tar --hard-dereference` | `tests/check_security.py` | found in the self-review |
 | 2026-12-13 | SEC-029 | daily etcd snapshots per control plane (systemd timer) | `tests/check_security.py` (`bash -n` on the rendered script) | — |
 | 2026-12-13 | A.8.17 | `time.ntp_servers` for nodes; preflight warning | ansible-lint, renders | new package `systemd-timesyncd` in the next bundle |
+| 2026-12-15 | SEC-032 | Flux: no cross-namespace references, no remote kustomize bases (options to allow them) | `tests/check_security.py` on the Flux render | a HelmRelease that uses a source of another namespace needs `cross_namespace_refs: true` or its own source |
+| 2026-12-15 | SEC-033 | Argo CD: `default_role` is `""` (no access) instead of `readonly` | `tests/check_security.py` on the Argo CD render | set `default_role: readonly` to keep the old behaviour |
+| 2026-12-15 | SEC-034 | security baseline rules for Cilium, Flux and Argo CD | `tests/check_security.py` on every render | — |
 
 ## Rolling this out to an existing cluster
 
