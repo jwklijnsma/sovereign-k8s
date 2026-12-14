@@ -38,7 +38,8 @@ export function ResourceList({ rkey, initialQuery }: { rkey: string; initialQuer
     { title: "Created", sort: (o) => -new Date(o.metadata.creationTimestamp).getTime(), cell: (o) => age(o.metadata.creationTimestamp) },
   ];
 
-  const why = error?.status === 404 && r.calico ? { t: "Calico is not installed", b: "This cluster uses another network plugin (cni.plugin: kube-router)." }
+  const why = error?.status === 404 && (r.calico || r.cilium)
+    ? { t: `${r.calico ? "Calico" : "Cilium"} is not installed`, b: "This cluster uses another network plugin (cni.plugin in cluster.yml)." }
     : error?.status === 403 ? { t: "Restricted access", b: `You don't have access to ${r.title}${scoped ? ` in ${ns}` : ""}.` }
     : error ? { t: `Could not load ${r.title}`, b: error.message } : null;
 

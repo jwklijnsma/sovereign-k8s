@@ -93,3 +93,96 @@ def test_containerd_apparmor_follows_lxc(run, out):
     assert check(run, out, EXPECT_LXC="1").returncode == 0
     r = check(run, out)
     assert r.returncode == 1 and "disable_apparmor" in r.stdout
+
+
+# ---- Cilium render pass (EXPECT_CILIUM) --------------------------------------
+CILIUM_INIT = "kind: InitConfiguration\nskipPhases: [addon/kube-proxy]\n"
+CILIUM_RESOURCES = """kind: CiliumLoadBalancerIPPool
+metadata: {name: a}
+---
+kind: CiliumLoadBalancerIPPool
+metadata: {name: b}
+---
+kind: CiliumClusterwideNetworkPolicy
+metadata: {name: c}
+---
+kind: CiliumL2AnnouncementPolicy
+metadata: {name: d}
+"""
+
+
+def cilium_values():
+    """The builder's check values with a site registry: what a good render looks like."""
+    import pathlib
+
+    import yaml
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    return yaml.safe_load((root / "bundle" / "cilium-values-check.yaml").read_text())
+
+
+def write_cilium(out, values, init=CILIUM_INIT, resources=CILIUM_RESOURCES):
+    import yaml
+
+    (out / "addons_templates_cilium_values.yaml").write_text(yaml.safe_dump(values))
+    (out / "addons_templates_cilium_resources.yaml").write_text(resources)
+    (out / "kubeadm_templates_kubeadm-init.yaml").write_text(init)
+
+
+def test_cilium_pass_accepts_the_builder_values(run, out):
+    write_cilium(out, cilium_values())
+    r = check(run, out, EXPECT_CILIUM="1")
+    assert r.returncode == 0, r.stdout
+    assert "cilium checks done" in r.stdout
+
+
+def test_cilium_values_are_not_kubernetes_documents(run, out):
+    # Without EXPECT_CILIUM the values file is only parsed; empty is fine too.
+    (out / "addons_templates_cilium_values.yaml").write_text("# cni.plugin is kube-router: not used.\n")
+    assert check(run, out).returncode == 0
+    (out / "addons_templates_cilium_values.yaml").write_text("- a\n- b\n")
+    r = check(run, out)
+    assert r.returncode == 1 and "not a mapping" in r.stdout
+
+
+def _set(values, path, value):
+    cur = values
+    *parents, last = path.split(".")
+    for part in parents:
+        cur = cur[part]
+    cur[last] = value
+    return values
+
+
+@pytest.mark.parametrize("path,value,why", [
+    ("envoy.enabled", True, "envoy.enabled"),
+    ("kubeProxyReplacement", "false", "kubeProxyReplacement"),
+    ("image.repository", "quay.io/cilium/cilium", "not from the cluster registry"),
+    ("operator.image.override", "quay.io/cilium/operator-generic:v1", "not from the cluster registry"),
+    ("hubble.relay.image.repository", "quay.io/cilium/hubble-relay", "not from the cluster registry"),
+    ("encryption.type", "ipsec", "encryption.type"),
+])
+def test_cilium_pass_flags_wrong_values(run, out, path, value, why):
+    write_cilium(out, _set(cilium_values(), path, value))
+    r = check(run, out, EXPECT_CILIUM="1")
+    assert r.returncode == 1
+    assert why in r.stdout, r.stdout
+
+
+def test_cilium_pass_flags_keys_the_builder_does_not_check(run, out):
+    values = cilium_values()
+    values["newOption"] = {"enabled": True}
+    del values["bandwidthManager"]
+    write_cilium(out, values)
+    r = check(run, out, EXPECT_CILIUM="1")
+    assert r.returncode == 1
+    assert "out of step" in r.stdout and "newOption.enabled" in r.stdout and "bandwidthManager.enabled" in r.stdout
+
+
+def test_cilium_pass_needs_the_objects_and_no_kube_proxy(run, out):
+    write_cilium(out, cilium_values(), init="kind: InitConfiguration\n---\nkind: KubeProxyConfiguration\n",
+                 resources="kind: CiliumLoadBalancerIPPool\nmetadata: {name: a}\n")
+    r = check(run, out, EXPECT_CILIUM="1")
+    assert r.returncode == 1
+    for want in ("no CiliumClusterwideNetworkPolicy", "no CiliumL2AnnouncementPolicy", "1 LoadBalancer pools", "must skip kube-proxy"):
+        assert want in r.stdout, r.stdout

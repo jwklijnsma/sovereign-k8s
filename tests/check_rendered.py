@@ -23,6 +23,11 @@ for path in sorted(glob.glob(os.path.join(out, "*"))):
                     raise ValueError(f"keepalived.conf lacks {want}")
             if text.count("{") != text.count("}"):
                 raise ValueError("keepalived.conf: unbalanced braces")
+        elif name == "addons_templates_cilium_values.yaml":
+            # Helm values, not Kubernetes objects (empty unless cni.plugin is cilium).
+            vals = yaml.safe_load(text)
+            if vals is not None and not isinstance(vals, dict):
+                raise ValueError("Cilium values are not a mapping")
         elif name.endswith(".toml"):
             tomllib.loads(text)
         elif name.endswith((".yaml", ".yml")):
@@ -77,6 +82,74 @@ if os.path.exists(calico_cfg) and os.environ.get("EXPECT_CALICO"):
         bad += 1
         print("FAIL kubeadm: eBPF dataplane must skip kube-proxy")
     print("calico checks done")
+# Cross-checks for the Cilium render pass.
+cilium_values = os.path.join(out, "addons_templates_cilium_values.yaml")
+if os.path.exists(cilium_values) and os.environ.get("EXPECT_CILIUM"):
+
+    def key_paths(d, prefix=""):
+        """Every key path of a nested mapping (lists and scalars are leaves)."""
+        paths = set()
+        for k, v in d.items():
+            if isinstance(v, dict) and v:
+                paths |= key_paths(v, f"{prefix}{k}.")
+            else:
+                paths.add(f"{prefix}{k}")
+        return paths
+
+    with open(cilium_values) as f:
+        vals = yaml.safe_load(f.read()) or {}
+    registry = vals.get("image", {}).get("repository", "").split("/")[0]
+    wants = {
+        "kubeProxyReplacement": "true", "routingMode": "native", "l7Proxy": False,
+        "ipv4NativeRoutingCIDR": "10.244.0.0/16", "policyEnforcementMode": "always",
+    }
+    for k, want in wants.items():
+        if vals.get(k) != want:
+            bad += 1
+            print(f"FAIL cilium values: {k} = {vals.get(k)!r}, want {want!r}")
+    nested = {
+        "envoy.enabled": False, "encryption.enabled": True, "encryption.type": "wireguard",
+        "hubble.relay.enabled": True, "hubble.tls.enabled": True, "ipam.mode": "cluster-pool",
+        "bgpControlPlane.enabled": True, "operator.replicas": 3, "socketLB.enabled": True,
+    }
+    for path, want in nested.items():
+        cur = vals
+        for part in path.split("."):
+            cur = cur.get(part) if isinstance(cur, dict) else None
+        if cur != want:
+            bad += 1
+            print(f"FAIL cilium values: {path} = {cur!r}, want {want!r}")
+    images = [vals.get("image", {}).get("repository", ""), vals.get("operator", {}).get("image", {}).get("override", ""),
+              vals.get("hubble", {}).get("relay", {}).get("image", {}).get("repository", "")]
+    if not registry or not all(i.startswith(registry + "/cilium/") for i in images):
+        bad += 1
+        print(f"FAIL cilium values: images not from the cluster registry: {images}")
+    # The builder renders the chart with bundle/cilium-values-check.yaml: it
+    # must set exactly the keys the installer sets.
+    check_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bundle", "cilium-values-check.yaml")
+    if os.path.exists(check_file):
+        with open(check_file) as f:
+            want_keys = key_paths(yaml.safe_load(f.read()))
+        got_keys = key_paths(vals)
+        if got_keys != want_keys:
+            bad += 1
+            print(f"FAIL bundle/cilium-values-check.yaml is out of step with the installer: "
+                  f"missing {sorted(got_keys - want_keys)}, stale {sorted(want_keys - got_keys)}")
+    with open(os.path.join(out, "addons_templates_cilium_resources.yaml")) as f:
+        rkinds = [d["kind"] for d in yaml.safe_load_all(f.read()) if d]
+    for want in ("CiliumLoadBalancerIPPool", "CiliumClusterwideNetworkPolicy", "CiliumL2AnnouncementPolicy"):
+        if want not in rkinds:
+            bad += 1
+            print(f"FAIL cilium resources: no {want}")
+    if rkinds.count("CiliumLoadBalancerIPPool") != 2:
+        bad += 1
+        print(f"FAIL cilium resources: {rkinds.count('CiliumLoadBalancerIPPool')} LoadBalancer pools, want 2")
+    with open(os.path.join(out, "kubeadm_templates_kubeadm-init.yaml")) as f:
+        init = f.read()
+    if "addon/kube-proxy" not in init or "KubeProxyConfiguration" in init:
+        bad += 1
+        print("FAIL kubeadm: Cilium's kube-proxy replacement must skip kube-proxy")
+    print("cilium checks done")
 # Machine list: VM or LXC per machine (guest.type / guest.roles).
 machines_file = os.path.join(out, "machines.json")
 if os.path.exists(machines_file):

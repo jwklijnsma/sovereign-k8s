@@ -26,7 +26,7 @@ guest:
 | Overhead | A kernel, firmware and page cache per node: plan ≈ 1 GiB RAM and some CPU per node on top of the workloads. | Close to nothing: memory and CPU go to the pods. A 3 + 2 cluster fits in a fraction of the RAM. |
 | Start time | Tens of seconds per node. | A few seconds per node. |
 | Disk | Debian cloud image per node. | Minimal Debian root filesystem per node (a few hundred MB). |
-| Pod network | kube-router, Calico with every dataplane. | kube-router, Calico with `iptables` or `nftables`. **Not Calico eBPF** (its programs go into the shared kernel). |
+| Pod network | kube-router, Calico with every dataplane, Cilium. | kube-router, Calico with `iptables` or `nftables`. **Not Calico eBPF and not Cilium** (their programs go into the shared kernel). |
 | Live migration | Yes (shared storage). | No: containers move with a restart. |
 | Autoscaled workers | VMs. | VMs too — see below. |
 | Good for | Production, anything shared, anything that runs code you don't fully trust. | Labs, CI, a homelab, small hosts; clusters where everyone with access to the pods is also trusted with the Proxmox host. |
