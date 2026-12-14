@@ -185,8 +185,19 @@ pull = text("roles/registry/files/sk8s-registry-pull.sh")
 check(0 < pull.find("openssl dgst -sha384 -verify") < pull.find('"$import"') and "sha256sum --quiet --strict -c" in pull,
       "SEC-030: the registry pull must verify the signature and checksums before importing")
 state_task = text("roles/addons/tasks/updater.yml")
+check("inventory_file" not in state_task,
+      "SEC-030: inventory_file is empty for hosts added at runtime; use ansible_inventory_sources")
 check("--exclude=./ssh" in state_task, "SEC-030: the installer state given to the cluster must not contain the SSH key")
 check("--proto \"=https\"" in text("bundle/push.sh"), "SEC-030: bundle/push.sh must only push over HTTPS")
+
+# local-path-provisioner runs its helper pods with the service account named
+# by SERVICE_ACCOUNT_NAME (default "local-path-provisioner-service-account");
+# it must be the one that exists, or no PVC is ever provisioned.
+lp = next(d for d in load("addons_templates_25-local-path.yaml") if d.get("kind") == "Deployment")
+lps = lp["spec"]["template"]["spec"]
+lpenv = {e["name"]: e.get("value") for e in lps["containers"][0].get("env", [])}
+check(lpenv.get("SERVICE_ACCOUNT_NAME") == lps["serviceAccountName"],
+      "local-path-provisioner: SERVICE_ACCOUNT_NAME must name its own service account")
 
 if fails:
     print("\n".join("FAIL " + f for f in fails))
