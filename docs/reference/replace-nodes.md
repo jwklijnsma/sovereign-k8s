@@ -21,18 +21,50 @@ system you make a new template and then replace the nodes, one at a time:
 
 ## Which operating system
 
-The bundle decides. `bundle/versions.env` on the builder holds the Debian
-release (`DEBIAN_SUITE`, `DEBIAN_VERSION`, `OS_IMAGE_URL`): node packages, the
-cloud image and the LXC root filesystem are all of that release.
+A bundle carries one or more node operating systems; `./sk8s.sh bundle-info`
+lists them. The builder decides which, with `NODE_OS` in
+`bundle/versions.env` (the first one is the default):
+
+```bash
+NODE_OS="debian-13 ubuntu-24.04"     # known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04
+```
+
+Each one brings its own node packages, VM image and LXC root filesystem
+(about 0.6 GB per extra one). Debian comes from the Debian mirror in
+`versions.env`, Ubuntu from `UBUNTU_MIRROR` (an EU mirror) and Canonical's
+cloud images; an Ubuntu node OS needs the `ubuntu-keyring` package on the
+builder. Kubernetes, containerd and the other node binaries are the same
+EU-built ones on every operating system.
+
+!!! warning "Ubuntu and Debian 12 nodes are new"
+    Only Debian 13 nodes have run. The build steps for Debian 12 and Ubuntu
+    24.04 / 26.04 and the installer's handling of them are written and
+    covered by tests of the logic, but no bundle with them has been built and
+    no such node has booted yet. Expect to fix things on the first try, and
+    try it on a test cluster.
+
+Which one the nodes get, in this order:
+
+1. a choice made in the console or with `./sk8s.sh node-os ID` (kept in the
+   installer state; `./sk8s.sh node-os reset` drops it),
+2. `node_os` in `cluster.yml`,
+3. the bundle's default.
 
 | From | To | How |
 | --- | --- | --- |
-| Debian 12 | Debian 13 | bundle built with `DEBIAN_SUITE=trixie` (the default), then the two commands above |
-| any | the same release, newer packages | a newer bundle, then the two commands above |
-| Debian | Ubuntu 24.04 / 26.04 | not possible yet: the bundle only builds Debian nodes |
+| Debian 12 | Debian 13 | a bundle with `debian-13`, new template, replace the nodes |
+| Debian | Ubuntu 24.04 / 26.04 | a bundle with that Ubuntu, choose it, new template, replace the nodes |
+| any | the same release, newer packages | a newer bundle, new template, replace the nodes |
 
-Replacing the nodes is the part that Ubuntu needs as well; the Ubuntu node
-build in the bundle is a separate change.
+```bash
+./sk8s.sh node-os                   # what the bundle carries, * = chosen
+./sk8s.sh node-os ubuntu-24.04      # choose
+./sk8s.sh rebuild-template
+./sk8s.sh replace-nodes all
+```
+
+A cluster may run mixed for as long as the replacement takes; *Compute →
+Nodes* shows the operating system per node. Nothing is ever changed in place.
 
 ## Two ways
 
@@ -75,9 +107,14 @@ the release the bundle was built from.
 
 ## A new template from the console
 
+![Build a new node template](../assets/console-node-template.png)
+
 *Cluster Settings → Node template → Build new template*. The agent builds the
 template from its bundle (5 to 15 minutes); running nodes are not touched.
-New NodePool machines use it at once, existing nodes when they are replaced.
+When the bundle on the installer host carries more than one operating
+system, the dialog lets you choose; the agent refuses one its bundle does not
+have. New NodePool machines use the template at once, existing nodes when
+they are replaced.
 
 ## Replacing nodes from the console
 

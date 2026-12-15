@@ -8,7 +8,7 @@ import { k8s, mergePatch } from "../api";
 import { useLoad } from "../hooks";
 import { cond } from "../resources";
 import { useApp } from "../state";
-import { age, machineAgentView, updateView, uploadBundle } from "../util";
+import { age, machineAgentView, nodeOSName, updateView, uploadBundle } from "../util";
 import { AGENT_CM, AgentHint, RebuildTemplateModal, UpdateClusterModal } from "../components/Modals";
 import { go } from "../router";
 import { DataTable } from "../components/DataTable";
@@ -113,13 +113,14 @@ function TemplateCard({ cv }: { cv: any }) {
   const behind = a.agent === "ok" && !!a.bundle && !!running && a.bundle !== running;
   return (
     <Card><CardHeader actions={{ actions: me?.isClusterAdmin
-      ? <Button variant="secondary" isDisabled={a.agent !== "ok" || behind || t.state === "Running" || waiting} onClick={() => modal(<RebuildTemplateModal onDone={reload} />)}>Build new template</Button> : undefined }}>
+      ? <Button variant="secondary" isDisabled={a.agent !== "ok" || behind || t.state === "Running" || waiting} onClick={() => modal(<RebuildTemplateModal agent={a} onDone={reload} />)}>Build new template</Button> : undefined }}>
       <CardTitle>Node template</CardTitle></CardHeader><CardBody>
       <DescriptionList isHorizontal isCompact>
         <Row t="Agent on the installer host">{a.agent === "ok" ? <StatusLabel status="Ready" /> : a.agent === "stale" ? <>Not reporting for {age(a.heartbeat)}</> : "Not running"}</Row>
         <Row t="Bundle there">{a.bundle}</Row>
+        <Row t="Node operating system">{a.nodeOS && <>{nodeOSName(a, a.nodeOS)}{a.available.length > 1 && <span className="sk8s-muted"> ({a.available.length} in the bundle)</span>}</>}</Row>
         <Row t="Template">{t.state === "Running" || waiting ? <><StatusLabel status="Progressing" /> <span className="sk8s-mono sk8s-small">{waiting ? "Waiting for the agent" : t.message}</span></>
-          : t.state === "Completed" ? <>Built from bundle <b>{t.bundle}</b>{t.completed && <> on {new Date(t.completed).toLocaleString()}</>}</>
+          : t.state === "Completed" ? <>Built from bundle <b>{t.bundle}</b>{t.os && <> with {nodeOSName(a, t.os)}</>}{t.completed && <> on {new Date(t.completed).toLocaleString()}</>}</>
           : t.state === "Failed" ? <StatusLabel status="Failed" /> : "Built when the cluster was installed"}</Row>
       </DescriptionList>
       {t.state === "Failed" && !waiting && <Alert isInline variant="danger" className="pf-v6-u-mt-md" title="The template was not built">{t.message}</Alert>}

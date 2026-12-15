@@ -44,6 +44,9 @@ Be precise when you explain this to others:
 - **The VM image** is Debian's official `genericcloud` image by default (`OS_IMAGE_URL`).
   Point it at an image you build yourself if you need that link covered too.
 - **Debian packages** come signed from an EU Debian mirror; they are built by Debian.
+- **Ubuntu nodes** (optional, `NODE_OS`): the packages come signed from an EU Ubuntu mirror
+  and the VM image from Canonical's cloud images; both are built by Canonical (United Kingdom).
+  The Kubernetes binaries and every container image are the EU-built ones on any node OS.
 
 !!! note "What the country field proves"
     `provenance.country` is what the builder declares (`SK8S_BUILD_COUNTRY`), and the signature proves
