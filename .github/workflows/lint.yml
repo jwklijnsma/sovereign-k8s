@@ -104,6 +104,10 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           RENDER_OUT="$RUNNER_TEMP/render-argocd" EXPECT_ARGOCD=1 ansible-playbook tests/render-templates.yml -e @tests/render-argocd.yml
+      - name: Render again with MetalLB (layer 2 and BGP pools, two peers, communities)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          RENDER_OUT="$RUNNER_TEMP/render-metallb" EXPECT_METALLB=1 ansible-playbook tests/render-templates.yml -e @tests/render-metallb.yml
       - name: Render again with LXC container nodes (and a VM registry)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
@@ -116,6 +120,7 @@ jobs:
           python3 tests/check_security.py "$RUNNER_TEMP/render-cilium"
           python3 tests/check_security.py "$RUNNER_TEMP/render-flux"
           python3 tests/check_security.py "$RUNNER_TEMP/render-argocd"
+          python3 tests/check_security.py "$RUNNER_TEMP/render-metallb"
           python3 tests/check_security.py "$RUNNER_TEMP/render-lxc" --lxc
       - name: Bundle signature round trip (sign, tamper, verify) and update agent
         run: |

@@ -27,6 +27,7 @@ console                      0.9.0     True        False         False      2d
 
 | ClusterOperator | What | Managed by |
 |---|---|---|
+| `loadbalancer` | MetalLB, with `metallb.enabled` | installer (health only) |
 | `gitops` | Flux or Argo CD, with `gitops.provider` | installer (health only) |
 | `network` | kube-router, Calico or Cilium | operator (kube-router); installer (Calico and Cilium, health only) |
 | `dns` | CoreDNS | kubeadm (health only) |

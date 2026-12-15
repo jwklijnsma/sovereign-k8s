@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+{% if sk8s_metallb | default(false) | bool %}
+# MetalLB's own manifest (from the bundle; native mode: ARP and BGP in Go, no
+# FRR), with images from the cluster registry.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - upstream.yaml
+images:
+{% for c in ['controller', 'speaker'] %}
+  - name: quay.io/metallb/{{ c }}
+    newName: {{ sk8s_registry }}/{{ sk8s_manifest.images['metallb-' ~ c].repo }}
+    newTag: "{{ sk8s_manifest.images['metallb-' ~ c].tag }}"
+{% endfor %}
+patches:
+{% for kind, name in [['Deployment', 'controller'], ['DaemonSet', 'speaker']] %}
+  - target: {group: apps, version: v1, kind: {{ kind }}, name: {{ name }}, namespace: metallb-system}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --log-level={{ metallb.log_level | default('info') }}
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+{% endfor %}
+{% else %}
+# metallb.enabled is false: not used.
+{% endif %}

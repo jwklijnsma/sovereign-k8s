@@ -36,6 +36,8 @@ const NAV: Record<Perspective, Group[]> = {
     { title: "Cilium", items: [["Cilium network policies", "/r/ciliumnetworkpolicies"], ["Clusterwide policies", "/r/ciliumclusterwidepolicies"],
       ["LoadBalancer IP pools", "/r/ciliumlbpools"], ["Cilium nodes", "/r/ciliumnodes"], ["BGP cluster configs", "/r/ciliumbgpclusterconfigs"],
       ["L2 announcement policies", "/r/ciliuml2policies"]] },
+    { title: "MetalLB", items: [["Address pools", "/r/metallbpools"], ["Layer 2 advertisements", "/r/metallbl2"],
+      ["BGP peers", "/r/metallbpeers"], ["BGP advertisements", "/r/metallbadvertisements"]] },
     { title: "GitOps", items: [["Git repositories", "/r/gitrepositories"], ["Kustomizations", "/r/kustomizations"],
       ["Helm repositories", "/r/helmrepositories"], ["Helm releases", "/r/helmreleases"], ["Applications", "/r/applications"],
       ["ApplicationSets", "/r/applicationsets"], ["Argo CD projects", "/r/appprojects"]] },

@@ -286,6 +286,54 @@ if os.path.exists(argo_kust) and os.environ.get("EXPECT_ARGOCD"):
         bad += 1
         print(f"FAIL payload-gitops: watches {watched}")
     print("argocd checks done")
+# Cross-checks for the MetalLB render pass.
+mlb_kust = os.path.join(out, "addons_templates_metallb_kustomization.yaml")
+if os.path.exists(mlb_kust) and os.environ.get("EXPECT_METALLB"):
+    with open(mlb_kust) as f:
+        kust = yaml.safe_load(f.read()) or {}
+    imgs = {i["name"]: i for i in kust.get("images", [])}
+    for c in ("controller", "speaker"):
+        img = imgs.get(f"quay.io/metallb/{c}")
+        if not img or not img["newName"].endswith(f":5000/metallb/{c}"):
+            bad += 1
+            print(f"FAIL metallb kustomization: {c} is not taken from the cluster registry: {img}")
+    with open(os.path.join(out, "addons_templates_metallb_metallb-config.yaml")) as f:
+        mdocs = [d for d in yaml.safe_load_all(f.read()) if d]
+    by = {}
+    for d in mdocs:
+        by.setdefault(d["kind"], {})[d["metadata"]["name"]] = d.get("spec", {})
+    pools = by.get("IPAddressPool", {})
+    if sorted(pools) != ["default", "dmz", "public"] or pools.get("public", {}).get("autoAssign") is not False:
+        bad += 1
+        print(f"FAIL metallb pools: {pools}")
+    l2 = by.get("L2Advertisement", {}).get("sk8s-layer2", {})
+    if l2.get("ipAddressPools") != ["default", "dmz"] or l2.get("interfaces") != ["ens18"] or not l2.get("nodeSelectors"):
+        bad += 1
+        print(f"FAIL metallb layer 2: {l2}")
+    adv = by.get("BGPAdvertisement", {})
+    if adv.get("sk8s-bgp", {}).get("ipAddressPools") != ["public", "dmz"] or "public-aggregate" not in adv:
+        bad += 1
+        print(f"FAIL metallb BGP advertisements: {adv}")
+    peers = by.get("BGPPeer", {})
+    r1, r2 = peers.get("router1", {}), peers.get("router2", {})
+    if not (r1.get("myASN") == 64512 and r1.get("peerASN") == 64512 and r1.get("passwordSecret") == {"name": "bgp-router1"}
+            and r2.get("peerASN") == 65001 and r2.get("peerPort") == 1179 and r2.get("ebgpMultiHop") is True and r2.get("nodeSelectors")):
+        bad += 1
+        print(f"FAIL metallb BGP peers: {peers}")
+    if "password" in json.dumps(peers).replace("passwordSecret", ""):
+        bad += 1
+        print("FAIL metallb BGP peers: a password in the rendered configuration (must be a Secret reference)")
+    comm = by.get("Community", {}).get("sk8s-communities", {}).get("communities", [])
+    if {c["name"]: c["value"] for c in comm} != {"no-export": "65535:65281", "internal": "64512:100"}:
+        bad += 1
+        print(f"FAIL metallb communities: {comm}")
+    with open(os.path.join(out, "addons_templates_payload.yaml")) as f:
+        lb = next((d for d in yaml.safe_load_all(f.read()) if d and d["metadata"]["name"] == "payload-loadbalancer"), None)
+    watched = sorted(w["kind"] + "/" + w["name"] for w in json.loads(lb["data"]["workloads.json"])) if lb else []
+    if watched != ["DaemonSet/speaker", "Deployment/controller"]:
+        bad += 1
+        print(f"FAIL payload-loadbalancer: watches {watched}")
+    print("metallb checks done")
 # Machine list: VM or LXC per machine (guest.type / guest.roles).
 machines_file = os.path.join(out, "machines.json")
 if os.path.exists(machines_file):

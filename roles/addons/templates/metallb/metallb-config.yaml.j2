@@ -1,0 +1,97 @@
+# {{ ansible_managed }}
+{% if sk8s_metallb | default(false) | bool %}
+{% set bgp = metallb.bgp | default({}) %}
+{% set l2 = metallb.layer2 | default({}) %}
+{% set adv = bgp.advertisement | default({}) %}
+# MetalLB configuration from cluster.yml (metallb): address pools, how they
+# are announced (layer 2, BGP), the BGP peers, and metallb.resources.
+{% for p in metallb.pools %}
+---
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: {{ p.name }}
+  namespace: metallb-system
+spec:
+  addresses: {{ p.addresses | to_json }}
+  autoAssign: {{ p.auto_assign | default(true) | bool | to_json }}
+  avoidBuggyIPs: {{ p.avoid_buggy_ips | default(false) | bool | to_json }}
+{% endfor %}
+{% if sk8s_metallb_l2_pools | length > 0 %}
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: sk8s-layer2
+  namespace: metallb-system
+spec:
+  ipAddressPools: {{ sk8s_metallb_l2_pools | to_json }}
+{% if l2.interfaces | default([]) | length > 0 %}
+  interfaces: {{ l2.interfaces | to_json }}
+{% endif %}
+{% if l2.node_selector | default({}) | length > 0 %}
+  nodeSelectors: [{matchLabels: {{ l2.node_selector | to_json }}}]
+{% endif %}
+{% endif %}
+{% for name, value in (bgp.communities | default({})).items() %}
+{% if loop.first %}
+---
+apiVersion: metallb.io/v1beta1
+kind: Community
+metadata:
+  name: sk8s-communities
+  namespace: metallb-system
+spec:
+  communities:
+{% endif %}
+    - {name: {{ name | to_json }}, value: {{ value | string | to_json }}}
+{% endfor %}
+{% for peer in bgp.peers | default([]) %}
+---
+apiVersion: metallb.io/v1beta2
+kind: BGPPeer
+metadata:
+  name: {{ peer.name }}
+  namespace: metallb-system
+spec:
+  myASN: {{ peer.my_asn | default(bgp.my_asn) | int }}
+  peerASN: {{ peer.asn | int }}
+  peerAddress: {{ peer.address | to_json }}
+  peerPort: {{ peer.port | default(179) | int }}
+  holdTime: {{ peer.hold_time | default('90s') | to_json }}
+  keepaliveTime: {{ peer.keepalive_time | default('30s') | to_json }}
+  ebgpMultiHop: {{ peer.ebgp_multihop | default(false) | bool | to_json }}
+{% if peer.password_secret | default('') %}
+  passwordSecret: {name: {{ peer.password_secret | to_json }}}
+{% endif %}
+{% if peer.source_address | default('') %}
+  sourceAddress: {{ peer.source_address | to_json }}
+{% endif %}
+{% if peer.node_selector | default({}) | length > 0 %}
+  nodeSelectors: [{matchLabels: {{ peer.node_selector | to_json }}}]
+{% endif %}
+{% endfor %}
+{% if sk8s_metallb_bgp_pools | length > 0 %}
+---
+apiVersion: metallb.io/v1beta1
+kind: BGPAdvertisement
+metadata:
+  name: sk8s-bgp
+  namespace: metallb-system
+spec:
+  ipAddressPools: {{ sk8s_metallb_bgp_pools | to_json }}
+  aggregationLength: {{ adv.aggregation_length | default(32) | int }}
+{% if adv.local_pref | default(0) | int > 0 %}
+  localPref: {{ adv.local_pref | int }}
+{% endif %}
+{% if adv.communities | default([]) | length > 0 %}
+  communities: {{ adv.communities | to_json }}
+{% endif %}
+{% endif %}
+{% for r in metallb.resources | default([]) %}
+---
+{{ r | to_nice_yaml(indent=2) }}
+{% endfor %}
+{% else %}
+# metallb.enabled is false: not used.
+{% endif %}

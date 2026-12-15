@@ -89,6 +89,10 @@ DATA = {
       cr("cilium.io/v2", "CiliumNetworkPolicy", "api-from-web", "shop", {"endpointSelector": {"matchLabels": {"app": "api"}}, "ingress": [{}], "egress": [{}, {}]}),
       cr("cilium.io/v2", "CiliumNetworkPolicy", "db-from-api", "shop", {"endpointSelector": {"matchLabels": {"app": "orders-db"}}, "ingress": [{}], "egressDeny": [{}]}),
       cr("cilium.io/v2", "CiliumNetworkPolicy", "wiki-dns-only", "intranet", {"endpointSelector": {"matchLabels": {"app": "wiki"}}, "egress": [{}]})],
+  "/apis/metallb.io/v1beta1/ipaddresspools": [
+      cr("metallb.io/v1beta1", "IPAddressPool", "default", "metallb-system", {"addresses": ["192.168.1.192/27"], "autoAssign": True}, {"assignedIPv4": 5, "availableIPv4": 27}),
+      cr("metallb.io/v1beta1", "IPAddressPool", "public", "metallb-system", {"addresses": ["192.168.50.0/24", "192.168.51.10-192.168.51.20"], "autoAssign": False}, {"assignedIPv4": 12, "availableIPv4": 255}),
+      cr("metallb.io/v1beta1", "IPAddressPool", "dmz", "metallb-system", {"addresses": ["192.168.1.230-192.168.1.239"], "autoAssign": True}, {"assignedIPv4": 2, "availableIPv4": 8})],
   "/apis/source.toolkit.fluxcd.io/v1/gitrepositories": [
       cr("source.toolkit.fluxcd.io/v1", "GitRepository", "cluster", "flux-system", {"url": "ssh://git@git.example.eu/platform/cluster.git", "ref": {"branch": "main"}, "interval": "5m"}, dict(ready, artifact={"revision": "main@sha1:4c1e9a7"})),
       cr("source.toolkit.fluxcd.io/v1", "GitRepository", "shop", "shop", {"url": "https://git.example.eu/shop/deploy.git", "ref": {"tag": "v1.4.2"}, "interval": "5m"}, dict(ready, artifact={"revision": "v1.4.2@sha1:9b2d3f0"})),

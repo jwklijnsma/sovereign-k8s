@@ -28,6 +28,7 @@ nav = [
     { "Pod network (kube-router / Calico / Cilium)" = "configuration/networking.md" },
     { "GitOps (Flux / Argo CD)" = "configuration/gitops.md" },
     { "HA addresses (keepalived / kube-vip)" = "configuration/ha.md" },
+    { "LoadBalancer addresses (MetalLB)" = "configuration/loadbalancer.md" },
     { "Router protection" = "configuration/router.md" },
     { "Identity and login" = "configuration/identity.md" },
   ] },

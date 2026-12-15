@@ -1,0 +1,29 @@
+---
+# Extra vars for the MetalLB render pass: one pool on layer 2, one announced
+# with BGP to two routers (with a password Secret and communities), one both.
+metallb:
+  enabled: true
+  pools:
+    - {name: default, addresses: [192.168.1.192/27], protocols: [layer2], auto_assign: true, avoid_buggy_ips: true}
+    - {name: public, addresses: ["192.168.50.0/24", "192.168.51.10-192.168.51.20"], protocols: [bgp], auto_assign: false}
+    - {name: dmz, addresses: [192.168.1.230-192.168.1.239], protocols: [layer2, bgp]}
+  layer2:
+    interfaces: [ens18]
+    node_selector: {sk8s.io/ingress: ""}
+  bgp:
+    my_asn: 64512
+    peers:
+      - {name: router1, address: 192.168.1.1, asn: 64512, password_secret: bgp-router1}
+      - {name: router2, address: 192.168.1.2, asn: 65001, port: 1179, hold_time: 30s, keepalive_time: 10s, ebgp_multihop: true,
+         node_selector: {node-role.kubernetes.io/worker: ""}}
+    communities: {no-export: "65535:65281", internal: "64512:100"}
+    advertisement:
+      aggregation_length: 32
+      local_pref: 0
+      communities: [internal]
+  log_level: debug
+  resources:
+    - apiVersion: metallb.io/v1beta1
+      kind: BGPAdvertisement
+      metadata: {name: public-aggregate, namespace: metallb-system}
+      spec: {ipAddressPools: [public], aggregationLength: 24, communities: [no-export]}

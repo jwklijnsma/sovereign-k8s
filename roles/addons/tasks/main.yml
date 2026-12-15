@@ -111,6 +111,10 @@
   retries: 5
   delay: 10
 
+- name: LoadBalancer addresses with MetalLB
+  ansible.builtin.include_tasks: metallb.yml
+  when: sk8s_metallb | bool
+
 - name: GitOps with Flux
   ansible.builtin.include_tasks: flux.yml
   when: sk8s_flux | bool

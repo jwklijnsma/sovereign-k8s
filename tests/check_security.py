@@ -267,7 +267,17 @@ if _cv:
     check(_h.get("relay", {}).get("enabled") or _h.get("listenAddress") == "", "SEC-034: Hubble listens on the node network without a relay")
     check(_cv.get("envoy", {}).get("enabled") is False and _h.get("ui", {}).get("enabled") is False, "SEC-034: Envoy or Hubble UI enabled without an EU-built image")
 
+# SK8S-SEC-039 MetalLB: images from the cluster registry, BGP passwords only as Secret references.
+_mf = os.path.join(out, "addons_templates_metallb_kustomization.yaml")
+_mk = (load("addons_templates_metallb_kustomization.yaml") or [None])[0] if os.path.exists(_mf) else None
+if _mk:
+    check(all(":5000/" in i.get("newName", "") for i in _mk.get("images", [])) and len(_mk.get("images", [])) == 2,
+          "SEC-039: a MetalLB image does not come from the cluster registry")
+    for _d in load("addons_templates_metallb_metallb-config.yaml"):
+        if _d["kind"] == "BGPPeer":
+            check("password" not in _d.get("spec", {}), f"SEC-039: BGP peer {_d['metadata']['name']} has its password in the configuration (A.5.17)")
+
 if fails:
     print("\n".join("FAIL " + f for f in fails))
     sys.exit(1)
-print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, in-cluster updates, router limits, GitOps and Cilium when rendered, CI pins)")
+print("ok   security baseline holds (admission, API server, registry, Proxmox, LXC gate, SSH, bundle import, workloads, in-cluster updates, router limits, GitOps, Cilium and MetalLB when rendered, CI pins)")

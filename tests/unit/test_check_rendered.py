@@ -334,3 +334,53 @@ def test_router_protection_flags_a_broken_chain(run, out, args, middlewares, why
     r = check(run, out)
     assert r.returncode == 1
     assert why in r.stdout, r.stdout
+
+
+# ---- MetalLB render pass (EXPECT_METALLB) -------------------------------------
+def write_metallb(out, registry="registry.lab.example.eu:5000", l2_pools=("default", "dmz"), password=None, peer_port=1179, watched=("controller", "speaker"), auto_public=False):
+    import yaml
+
+    def dump(name, docs):
+        (out / name).write_text(yaml.safe_dump_all(docs))
+
+    dump("addons_templates_metallb_kustomization.yaml", [{"kind": "Kustomization", "resources": ["upstream.yaml"], "images": [
+        {"name": f"quay.io/metallb/{c}", "newName": f"{registry}/metallb/{c}", "newTag": "v1"} for c in ("controller", "speaker")]}])
+    r1 = {"myASN": 64512, "peerASN": 64512, "peerAddress": "192.168.1.1", "passwordSecret": {"name": "bgp-router1"}}
+    if password:
+        r1["password"] = password
+    def obj(kind, name, spec):
+        return {"kind": kind, "metadata": {"name": name}, "spec": spec}
+    dump("addons_templates_metallb_metallb-config.yaml", [
+        obj("IPAddressPool", "default", {"addresses": ["192.168.1.192/27"]}), obj("IPAddressPool", "dmz", {"addresses": ["192.168.1.230-192.168.1.239"]}),
+        obj("IPAddressPool", "public", {"addresses": ["192.168.50.0/24"], "autoAssign": auto_public}),
+        obj("L2Advertisement", "sk8s-layer2", {"ipAddressPools": list(l2_pools), "interfaces": ["ens18"], "nodeSelectors": [{"matchLabels": {"a": "b"}}]}),
+        obj("BGPAdvertisement", "sk8s-bgp", {"ipAddressPools": ["public", "dmz"]}), obj("BGPAdvertisement", "public-aggregate", {"ipAddressPools": ["public"]}),
+        obj("BGPPeer", "router1", r1),
+        obj("BGPPeer", "router2", {"myASN": 64512, "peerASN": 65001, "peerPort": peer_port, "ebgpMultiHop": True, "nodeSelectors": [{"matchLabels": {"a": "b"}}]}),
+        obj("Community", "sk8s-communities", {"communities": [{"name": "no-export", "value": "65535:65281"}, {"name": "internal", "value": "64512:100"}]})])
+    kinds = {"controller": "Deployment", "speaker": "DaemonSet"}
+    refs = [{"kind": kinds[n], "name": n} for n in watched]
+    dump("addons_templates_payload.yaml", [{"kind": "ConfigMap", "metadata": {"name": "payload-loadbalancer"},
+                                            "data": {"apply": "false", "workloads.json": json.dumps(refs)}}])
+
+
+def test_metallb_pass_accepts_a_good_render(run, out):
+    write_metallb(out)
+    r = check(run, out, EXPECT_METALLB="1")
+    assert r.returncode == 0, r.stdout
+    assert "metallb checks done" in r.stdout
+
+
+@pytest.mark.parametrize("kwargs,why", [
+    ({"registry": "quay.io"}, "not taken from the cluster registry"),
+    ({"l2_pools": ("default",)}, "FAIL metallb layer 2"),
+    ({"password": "hunter2"}, "a password in the rendered configuration"),
+    ({"peer_port": 179}, "FAIL metallb BGP peers"),
+    ({"watched": ("controller",)}, "FAIL payload-loadbalancer"),
+    ({"auto_public": True}, "FAIL metallb pools"),
+])
+def test_metallb_pass_flags_a_wrong_render(run, out, kwargs, why):
+    write_metallb(out, **kwargs)
+    r = check(run, out, EXPECT_METALLB="1")
+    assert r.returncode == 1
+    assert why in r.stdout, r.stdout

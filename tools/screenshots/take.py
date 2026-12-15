@@ -21,6 +21,7 @@ SHOTS = [
     ("console-calico", "/r/ippools", "light"),
     ("console-cilium", "/r/ciliumlbpools", "light"),
     ("console-gitops", "/r/kustomizations", "light"),
+    ("console-metallb", "/r/metallbpools", "light"),
 ]
 
 with sync_playwright() as p:

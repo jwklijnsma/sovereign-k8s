@@ -104,3 +104,8 @@ sk8s_router_headers: "{{ (sk8s_router_protection.enabled | bool) and (sk8s_route
 sk8s_router_chain: >-
   {{ (['sk8s-headers'] if sk8s_router_headers | bool else [])
      + (['sk8s-open-requests', 'sk8s-rate-limit'] if sk8s_router_limits | bool else []) }}
+
+# MetalLB (metallb in cluster.yml; absent in cluster.yml files from before it existed).
+sk8s_metallb: "{{ (metallb | default({})).enabled | default(false) | bool }}"
+sk8s_metallb_l2_pools: "{{ (metallb | default({})).pools | default([]) | selectattr('protocols', 'defined') | selectattr('protocols', 'contains', 'layer2') | map(attribute='name') | list }}"
+sk8s_metallb_bgp_pools: "{{ (metallb | default({})).pools | default([]) | selectattr('protocols', 'defined') | selectattr('protocols', 'contains', 'bgp') | map(attribute='name') | list }}"
