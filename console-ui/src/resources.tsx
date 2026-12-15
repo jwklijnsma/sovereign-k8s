@@ -7,7 +7,7 @@ import { nodeRoles, nodeStatus, podStatus, ready, restarts, subjectList } from "
 export type Column = { title: string; cell: (o: any) => ReactNode; sort?: (o: any) => string | number };
 export type Res = {
   key: string; title: string; kind: string; g?: string; v: string; plural: string;
-  ns?: boolean; scale?: boolean; calico?: boolean; cilium?: boolean; gitops?: boolean; abbr: string; cols: Column[];
+  ns?: boolean; scale?: boolean; calico?: boolean; cilium?: boolean; gitops?: boolean; metallb?: boolean; abbr: string; cols: Column[];
 };
 
 export const cond = (o: any, type: string): string => (o?.status?.conditions || []).find((c: any) => c.type === type)?.status || "Unknown";
@@ -18,6 +18,12 @@ const labels = (m?: Record<string, string>) =>
     <LabelGroup numLabels={3}>{Object.entries(m).map(([k, v]) => <Label key={k} isCompact variant="outline">{v ? `${k}=${v}` : k}</Label>)}</LabelGroup>
   ) : "-";
 const lines = (xs: string[]) => (xs.length ? xs.map((x) => <div key={x}>{x}</div>) : "-");
+// "AS 64512 → 65001 (eBGP)" for a MetalLB peer.
+export const bgpSession = (o: any): string => {
+  const mine = o?.spec?.myASN, peer = o?.spec?.peerASN;
+  if (!mine || !peer) return "-";
+  return `AS ${mine} → ${peer} (${mine === peer ? "iBGP" : "eBGP"})`;
+};
 // The Ready condition of a Flux object, as a status the labels know.
 export const fluxReady = (o: any): string => {
   if (o?.spec?.suspend) return "Suspended";
@@ -155,6 +161,20 @@ const defs: Omit<Res, "key">[] = [
   { title: "L2 announcement policies", kind: "CiliumL2AnnouncementPolicy", g: "cilium.io", v: "v2alpha1", plural: "ciliuml2announcementpolicies", cilium: true, abbr: "L2", cols: [
     { title: "Announces", cell: (o) => [o.spec?.loadBalancerIPs && "LoadBalancer IPs", o.spec?.externalIPs && "External IPs"].filter(Boolean).join(", ") || "-" },
     { title: "Interfaces", cell: (o) => (o.spec?.interfaces || []).join(", ") || "all" }] },
+  { title: "Address pools", kind: "IPAddressPool", g: "metallb.io", v: "v1beta1", plural: "ipaddresspools", ns: true, metallb: true, abbr: "LB", cols: [
+    { title: "Addresses", cell: (o) => mono((o.spec?.addresses || []).join(", ")) },
+    { title: "Auto assign", cell: (o) => (o.spec?.autoAssign === false ? "No" : "Yes") },
+    { title: "In use", cell: (o) => (o.status ? `${(o.status.assignedIPv4 ?? 0) + (o.status.assignedIPv6 ?? 0)} of ${(o.status.assignedIPv4 ?? 0) + (o.status.assignedIPv6 ?? 0) + (o.status.availableIPv4 ?? 0) + (o.status.availableIPv6 ?? 0)}` : "") }] },
+  { title: "Layer 2 advertisements", kind: "L2Advertisement", g: "metallb.io", v: "v1beta1", plural: "l2advertisements", ns: true, metallb: true, abbr: "L2", cols: [
+    { title: "Pools", cell: (o) => (o.spec?.ipAddressPools || []).join(", ") || "all" },
+    { title: "Interfaces", cell: (o) => (o.spec?.interfaces || []).join(", ") || "all" }] },
+  { title: "BGP peers", kind: "BGPPeer", g: "metallb.io", v: "v1beta2", plural: "bgppeers", ns: true, metallb: true, abbr: "BGP", cols: [
+    { title: "Peer", cell: (o) => mono(`${o.spec?.peerAddress ?? ""}${o.spec?.peerPort && o.spec.peerPort !== 179 ? `:${o.spec.peerPort}` : ""}`) },
+    { title: "AS", cell: (o) => bgpSession(o) }, { title: "Hold time", cell: (o) => o.spec?.holdTime || "" }] },
+  { title: "BGP advertisements", kind: "BGPAdvertisement", g: "metallb.io", v: "v1beta1", plural: "bgpadvertisements", ns: true, metallb: true, abbr: "ADV", cols: [
+    { title: "Pools", cell: (o) => (o.spec?.ipAddressPools || []).join(", ") || "all" },
+    { title: "Aggregation", cell: (o) => `/${o.spec?.aggregationLength ?? 32}` },
+    { title: "Communities", cell: (o) => (o.spec?.communities || []).join(", ") || "-" }] },
   { title: "Git repositories", kind: "GitRepository", g: "source.toolkit.fluxcd.io", v: "v1", plural: "gitrepositories", ns: true, gitops: true, abbr: "GIT", cols: [
     { title: "URL", cell: (o) => mono(o.spec?.url || "") },
     { title: "Ref", cell: (o) => o.spec?.ref?.branch || o.spec?.ref?.tag || o.spec?.ref?.semver || o.spec?.ref?.commit || "" },
@@ -202,7 +222,7 @@ const keys = ["pods", "deployments", "statefulsets", "daemonsets", "jobs", "cron
   "storageclasses", "configmaps", "secrets", "nodes", "nodepools", "rolebindings", "clusterrolebindings", "roles", "clusterroles", "serviceaccounts",
   "resourcequotas", "limitranges", "crds", "ippools", "globalnetworkpolicies", "calicopolicies", "globalnetworksets", "hostendpoints", "bgppeers",
   "bgpconfigurations", "felixconfigurations", "ciliumnetworkpolicies", "ciliumclusterwidepolicies", "ciliumlbpools", "ciliumnodes",
-  "ciliumbgpclusterconfigs", "ciliuml2policies", "gitrepositories", "kustomizations", "helmrepositories", "helmreleases", "applications", "applicationsets", "appprojects", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
+  "ciliumbgpclusterconfigs", "ciliuml2policies", "metallbpools", "metallbl2", "metallbpeers", "metallbadvertisements", "gitrepositories", "kustomizations", "helmrepositories", "helmreleases", "applications", "applicationsets", "appprojects", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",
   "packagemanifests", "events"];
 export const R: Record<string, Res> = Object.fromEntries(defs.map((d, i) => [keys[i], { ...d, key: keys[i] }]));
 

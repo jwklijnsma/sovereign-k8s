@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { R, argoHealth, argoSync, ciliumRules, fluxReady, listPath, objPath } from "./resources";
+import { R, argoHealth, argoSync, bgpSession, ciliumRules, fluxReady, listPath, objPath } from "./resources";
 
 describe("resource table", () => {
   it("gives every key its own definition", () => {
@@ -91,5 +91,29 @@ describe("GitOps (Argo CD) objects", () => {
     expect(argoHealth(app("Synced", "Progressing"))).toBe("Progressing");
     expect(argoHealth(app("Synced", "Suspended"))).toBe("Suspended");
     expect(argoHealth(undefined)).toBe("Unknown");
+  });
+});
+
+describe("MetalLB objects", () => {
+  it("lists pools, advertisements and peers", () => {
+    const mlb = Object.values(R).filter((r) => r.metallb);
+    expect(mlb.map((r) => r.kind).sort()).toEqual(["BGPAdvertisement", "BGPPeer", "IPAddressPool", "L2Advertisement"]);
+    expect(mlb.every((r) => r.g === "metallb.io" && r.ns && !r.cilium && !r.calico && !r.gitops)).toBe(true);
+    expect(listPath(R.metallbpools, "metallb-system")).toBe("/apis/metallb.io/v1beta1/namespaces/metallb-system/ipaddresspools");
+    expect(listPath(R.metallbpeers)).toBe("/apis/metallb.io/v1beta2/bgppeers");
+    expect(objPath(R.metallbl2, "metallb-system", "sk8s-layer2")).toBe("/apis/metallb.io/v1beta1/namespaces/metallb-system/l2advertisements/sk8s-layer2");
+  });
+
+  it("does not take the place of Calico's objects of the same kind", () => {
+    expect(R.bgppeers.g).toBe("crd.projectcalico.org");
+    expect(R.metallbpeers.g).toBe("metallb.io");
+    expect(new Set(Object.values(R).map((r) => r.key)).size).toBe(Object.keys(R).length);
+  });
+
+  it("names the kind of BGP session", () => {
+    expect(bgpSession({ spec: { myASN: 64512, peerASN: 64512 } })).toBe("AS 64512 → 64512 (iBGP)");
+    expect(bgpSession({ spec: { myASN: 64512, peerASN: 65001 } })).toBe("AS 64512 → 65001 (eBGP)");
+    expect(bgpSession({ spec: { peerASN: 65001 } })).toBe("-");
+    expect(bgpSession({})).toBe("-");
   });
 });

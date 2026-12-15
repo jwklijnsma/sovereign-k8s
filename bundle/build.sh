@@ -98,6 +98,7 @@ step_sources() {
   fetch helm https://github.com/helm/helm "$HELM_VERSION"
   fetch flux2 https://github.com/fluxcd/flux2 "$FLUX_VERSION"
   fetch argo-cd https://github.com/argoproj/argo-cd "$ARGOCD_VERSION"
+  fetch metallb https://github.com/metallb/metallb "$METALLB_VERSION"
   local kz
   kz=$(sed -nE 's/^KUSTOMIZE_VERSION=([0-9.]+)$/\1/p' "$SRC/argo-cd/hack/tool-versions.sh")
   [ -n "$kz" ] || die "cannot read KUSTOMIZE_VERSION from argo-cd/hack/tool-versions.sh"
@@ -221,6 +222,27 @@ build_flux() {
   got=$(sed -nE 's/^\s*-?\s*image:\s*"?([^"]+)"?\s*$/\1/p' "$OUT/manifests/flux/flux.yaml" | sort -u)
   [ "$want" = "$got" ] || die "Flux manifests: images are [$got], expected [$want]"
   cp "$SRC/flux2/LICENSE" "$FB/LICENSE"
+}
+
+# MetalLB: controller and speaker, two static Go binaries, with MetalLB's own
+# "native" manifest (layer 2 with ARP/NDP and BGP in Go; the FRR variants need
+# an FRR image and are not built).
+build_metallb() {
+  local M="$SRC/metallb" MB="$W/metallb" v=go.universe.tf/metallb/internal/version c
+  rm -rf "${MB:?}"
+  mkdir -p "$MB" "$OUT/manifests/metallb"
+  local l commit
+  commit=$(git -C "$M" rev-parse HEAD)
+  l="-s -w -buildid= -X $v.gitCommit=$commit -X $v.gitBranch=$METALLB_VERSION"
+  for c in controller speaker; do
+    (cd "$M" && CGO_ENABLED=0 go build -ldflags "$l" -o "$MB/$c" "./$c")
+  done
+  cp "$M/LICENSE" "$MB/LICENSE"
+  cp "$M/config/manifests/metallb-native.yaml" "$OUT/manifests/metallb/metallb-native.yaml"
+  local got
+  got=$(sed -nE 's/^\s*-?\s*image:\s*"?([^"]+)"?\s*$/\1/p' "$OUT/manifests/metallb/metallb-native.yaml" | sort -u | tr '\n' ' ')
+  [ "$got" = "quay.io/metallb/controller:$METALLB_VERSION quay.io/metallb/speaker:$METALLB_VERSION " ] \
+    || die "MetalLB $METALLB_VERSION uses other images than the installer replaces: $got"
 }
 
 # Argo CD: one Go binary for every component (argocd-server, repo-server,
@@ -364,6 +386,7 @@ step_binaries() {
   build_cilium "$B"
   build_flux "$B"
   build_argocd "$B"
+  build_metallb "$B"
   (cd "$SRC/cloudnative-pg" && CGO_ENABLED=0 go build -ldflags "$ld -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildVersion=${CNPG_VERSION#v} -X github.com/cloudnative-pg/cloudnative-pg/pkg/versions.buildCommit=$(git rev-parse --short HEAD)" \
      -o "$B/cnpg-manager" ./cmd/manager)
   (cd "$repo" && for c in sk8s-console sk8s-autoscaler sk8s-operator sk8s-updater; do go build -ldflags "$ld -X main.version=$SK8S_VERSION" -o "$B/$c" "./cmd/$c"; done)
@@ -526,6 +549,10 @@ step_images() {
   IMAGE_EXTRA='ENTRYPOINT ["/usr/bin/tini", "--", "kustomize-controller"]' \
   image flux-kustomize-controller fluxcd/kustomize-controller "$(flux_controller_version kustomize-controller)" base-flux 65534:65534 "" \
     "$FB/bin/kustomize-controller" "$FB/LICENSE:/licenses/LICENSE"
+  # MetalLB (the manifest starts both by their image entrypoint; the speaker runs as root with NET_RAW only)
+  local MB="$W/metallb"
+  image metallb-controller metallb/controller "$METALLB_VERSION" scratch 65534:65534 /usr/local/bin/controller "$MB/controller" "$MB/LICENSE:/LICENSE"
+  image metallb-speaker metallb/speaker "$METALLB_VERSION" scratch 0 /usr/local/bin/speaker "$MB/speaker" "$MB/LICENSE:/LICENSE"
   # Argo CD (same layout as upstream's image) and its cache
   local AB="$W/argocd"
   IMAGE_EXTRA=$'ENV USER=argocd HOME=/home/argocd GRPC_ENABLE_TXT_SERVICE_CONFIG=false\nWORKDIR /home/argocd\nENTRYPOINT ["/usr/bin/tini", "--"]' \

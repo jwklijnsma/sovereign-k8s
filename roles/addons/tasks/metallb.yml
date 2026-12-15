@@ -1,0 +1,53 @@
+---
+# MetalLB: its own manifest from the bundle (built on the EU builder from
+# source) + a kustomize overlay for the images, then the address pools,
+# advertisements and BGP peers from cluster.yml.
+- name: MetalLB directory
+  ansible.builtin.file:
+    path: "{{ sk8s_addons_dir }}/metallb"
+    state: directory
+    mode: "0700"
+
+- name: MetalLB's own manifest from the bundle
+  ansible.builtin.copy:
+    src: "{{ bundle_dir }}/manifests/metallb/metallb-native.yaml"
+    dest: "{{ sk8s_addons_dir }}/metallb/upstream.yaml"
+    mode: "0600"
+
+- name: Kustomization and configuration
+  ansible.builtin.template:
+    src: "metallb/{{ item }}.j2"
+    dest: "{{ sk8s_addons_dir }}/metallb/{{ item }}"
+    mode: "0600"
+  loop:
+    - kustomization.yaml
+    - metallb-config.yaml
+
+- name: Apply MetalLB (CRDs, RBAC, controller, speakers)
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -k {{ sk8s_addons_dir }}/metallb"
+  register: _metallb
+  changed_when: "'serverside-applied' in _metallb.stdout"
+
+- name: Wait for the MetalLB CRDs
+  ansible.builtin.command: >-
+    {{ sk8s_kubectl }} wait --for condition=established --timeout=120s
+    crd/ipaddresspools.metallb.io crd/l2advertisements.metallb.io
+    crd/bgpadvertisements.metallb.io crd/bgppeers.metallb.io crd/communities.metallb.io
+  changed_when: false
+
+- name: Wait for the MetalLB controller (it serves the webhook that checks the configuration)
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n metallb-system rollout status deployment/controller --timeout={{ rollout_timeout | default('20m') }}"
+  changed_when: false
+
+# The webhook answers a moment after the controller is ready.
+- name: Address pools, advertisements and BGP peers
+  ansible.builtin.command: "{{ sk8s_kubectl }} apply --server-side --force-conflicts -f {{ sk8s_addons_dir }}/metallb/metallb-config.yaml"
+  register: _metallbcfg
+  changed_when: "'serverside-applied' in _metallbcfg.stdout"
+  until: _metallbcfg.rc == 0
+  retries: 20
+  delay: 6
+
+- name: Wait for the MetalLB speakers
+  ansible.builtin.command: "{{ sk8s_kubectl }} -n metallb-system rollout status daemonset/speaker --timeout={{ rollout_timeout | default('20m') }}"
+  changed_when: false
