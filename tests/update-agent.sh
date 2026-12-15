@@ -23,8 +23,10 @@ case "\$a" in
   *"configmap sk8s-release"*) cat "$t/current" ;;
   *"desiredUpdate.version"*) cat "$t/want" ;;
   *"desiredUpdate.requestedTime"*) cat "$t/req" ;;
-  *"create configmap sk8s-update"*) printf '%s\n' "\$@" ;;
-  *"apply --server-side"*) cat > "$t/published" ;;
+  *"get deployment sk8s-updater"*) exit 1 ;;  # no in-cluster updater: the updates are this agent's
+  *"desiredTemplate"*|*"get nodereplacements"*) ;;  # nothing asked of the machines (tests/machine-agent.sh)
+  *"create configmap sk8s-update"*|*"create configmap sk8s-installer-agent"*) printf '%s\n' "\$@" ;;
+  *"apply --server-side"*) c=\$(cat); if grep -q sk8s-installer-agent <<< "\$c"; then echo "\$c" > "$t/published-agent"; else echo "\$c" > "$t/published"; fi ;;
   *"get secrets"*) ;;
   *) echo "unexpected kubectl \$a" >&2; exit 1 ;;
 esac

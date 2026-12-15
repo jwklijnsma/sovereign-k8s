@@ -48,6 +48,16 @@ spec:
                   properties:
                     version: {type: string, maxLength: 64, pattern: '^[0-9A-Za-z][0-9A-Za-z._+-]*$'}
                     requestedTime: {type: string, description: When it was asked for; asking again retries a failed update.}
+                desiredTemplate:
+                  type: object
+                  description: >-
+                    Ask for the node template to be built again from the bundle on the installer host (set by
+                    the console). The agent on the installer host (./sk8s.sh update-agent) runs it. New and
+                    replaced nodes come from the template.
+                  required: [requestedTime]
+                  properties:
+                    requestedTime: {type: string, maxLength: 40, description: When it was asked for; asking again builds again.}
+                    nodeOS: {type: string, maxLength: 32, pattern: '^[a-z0-9][a-z0-9.-]*$', description: 'Operating system of the template, one the bundle has (for example debian-13). Empty: keep the current one.'}
                 overrides:
                   type: array
                   description: Platform components the operator stops managing (like OpenShift CVO overrides).

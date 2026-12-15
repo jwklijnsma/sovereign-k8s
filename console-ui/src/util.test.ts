@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  age, applyTheme, asTheme, clean, isControlPlane, isDark, nodeRoles, replacePlan, replaceRequest, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
+  age, applyTheme, asTheme, clean, isControlPlane, isDark, machineAgentView, nodeRoles, replaceBatch, replacePlan, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
 } from "./util";
 
 describe("age", () => {
@@ -157,29 +157,67 @@ describe("theme", () => {
 
 describe("replacing nodes", () => {
   const node = (name: string, cp = false) => ({ metadata: { name, labels: cp ? { "node-role.kubernetes.io/control-plane": "" } : { "node-role.kubernetes.io/worker": "" } } });
+  const lab = [node("lab-worker-2"), node("lab-cp-2", true), node("lab-worker-1"), node("lab-cp-1", true), node("lab-cp-3", true)];
   it("tells control-plane nodes from workers", () => {
     expect(isControlPlane(node("lab-cp-1", true))).toBe(true);
     expect(isControlPlane(node("lab-worker-1"))).toBe(false);
     expect(isControlPlane({ metadata: { name: "bare" } })).toBe(false);
   });
-  it("plans workers in name order and keeps the control plane out", () => {
-    const plan = replacePlan([node("lab-worker-2"), node("lab-cp-2", true), node("lab-worker-1"), node("lab-cp-1", true)]);
+  it("plans workers first, then the control plane with its first node last", () => {
+    const plan = replacePlan(lab);
     expect(plan.workers).toEqual(["lab-worker-1", "lab-worker-2"]);
-    expect(plan.controlPlane).toEqual(["lab-cp-1", "lab-cp-2"]);
-    expect(replacePlan([])).toEqual({ workers: [], controlPlane: [] });
+    expect(plan.controlPlane).toEqual(["lab-cp-2", "lab-cp-3", "lab-cp-1"]);
+    expect(plan.kept).toEqual([]);
+    expect(replacePlan([])).toEqual({ workers: [], controlPlane: [], kept: [] });
   });
-  it("builds a NodeReplacement with a valid, sortable name", () => {
-    const r = replaceRequest("lab-worker-1", new Date("2026-12-01T10:02:03.456Z"));
-    expect(r).toEqual({ apiVersion: "sk8s.io/v1alpha1", kind: "NodeReplacement", metadata: { name: "lab-worker-1-20261201-100203" }, spec: { nodeName: "lab-worker-1" } });
-    expect(r.metadata.name).toMatch(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/);
-    // one click on "Replace nodes": same time, so the queue runs in name order
-    const t = new Date("2026-12-01T10:02:03Z");
-    expect([replaceRequest("lab-worker-2", t), replaceRequest("lab-worker-1", t)].map((x) => x.metadata.name).sort()[0]).toBe("lab-worker-1-20261201-100203");
+  it("keeps a control plane of fewer than three nodes", () => {
+    const plan = replacePlan([node("solo-cp-1", true), node("solo-worker-1")]);
+    expect(plan).toEqual({ workers: ["solo-worker-1"], controlPlane: [], kept: ["solo-cp-1"] });
+    expect(replacePlan([node("a", true), node("b", true)]).kept).toEqual(["a", "b"]);
+    // asking for the one control-plane node gives no request at all
+    const b = replaceBatch([node("solo-cp-1", true), node("solo-worker-1")], [node("solo-cp-1", true)]);
+    expect(b.requests).toEqual([]);
+    expect(b.kept).toEqual(["solo-cp-1"]);
+  });
+  it("names the requests so that their name order is the order to run them in", () => {
+    const b = replaceBatch(lab, lab, new Date("2026-12-01T10:02:03.456Z"));
+    const names = b.requests.map((r) => r.metadata.name);
+    expect(names).toEqual(["r20261201-100203-01-lab-worker-1", "r20261201-100203-02-lab-worker-2", "r20261201-100203-03-lab-cp-2",
+      "r20261201-100203-04-lab-cp-3", "r20261201-100203-05-lab-cp-1"]);
+    expect([...names].sort()).toEqual(names);
+    for (const n of names) expect(n).toMatch(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/);
+    expect(b.requests[0]).toEqual({ apiVersion: "sk8s.io/v1alpha1", kind: "NodeReplacement", metadata: { name: names[0] }, spec: { nodeName: "lab-worker-1" } });
+    // a later batch sorts after an earlier one
+    const later = replaceBatch(lab, lab, new Date("2026-12-01T10:02:04Z")).requests[0].metadata.name;
+    expect(later > names[4]).toBe(true);
+  });
+  it("replaces only what was picked, sized against the whole cluster", () => {
+    const b = replaceBatch(lab, [node("lab-cp-1", true)], new Date("2026-12-01T10:02:03Z"));
+    expect(b.requests.map((r) => r.spec.nodeName)).toEqual(["lab-cp-1"]);
+    expect(b.controlPlane).toEqual(["lab-cp-1"]);
+    expect(b.workers).toEqual([]);
   });
   it.each(["Draining", "Creating", "Joining", "Pending"])("%s is in progress", (s) => expect(tone(s)).toBe("warning"));
   it("shows the end states", () => {
     expect(tone("Done")).toBe("success");
     expect(tone("Refused")).toBe("danger");
     expect(tone("Failed")).toBe("danger");
+  });
+});
+
+describe("the agent on the installer host", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  it("is none without a ConfigMap, stale after three minutes", () => {
+    expect(machineAgentView(null, now).agent).toBe("none");
+    expect(machineAgentView({ data: {} }, now).agent).toBe("none");
+    expect(machineAgentView({ data: { heartbeat: "2026-12-15T11:59:30Z" } }, now).agent).toBe("ok");
+    expect(machineAgentView({ data: { heartbeat: "2026-12-15T11:50:00Z" } }, now).agent).toBe("stale");
+  });
+  it("reports the template", () => {
+    const v = machineAgentView({ data: { heartbeat: "2026-12-15T11:59:30Z", bundle: "2026.12.15-3f9a1c2", templateState: "Completed",
+      templateBundle: "2026.12.15-3f9a1c2", templateMessage: "ok", templateCompletionTime: "2026-12-15T09:00:00Z" } }, now);
+    expect(v.bundle).toBe("2026.12.15-3f9a1c2");
+    expect(v.template).toEqual({ state: "Completed", message: "ok", bundle: "2026.12.15-3f9a1c2", completed: "2026-12-15T09:00:00Z" });
+    expect(machineAgentView(null, now).template.state).toBe("");
   });
 });

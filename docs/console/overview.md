@@ -26,7 +26,7 @@ quotas, limit ranges, CRDs).
 Topology, Project, Project access.
 
 Every object has Details, **YAML** (edit and save), Events, and for pods **Logs**.
-Nodes can be cordoned and workers [replaced](../reference/replace-nodes.md) from the current template; Deployments, StatefulSets and NodePools can be scaled with − / +.
+Nodes can be cordoned and [replaced](../reference/replace-nodes.md) from the current template, and a new node template asked for in Cluster Settings; Deployments, StatefulSets and NodePools can be scaled with − / +.
 
 ## Logging in
 

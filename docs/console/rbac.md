@@ -30,8 +30,8 @@ Change the template in `roles/addons/vars/main.yml` (`sk8s_project_template`) an
 | `edit` | project | change workloads, no access management |
 | `view` | project | read only (not secrets) |
 | `sk8s-self-provisioner` | cluster | request projects |
-| `sk8s-nodepool-admin` | cluster | scale NodePools, change autoscaling, replace workers |
-| `sk8s-nodepool-reader` | cluster | see NodePools and node replacements |
+| `sk8s-nodepool-admin` | cluster | scale NodePools and change autoscaling |
+| `sk8s-nodepool-reader` | cluster | see NodePools and node replacements (asking for one: cluster admins) |
 | `cluster-admin` | cluster | everything |
 
 Grant project access in **Project access → Grant access** (user, group or service account;

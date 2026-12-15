@@ -22,6 +22,22 @@
       in-cluster updater (a new machine is reached over SSH before it is a node).
 
 # ---------------------------------------------------------------- checks
+# With updates from the console the cluster can be ahead of the installer
+# host: a node made from an older bundle would not match the cluster.
+- name: The version the cluster runs
+  ansible.builtin.command: "{{ _kc }} -n sk8s-system get configmap sk8s-release -o jsonpath='{.data.version}' --ignore-not-found"
+  register: _running
+  changed_when: false
+
+- name: The bundle here must be the one the cluster runs
+  ansible.builtin.assert:
+    that: _running.stdout | trim == sk8s_manifest.bundle_version
+    fail_msg: >-
+      The cluster runs {{ _running.stdout | trim }}, the bundle on this host is {{ sk8s_manifest.bundle_version }}.
+      Import the cluster's bundle here first (./sk8s.sh bundle-import), build the template from it
+      (./sk8s.sh rebuild-template) and run ./sk8s.sh state-pull.
+  when: _running.stdout | trim | length > 0
+
 - name: Control-plane nodes and their state
   ansible.builtin.command: >-
     {{ _kc }} get nodes -l node-role.kubernetes.io/control-plane

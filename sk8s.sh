@@ -24,8 +24,10 @@ Usage: ./sk8s.sh <command> [args]
   cert-expiry          when the services CA and its certificates expire (registry, router)
   pusher-token         print the token the EU builder uses to push bundles (bundle/push.sh)
   update-agent [run|once|install|remove]
-                       run updates asked for in the console (Cluster Settings > Update);
+                       carry out what the console asks of this host: updates (without the
+                       in-cluster updater), a new node template, replacing control-plane nodes;
                        install = as a systemd service on this host
+  state-pull           fetch the installer state the in-cluster updater keeps (before machine work here)
   destroy              delete every VM/container of the cluster (asks for the cluster name)
 
 Settings: group_vars/all/cluster.yml   Docs: docs/ or https://jwklijnsma.github.io/sovereign-k8s/
@@ -109,6 +111,200 @@ ua_step() {
   ua_publish
 }
 
+# --- machine operations asked for in the console -------------------------
+# Building the node template and replacing a control-plane node need the
+# Proxmox host, the bundle and what a control-plane join is made of. Only the
+# installer host has those, also when sk8s-updater does the updates. The
+# console only writes the request (ClusterVersion spec.desiredTemplate, a
+# NodeReplacement); this agent carries it out with the same commands you
+# would type here, and nothing else: the console cannot make it run anything
+# but rebuild-template and replace-node for a node of cluster.yml.
+
+# Brings the state directory up to date with the cluster's copy. With the
+# in-cluster updater the cluster is where the state is kept current (Secret
+# sk8s-installer-state: PKI, generated secrets, never SSH keys). Only plain
+# files and directories inside the state directory are written.
+state_pull() {
+  local data
+  data=$(kc -n sk8s-system get secret sk8s-installer-state -o 'jsonpath={.data.state\.tar\.gz}' 2>/dev/null) || return 0
+  [ -n "$data" ] || return 0
+  printf '%s' "$data" | python3 -c '
+import base64, io, os, sys, tarfile
+dst = os.path.realpath(sys.argv[1])
+raw = base64.b64decode(sys.stdin.read())
+n = 0
+with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+    for m in tf:
+        name = os.path.normpath(m.name)
+        if name in (".", ""):
+            continue
+        top = name.split(os.sep)[0]
+        if os.path.isabs(name) or top == ".." or top in ("ssh", "update-agent", "kubeconfig"):
+            sys.exit(f"refusing {m.name!r} from the installer state in the cluster")
+        path = os.path.join(dst, name)
+        if m.isdir():
+            os.makedirs(path, mode=0o700, exist_ok=True)
+        elif m.isreg():
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            if os.path.islink(path):
+                os.unlink(path)
+            tmp = path + ".sk8s-new"
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+                f.write(tf.extractfile(m).read())
+            os.replace(tmp, path)
+            n += 1
+        else:
+            sys.exit(f"refusing {m.name!r}: not a plain file or directory")
+print(f"installer state: {n} files from the cluster")
+' "$(state)"
+}
+
+# The installer host has to hold what the cluster runs: a template or a
+# control-plane node made from another bundle would not match the cluster.
+# Prints why not.
+ma_ready() {
+  local cur bv
+  cur=$(kc -n sk8s-system get configmap sk8s-release -o jsonpath='{.data.version}') || { echo "Could not read the cluster's version."; return 1; }
+  bv=$(bundle_meta | cut -f1)
+  if [ "$bv" != "$cur" ]; then
+    echo "The installer host has bundle ${bv:-none} imported, the cluster runs ${cur:-?}. Import that bundle there first (./sk8s.sh bundle-import)."
+    return 1
+  fi
+  state_pull >/dev/null 2>"$(ua_dir)/state-pull.err" || { echo "Could not fetch the installer state from the cluster: $(tail -1 "$(ua_dir)/state-pull.err" | cut -c1-160)"; return 1; }
+}
+ma_publish() {
+  kc -n sk8s-system create configmap sk8s-installer-agent --dry-run=client -o yaml \
+    --from-literal=heartbeat="$(now)" --from-literal=bundle="$(bundle_meta | cut -f1)" \
+    --from-literal=templateState="$(ua_get tpl-state)" --from-literal=templateMessage="$(ua_get tpl-message)" \
+    --from-literal=templateRequest="$(ua_get tpl-request)" --from-literal=templateBundle="$(ua_get tpl-bundle)" \
+    --from-literal=templateStartedTime="$(ua_get tpl-started)" --from-literal=templateCompletionTime="$(ua_get tpl-completed)" |
+    kc apply --server-side --force-conflicts --field-manager=sk8s-update-agent -f - >/dev/null
+}
+ma_progress() { grep -E '^(PLAY|TASK) \[' "$1" | tail -1 | sed -E 's/ \*+$//' | cut -c1-200; }
+ma_error() {
+  local e
+  e=$(grep -E 'fatal:|FAILED!|ERROR' "$1" | tail -1 | cut -c1-240)
+  [ -n "$e" ] || e=$(tail -1 "$1" | cut -c1-240)
+  echo "$e - full log on the installer host: $1"
+}
+
+# A new node template from the imported bundle.
+ma_template() {
+  local req log pid why
+  req=$(kc get clusterversions.config.sk8s.io version -o jsonpath='{.spec.desiredTemplate.requestedTime}')
+  [ -n "$req" ] && [ "$req" != "$(ua_get tpl-request)" ] || return 0
+  ua_set tpl-request "$req"; ua_set tpl-started "$(now)"; ua_set tpl-completed ""
+  if ! why=$(ma_ready); then
+    ua_set tpl-state Failed; ua_set tpl-message "$why"; ua_set tpl-completed "$(now)"; ma_publish; return 0
+  fi
+  log="$(ua_dir)/template-$(date -u +%Y%m%d-%H%M%S).log"
+  ua_set tpl-state Running; ua_set tpl-message "Starting ./sk8s.sh rebuild-template"; ma_publish
+  echo "building the node template (log: $log)"
+  "$0" rebuild-template > "$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep "${SK8S_UA_POLL:-15}"
+    ua_set tpl-message "$(ma_progress "$log")"; ma_publish || true
+  done
+  if wait "$pid"; then
+    ua_set tpl-state Completed; ua_set tpl-bundle "$(bundle_meta | cut -f1)"
+    ua_set tpl-message "Template built from bundle $(bundle_meta | cut -f1). Replace the nodes to move them to it."
+  else
+    ua_set tpl-state Failed; ua_set tpl-message "$(ma_error "$log")"
+  fi
+  ua_set tpl-completed "$(now)"; ma_publish
+}
+
+# NodeReplacements: one queue for the whole cluster, oldest first (creation
+# time, then name - the same order sk8s-autoscaler uses). "next" prints
+# name<TAB>node when the first unfinished one is this host's to do
+# (status.executor installer, set by the autoscaler) and is waiting;
+# "interrupted" prints the ones this host was busy with.
+ma_pick() {
+  kc get nodereplacements.sk8s.io -o json 2>/dev/null | python3 -c '
+import json, re, sys
+mode = sys.argv[1]
+try:
+    items = json.load(sys.stdin).get("items", [])
+except ValueError:
+    items = []
+items.sort(key=lambda r: (r["metadata"].get("creationTimestamp", ""), r["metadata"]["name"]))
+ok = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+for r in items:
+    st = r.get("status") or {}
+    phase, mine = st.get("phase", ""), st.get("executor") == "installer"
+    name, node = r["metadata"]["name"], (r.get("spec") or {}).get("nodeName", "")
+    if mode == "interrupted":
+        if mine and phase in ("Draining", "Creating", "Joining"):
+            print(name)
+        continue
+    if phase in ("Done", "Refused"):
+        continue
+    if mine and phase == "Pending" and ok.match(node) and re.match(r"^[a-z0-9.-]+$", name):
+        print(name + "\t" + node)
+    break
+' "$1"
+}
+ma_rep_status() { # name, phase, message
+  local patch
+  patch=$(python3 -c '
+import json, sys
+phase, msg, now = sys.argv[1:4]
+st = {"phase": phase, "message": msg, "executor": "installer"}
+if phase == "Draining": st["startedAt"] = now
+if phase == "Failed": st["lastAttempt"] = now
+if phase in ("Done", "Refused"): st["finishedAt"] = now
+print(json.dumps({"status": st}))' "$2" "$3" "$(now)")
+  kc patch nodereplacements.sk8s.io "$1" --subresource=status --type=merge -p "$patch" >/dev/null
+}
+ma_replace() {
+  local pick name node log pid why phase
+  pick=$(ma_pick next) || return 0
+  [ -n "$pick" ] || return 0
+  IFS=$'\t' read -r name node <<< "$pick"
+  if ! why=$(ma_ready); then
+    ma_rep_status "$name" Failed "$why"; return 0
+  fi
+  log="$(ua_dir)/replace-$node-$(date -u +%Y%m%d-%H%M%S).log"
+  ma_rep_status "$name" Draining "Starting ./sk8s.sh replace-node $node"
+  echo "replacing $node (log: $log)"
+  SK8S_YES=1 "$0" replace-node "$node" > "$log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep "${SK8S_UA_POLL:-15}"
+    # The plays of the replacement, in order: take out, new machine, join.
+    phase=Draining
+    grep -q '^PLAY \[Replace a node - destroy' "$log" && phase=Creating
+    grep -q '^PLAY \[HA addresses' "$log" && phase=Joining
+    ma_rep_status "$name" "$phase" "$(ma_progress "$log")" || true
+    ma_publish || true
+  done
+  if wait "$pid"; then
+    ma_rep_status "$name" Done "made again from the current template"
+  else
+    ma_rep_status "$name" Failed "$(ma_error "$log")"
+  fi
+}
+ma_step() { ma_template; ma_replace; ma_publish; }
+# What was running when the agent stopped did not finish: say so, so that it
+# can be asked for again (nothing is retried by itself).
+ua_recover() {
+  local stale
+  if [ "$(ua_get state)" = Running ]; then
+    ua_set state Failed; ua_set completed "$(now)"
+    ua_set message "The update agent stopped during the update. Click Update again to retry."
+  fi
+  if [ "$(ua_get tpl-state)" = Running ]; then
+    ua_set tpl-state Failed; ua_set tpl-completed "$(now)"
+    ua_set tpl-message "The agent stopped while the template was being built. Ask for it again."
+  fi
+  while IFS= read -r stale; do
+    [ -z "$stale" ] || ma_rep_status "$stale" Failed "The agent on the installer host stopped during the replacement. Retry it from the console."
+  done < <(ma_pick interrupted)
+}
+# With sk8s-updater in the cluster the updates are its work, not this agent's.
+ua_in_cluster() { kc -n sk8s-system get deployment sk8s-updater >/dev/null 2>&1; }
+
 cmd=${1:-help}; shift || true
 case "$cmd" in
   bundle-import)
@@ -150,15 +346,25 @@ EOF
     ansible-playbook site.yml "${tags[@]}"
     ;;
   rebuild-template)
+    need ansible-playbook
+    mkdir -p .work && exec 9> .work/deploy.lock
+    flock -n 9 || { echo "another deploy is running (.work/deploy.lock)" >&2; exit 1; }
     ansible-playbook site.yml --tags template -e sk8s_rebuild_template=true
+    ;;
+  state-pull)
+    need kubectl; need python3
+    [ -f "$(state)/kubeconfig" ] || { echo "no cluster yet: run ./sk8s.sh deploy first" >&2; exit 1; }
+    state_pull
     ;;
   replace-node|replace-nodes)
     # One node at a time: drain, out of the cluster (and etcd), destroy the
     # machine, make it again from the current template, join, wait until
     # Ready. The next node only starts when this one is back.
-    need ansible-playbook
+    need ansible-playbook; need python3
     what="${1:-}"
     [ -n "$what" ] || { echo "usage: ./sk8s.sh replace-node NAME | replace-nodes workers|control-plane|all" >&2; exit 2; }
+    # With updates from the console the cluster keeps the installer state current.
+    if [ -f "$(state)/kubeconfig" ]; then state_pull; fi
     mkdir -p .work && exec 9> .work/deploy.lock
     flock -n 9 || { echo "another deploy is running (.work/deploy.lock)" >&2; exit 1; }
     ansible-playbook site.yml --tags replace-plan -e "sk8s_replace=$what" >/dev/null \
@@ -232,24 +438,21 @@ EOF
     mkdir -p "$(ua_dir)" && chmod 0700 "$(ua_dir)"
     unit=/etc/systemd/system/sk8s-update-agent.service
     case "${1:-run}" in
-      once) ua_step ;;
+      once) ua_in_cluster || ua_step; ma_step ;;
+      recover) ua_recover ;;
       run)
-        # The in-cluster updater (sk8s-updater) replaces this agent.
-        if kc -n sk8s-system get deployment sk8s-updater >/dev/null 2>&1; then
-          echo "sk8s-updater runs in the cluster; this agent is not needed (./sk8s.sh update-agent remove)"
-          exit 0
-        fi
-        # An update that was running when the agent stopped did not finish.
-        if [ "$(ua_get state)" = Running ]; then
-          ua_set state Failed; ua_set completed "$(now)"
-          ua_set message "The update agent stopped during the update. Click Update again to retry."
-        fi
-        while true; do ua_step || echo "update agent: step failed, retrying" >&2; sleep 20; done
+        ua_in_cluster && echo "sk8s-updater does the updates in the cluster; this agent builds the node template and replaces control-plane nodes when the console asks"
+        ua_recover
+        while true; do
+          ua_in_cluster || ua_step || echo "update agent: step failed, retrying" >&2
+          ma_step || echo "update agent: machine step failed, retrying" >&2
+          sleep 20
+        done
         ;;
       install)
         printf '%s\n' \
           "[Unit]" \
-          "Description=sovereign-k8s update agent ($(cluster)): runs updates asked for in the console" \
+          "Description=sovereign-k8s agent ($(cluster)): updates, node template and control-plane nodes asked for in the console" \
           "After=network-online.target" \
           "Wants=network-online.target" \
           "" \

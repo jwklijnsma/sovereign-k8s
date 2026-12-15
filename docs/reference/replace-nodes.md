@@ -12,8 +12,9 @@ system you make a new template and then replace the nodes, one at a time:
 
 !!! warning "Not yet run on a real cluster"
     The decisions (which node, in which order, who joins through whom), the
-    etcd steps and the console path (against a simulated Proxmox and
-    Kubernetes API) are covered by tests. The whole flow — drain, destroy,
+    etcd steps, the autoscaler's part (against a simulated Proxmox and
+    Kubernetes API) and the agent (against a simulated `kubectl` and
+    `ansible-playbook`) are covered by tests. The whole flow — drain, destroy,
     create, join — has not been run on a real cluster yet, from the console or
     from the installer host. Try it on a test cluster or on one worker before
     you trust it with more.
@@ -37,23 +38,56 @@ build in the bundle is a separate change.
 
 | | Workers | Control plane |
 | --- | --- | --- |
-| Console: *Compute → Nodes → Replace* | yes (VM nodes) | no — the dialog gives the command |
+| Console: *Compute → Nodes → Replace* | yes — the autoscaler does it | yes — the agent on the installer host does it |
 | Installer host: `./sk8s.sh replace-node(s)` | yes | yes |
 
 A control-plane node joins with certificates, the Secret encryption key and
-settings that only the installer renders, so it is replaced from the installer
-host. Workers join with one command, which the autoscaler already runs for
-NodePool machines; the console uses the same path.
+settings that only the installer renders, and the node template is built on
+the Proxmox host from the bundle's OS image. The cluster has none of that
+(by design it holds no SSH key), so for those two the console writes the
+request and an **agent on the installer host** carries it out with the same
+commands you would type there. Workers on VMs join with one command, which
+the autoscaler already runs for NodePool machines; it replaces them itself.
 
-## From the console
+## The agent on the installer host
+
+Once, on the installer host:
+
+```bash
+./sk8s.sh update-agent install      # a systemd service
+```
+
+It only acts on two requests: build the node template
+(`rebuild-template`) and replace a node that is in `cluster.yml`
+(`replace-node NAME`). The console cannot make it run anything else. Before
+either it checks that
+
+- the bundle imported on the installer host is the version the cluster runs
+  (with updates from the console the cluster can be ahead: import that bundle
+  there first, `./sk8s.sh bundle-import`), and
+- its installer state is current: it fetches the copy the in-cluster updater
+  keeps (`./sk8s.sh state-pull`; PKI and generated secrets, never SSH keys).
+
+Nothing is retried by itself on the installer host. *Cluster Settings* shows
+whether the agent reports, which bundle it has and how the last template
+build went. Keep the checkout of this repository on the installer host at
+the release the bundle was built from.
+
+## A new template from the console
+
+*Cluster Settings → Node template → Build new template*. The agent builds the
+template from its bundle (5 to 15 minutes); running nodes are not touched.
+New NodePool machines use it at once, existing nodes when they are replaced.
+
+## Replacing nodes from the console
 
 ![Replace nodes in the console](../assets/console-node-replace.png)
 
 *Compute → Nodes* shows the operating system of every node. **Replace nodes**
-(all workers) or *Replace node* in a node's menu asks for confirmation and
-makes one `NodeReplacement` per worker. `sk8s-autoscaler` carries them out one
-at a time, in name order; the next worker starts only when the previous one is
-`Ready` again.
+(all of them) or *Replace node* in a node's menu asks for confirmation and
+makes one `NodeReplacement` per node: workers first, then the control plane,
+its first node last. They are carried out one at a time, whoever does the
+work; the next node starts only when the previous one is `Ready` again.
 
 ![Node replacements](../assets/console-node-replacements.png)
 
@@ -61,32 +95,37 @@ at a time, in name order; the next worker starts only when the previous one is
 
 | Status | Meaning |
 | --- | --- |
-| Pending | waiting for its turn, or for another worker to be `Ready` |
+| Pending | waiting for its turn, for another worker to be `Ready`, or for the agent on the installer host |
 | Draining | pods are moving off the node |
-| Creating | the old VM is gone, the template is being cloned |
-| Joining | the new VM runs `kubeadm join` |
+| Creating | the old machine is gone, the template is being cloned |
+| Joining | the new machine joins the cluster |
 | Done | the node is back, from the current template |
-| Failed | a step failed; it is tried again every 5 minutes and nothing behind it starts |
-| Refused | not possible from here (control-plane node, LXC node, not a worker of this cluster); nothing was changed |
+| Failed | a step failed; nothing behind it starts. A worker is tried again every 5 minutes, a control-plane node only after *Retry* in its menu |
+| Refused | not possible (not a node of this cluster, the registry machine); nothing was changed |
 
-What happens per kind of worker:
+What happens per kind of node:
 
-- **Fixed worker** (from `cluster.yml`): made again with the same name, VMID,
-  Proxmox node, address, CPU, memory and disk size. These are read from the
-  old VM and saved in the `NodeReplacement` before the VM is destroyed, so a
-  failed step or a restart of the autoscaler continues from there.
+- **Fixed worker** (from `cluster.yml`, on a VM): made again with the same
+  name, VMID, Proxmox node, address, CPU, memory and disk size. These are read
+  from the old VM and saved in the `NodeReplacement` before the VM is
+  destroyed, so a failed step or a restart of the autoscaler continues from
+  there.
 - **NodePool worker**: removed; its NodePool makes a new machine (new name)
   from the current template.
+- **Control-plane node, LXC node**: handed to the agent on the installer
+  host (column *By* in `kubectl get nodereplacements`), which runs
+  `./sk8s.sh replace-node NAME`: the steps under *What happens to one node*
+  below. A control plane of fewer than three nodes is left out.
 
-The drain is strict: if pods cannot be moved (a PodDisruptionBudget) the node
-stays cordoned, nothing is destroyed and the replacement shows `Failed` with
-the reason. Deleting a `NodeReplacement` that is `Pending` cancels it;
-deleting a `Failed` one stops the retries (an attempt that is running goes on
-to its end). If you delete one after its VM was destroyed, the worker is gone
-until `./sk8s.sh deploy` on the installer host makes it again.
+The drain of a worker is strict: if pods cannot be moved (a
+PodDisruptionBudget) the node stays cordoned, nothing is destroyed and the
+replacement shows `Failed` with the reason. Deleting a `NodeReplacement` that
+is `Pending` cancels it; deleting a `Failed` one stops the retries (an attempt
+that is running goes on to its end). If you delete one after its machine was
+destroyed, the node is gone until `./sk8s.sh deploy` on the installer host
+makes it again.
 
-Who may do this: cluster admins and the `sk8s-nodepool-admin` role. With
-`kubectl`:
+Who may do this: cluster admins. With `kubectl`:
 
 ```yaml
 apiVersion: sk8s.io/v1alpha1
@@ -96,9 +135,6 @@ metadata:
 spec:
   nodeName: lab-worker-2
 ```
-
-The template itself (the new operating system) still comes from the installer
-host: `./sk8s.sh rebuild-template` after a new bundle.
 
 ## Commands on the installer host
 
@@ -152,3 +188,5 @@ did not join is destroyed and made once more.
 - The registry machine and NodePool workers are not replaced by
   `./sk8s.sh replace-nodes`. NodePool workers are replaced from the console,
   or by scaling: new ones come from the current template.
+- The bundle on the installer host has to be the version the cluster runs;
+  the replacement stops before it changes anything when it is not.

@@ -369,9 +369,19 @@ if os.path.exists(auto):
         print("FAIL NodeReplacement CRD: scope, status subresource or fields")
     with open(os.path.join(out, "addons_templates_45-rbac.yaml")) as f:
         admin = next(d for d in yaml.safe_load_all(f.read()) if d and d["metadata"]["name"] == "sk8s-nodepool-admin")
-    if not any("nodereplacements" in r["resources"] and "create" in r["verbs"] for r in admin["rules"]):
+    # Asking for a replacement destroys machines (control plane included): cluster admins only.
+    if any("nodereplacements" in r["resources"] and set(r["verbs"]) - {"get", "list", "watch"} for r in admin["rules"]):
         bad += 1
-        print("FAIL sk8s-nodepool-admin: cannot request a node replacement")
+        print("FAIL sk8s-nodepool-admin: may request node replacements")
+    cv_file = os.path.join(os.path.dirname(crd_file), "config.sk8s.io_clusterversions.yaml")
+    with open(cv_file) as f:
+        cvspec = yaml.safe_load(f)["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"]
+    if "requestedTime" not in cvspec.get("desiredTemplate", {}).get("properties", {}):
+        bad += 1
+        print("FAIL ClusterVersion CRD: no spec.desiredTemplate")
+    if "executor" not in props["status"]["properties"]:
+        bad += 1
+        print("FAIL NodeReplacement CRD: no status.executor")
     print("node replacement checks done")
 # Machine list: VM or LXC per machine (guest.type / guest.roles).
 machines_file = os.path.join(out, "machines.json")

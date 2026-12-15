@@ -238,7 +238,10 @@ export function ResourceDetail({ rkey, ns: nsPart, name, tab }: { rkey: string; 
       try { await k8s(`/api/v1/nodes/${name}`, mergePatch({ spec: { unschedulable: !o.spec.unschedulable } })); toast(o.spec.unschedulable ? `${name} is schedulable` : `${name} is cordoned`); reload(); }
       catch (e: any) { toast(e.message, "danger"); }
     }}>{o.spec.unschedulable ? "Mark as schedulable" : "Mark as unschedulable"}</DropdownItem>,
-    <DropdownItem key="replace" onClick={() => modal(<ReplaceNodesModal nodes={[o]} />)}>Replace node</DropdownItem>] : []),
+    <DropdownItem key="replace" onClick={async () => {
+      const all = await k8s("/api/v1/nodes").then((l) => l.items, () => [o]);
+      modal(<ReplaceNodesModal all={all} nodes={[o]} />);
+    }}>Replace node</DropdownItem>] : []),
     <DropdownItem key="yaml" onClick={() => go(base + "/yaml")}>Edit {r.kind}</DropdownItem>,
     <Divider key="d" component="li" />,
     <DropdownItem key="del" isDanger onClick={() => deleteObject(r, o, modal, toast, () => go(`#/r/${rkey}`))}>Delete {r.kind}</DropdownItem>,

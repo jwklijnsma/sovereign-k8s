@@ -22,8 +22,11 @@ import (
 // destroyed it writes what it needs to make the machine again into the
 // status, so a restart or a failed step picks up from there.
 //
-// Control-plane nodes are refused: joining one needs the installer's
-// templates and secrets (./sk8s.sh replace-node NAME on the installer host).
+// Control-plane nodes (and LXC nodes) are not made here: joining one needs
+// the installer's templates and secrets. The controller hands those to the
+// agent on the installer host (status.executor: installer, carried out by
+// ./sk8s.sh update-agent) and waits until that one is Done: there is one
+// queue, and one node away at a time, whoever does the work.
 
 // ReplacementsPlural is the resource name of NodeReplacement.
 const ReplacementsPlural = "nodereplacements"
@@ -39,6 +42,12 @@ const (
 	ReplaceDone     = "Done"
 	ReplaceFailed   = "Failed"
 	ReplaceRefused  = "Refused"
+)
+
+// Who carries a replacement out.
+const (
+	ExecutorAutoscaler = "autoscaler"
+	ExecutorInstaller  = "installer"
 )
 
 // Tags the installer puts on the fixed machines of cluster.yml.
@@ -70,6 +79,9 @@ type ReplacementSpec struct {
 type ReplacementStatus struct {
 	Phase   string `json:"phase,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Executor: autoscaler (workers on VMs) or installer (the agent on the
+	// installer host: control-plane and LXC nodes).
+	Executor string `json:"executor,omitempty"`
 	// Pool is set for a NodePool worker: the pool makes the new machine.
 	Pool string `json:"pool,omitempty"`
 	// Machine is what a fixed worker is made from again. Saved before the
@@ -116,6 +128,11 @@ type errWaiting struct{ msg string }
 
 func (e errWaiting) Error() string { return e.msg }
 
+// errHandover: the agent on the installer host has to do this one.
+type errHandover struct{ msg string }
+
+func (e errHandover) Error() string { return e.msg }
+
 func terminal(phase string) bool { return phase == ReplaceDone || phase == ReplaceRefused }
 
 // nextReplacement picks the replacement to work on: the oldest one that is
@@ -158,8 +175,8 @@ func (c *Controller) reconcileReplacements(ctx context.Context) error {
 		return nil
 	}
 	r := nextReplacement(list.Items, c.now(), c.ReplaceRetry)
-	if r == nil {
-		return nil
+	if r == nil || r.Status.Executor == ExecutorInstaller {
+		return nil // nothing to do, or the installer host's turn: wait for it
 	}
 	if c.DryRun {
 		c.Log.Info("dry run: would replace a node", "node", r.Spec.NodeName)
@@ -203,7 +220,12 @@ func (c *Controller) runReplacement(ctx context.Context, r *NodeReplacement) {
 	err := c.replace(ctx, r)
 	var refused errRefused
 	var waiting errWaiting
+	var handover errHandover
 	switch {
+	case errors.As(err, &handover):
+		c.Log.Info("node replacement handed to the installer host", "node", node)
+		r.Status.Executor = ExecutorInstaller
+		c.setReplacement(ctx, r, ReplacePending, handover.msg)
 	case err == nil:
 		c.Log.Info("node replaced", "node", node)
 		c.setReplacement(ctx, r, ReplaceDone, "made again from the current template")
@@ -229,6 +251,7 @@ func (c *Controller) replace(ctx context.Context, r *NodeReplacement) error {
 			return err
 		}
 		// On record before anything is taken away.
+		r.Status.Executor = ExecutorAutoscaler
 		c.setReplacement(ctx, r, ReplaceDraining, "moving pods off the node")
 		var check NodeReplacement
 		if err := c.Kube.Get(ctx, replacementsPath+"/"+r.Metadata.Name, &check); err != nil {
@@ -257,7 +280,7 @@ func (c *Controller) planReplacement(ctx context.Context, r *NodeReplacement) er
 		_, cp := n.Metadata.Labels[controlPlaneKey]
 		if n.Metadata.Name == name {
 			if cp {
-				return errRefused{"a control-plane node is replaced from the installer host: ./sk8s.sh replace-node " + name}
+				return errHandover{"a control-plane node: waits for the agent on the installer host (./sk8s.sh update-agent)"}
 			}
 			continue
 		}
@@ -282,7 +305,7 @@ func (c *Controller) planReplacement(ctx context.Context, r *NodeReplacement) er
 		return errRefused{"no Proxmox VM of this cluster is called " + name}
 	}
 	if vm.Type != "" && vm.Type != "qemu" {
-		return errRefused{"an LXC node is replaced from the installer host: ./sk8s.sh replace-node " + name}
+		return errHandover{"an LXC node: waits for the agent on the installer host (./sk8s.sh update-agent)"}
 	}
 	if !otherWorker {
 		return errWaiting{"waiting: no other worker is Ready to take the pods"}

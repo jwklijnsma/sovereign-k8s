@@ -1,8 +1,9 @@
 # NodeReplacement: make one worker again from the current VM template (new
 # OS version, new node software). Created from the console (Nodes > Replace)
-# or with kubectl; carried out by sk8s-autoscaler, one at a time, oldest
-# first. Control-plane nodes are replaced from the installer host
-# (./sk8s.sh replace-node NAME).
+# or with kubectl; one at a time, oldest first. Workers on VMs are carried
+# out by sk8s-autoscaler, control-plane and LXC nodes by the agent on the
+# installer host (./sk8s.sh update-agent), which has what a control-plane
+# join needs.
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
@@ -26,6 +27,7 @@ spec:
       additionalPrinterColumns:
         - {name: Node, type: string, jsonPath: .spec.nodeName}
         - {name: Phase, type: string, jsonPath: .status.phase}
+        - {name: By, type: string, jsonPath: .status.executor}
         - {name: Message, type: string, jsonPath: .status.message}
         - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
       schema:
@@ -51,6 +53,9 @@ spec:
                   type: string
                   enum: [Pending, Draining, Creating, Joining, Done, Failed, Refused]
                 message: {type: string}
+                executor:
+                  type: string
+                  enum: [autoscaler, installer]
                 pool: {type: string}
                 destroyed: {type: boolean}
                 startedAt: {type: string, format: date-time}

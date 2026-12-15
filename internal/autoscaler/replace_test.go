@@ -158,10 +158,8 @@ func TestReplaceRefusals(t *testing.T) {
 		name, node, want string
 		prep             func(*fakeAPI, *fakeCloud, *Controller)
 	}{
-		{"control plane", "lab-cp-1", "./sk8s.sh replace-node lab-cp-1", nil},
 		{"unknown", "nope", "no Proxmox VM", nil},
 		{"bad name", "Lab_Worker", "not a node name", nil},
-		{"lxc", "lab-worker-1", "LXC", func(_ *fakeAPI, c *fakeCloud, _ *Controller) { c.vms[201].Type = "lxc" }},
 		{"registry", "lab-registry", "not a worker", func(_ *fakeAPI, c *fakeCloud, _ *Controller) {
 			addFixed(c, 150, "lab-registry", "pve1", "sk8s;sk8s-lab;sk8s-registry", "192.168.1.60")
 		}},
@@ -191,6 +189,67 @@ func TestReplaceRefusals(t *testing.T) {
 					t.Errorf("%s was touched", n)
 				}
 			}
+		})
+	}
+}
+
+// Control-plane and LXC nodes go to the agent on the installer host. The
+// autoscaler touches nothing, and nothing behind them in the queue starts
+// until the installer host is done.
+func TestReplaceHandsControlPlaneToTheInstaller(t *testing.T) {
+	for _, tc := range []struct{ name, node string }{{"control plane", "lab-cp-1"}, {"lxc", "lab-worker-1"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			api, cloud, ctl, clock := replaceSetup(t)
+			if tc.name == "lxc" {
+				cloud.vms[201].Type = "lxc"
+			}
+			api.addReplacement("r1", tc.node, t0)
+			api.addReplacement("r2", "lab-worker-2", t0.Add(time.Minute))
+			var r NodeReplacement
+			if err := waitUntil(func() bool {
+				_ = ctl.RunOnce(context.Background())
+				r = api.replacement("r1")
+				return r.Status.Executor == ExecutorInstaller
+			}); err != nil {
+				t.Fatalf("not handed over: %+v", r.Status)
+			}
+			if r.Status.Phase != ReplacePending || !strings.Contains(r.Status.Message, "installer host") {
+				t.Errorf("status %+v", r.Status)
+			}
+			clock.add(time.Hour)
+			for i := 0; i < 5; i++ {
+				_ = ctl.RunOnce(context.Background())
+				time.Sleep(20 * time.Millisecond)
+			}
+			if _, d, _, _ := cloud.snapshot(); len(d) != 0 {
+				t.Fatalf("the autoscaler destroyed %v", d)
+			}
+			if n, ok := api.node(tc.node); !ok || n.Spec.Unschedulable {
+				t.Error("the autoscaler touched the node")
+			}
+			if r2 := api.replacement("r2"); r2.Status.Phase != "" {
+				t.Fatalf("the next replacement started (%s) before the installer host was done", r2.Status.Phase)
+			}
+			// The installer host fails: still its turn, also after the retry time.
+			api.mu.Lock()
+			api.reps["r1"]["status"] = toMap(ReplacementStatus{Phase: ReplaceFailed, Executor: ExecutorInstaller, Message: "x"})
+			api.mu.Unlock()
+			clock.add(time.Hour)
+			for i := 0; i < 5; i++ {
+				_ = ctl.RunOnce(context.Background())
+				time.Sleep(20 * time.Millisecond)
+			}
+			if r := api.replacement("r1"); r.Status.Phase != ReplaceFailed || api.replacement("r2").Status.Phase != "" {
+				t.Fatalf("a replacement that failed on the installer host was touched: %+v", r.Status)
+			}
+			// The installer host is done: the queue moves on.
+			api.mu.Lock()
+			api.reps["r1"]["status"] = toMap(ReplacementStatus{Phase: ReplaceDone, Executor: ExecutorInstaller})
+			api.mu.Unlock()
+			if tc.name == "lxc" {
+				return // the next one needs a VM template for lab-worker-2; covered above
+			}
+			runUntil(t, api, ctl, "r2", ReplaceDone)
 		})
 	}
 }
