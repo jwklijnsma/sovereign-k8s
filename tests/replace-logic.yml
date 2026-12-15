@@ -1,0 +1,107 @@
+---
+# The decisions behind ./sk8s.sh replace-node, checked without a cluster:
+# which node may run kubeadm init, which control-plane node hands out join
+# tokens, and the order of replace-nodes. A mistake here would start a second
+# cluster on a replaced first node, or ask the node that is gone for a token.
+#   ansible-playbook tests/replace-logic.yml
+- name: Inventory like a deploy makes it, and the plan of replace-nodes
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all/cluster.yml
+    - ../group_vars/all/derived.yml
+  vars:
+    t_cps: "{{ sk8s_vms | selectattr('role', 'equalto', 'control-plane') | map(attribute='name') | list }}"
+    t_workers: "{{ sk8s_vms | selectattr('role', 'equalto', 'worker') | map(attribute='name') | list }}"
+    t_registry: "{{ (sk8s_vms | selectattr('role', 'equalto', 'registry') | first).name }}"
+  tasks:
+    - name: Nodes
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: "{{ ['sk8s_nodes', 'sk8s_control_plane'] if item.role == 'control-plane' else ['sk8s_nodes', 'sk8s_workers'] }}"
+        ansible_connection: local
+      loop: "{{ sk8s_vms | rejectattr('role', 'equalto', 'registry') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+
+    - name: The test needs three control-plane nodes and a worker
+      ansible.builtin.assert:
+        that: [t_cps | length == 3, t_workers | length >= 1]
+
+    - name: Workers
+      ansible.builtin.assert:
+        that: sk8s_replace_plan == t_workers
+      vars: {sk8s_replace: workers}
+
+    - name: Control plane - the first node last
+      ansible.builtin.assert:
+        that:
+          - sk8s_replace_plan == [t_cps[1], t_cps[2], t_cps[0]]
+      vars: {sk8s_replace: control-plane}
+
+    - name: All - workers, then the control plane, the first node last
+      ansible.builtin.assert:
+        that:
+          - sk8s_replace_plan == t_workers + [t_cps[1], t_cps[2], t_cps[0]]
+          - sk8s_replace_plan | unique | length == sk8s_replace_plan | length
+          - t_registry not in sk8s_replace_plan
+      vars: {sk8s_replace: all}
+
+    - name: One node by name
+      ansible.builtin.assert:
+        that: sk8s_replace_plan == [t_cps[1]]
+      vars: {sk8s_replace: "{{ t_cps[1] }}"}
+
+    - name: The registry, an unknown name and nothing are refused (empty plan)
+      ansible.builtin.assert:
+        that: sk8s_replace_plan == []
+      vars: {sk8s_replace: "{{ item }}"}
+      loop: ["{{ t_registry }}", nonsense, ""]
+
+- name: Who starts a cluster, who joins, who hands out tokens
+  hosts: sk8s_nodes
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all/cluster.yml
+    - ../group_vars/all/derived.yml
+  vars:
+    t_cps: "{{ groups['sk8s_control_plane'] }}"
+    first: "{{ inventory_hostname == t_cps[0] }}"
+    is_cp: "{{ inventory_hostname in t_cps }}"
+  tasks:
+    - name: A normal deploy - only the first control-plane node starts the cluster
+      ansible.builtin.assert:
+        that:
+          - (sk8s_cp_init | bool) == (first | bool)
+          - (sk8s_cp_join | bool) == ((is_cp | bool) and not (first | bool))
+          - sk8s_kube_delegate == t_cps[0]
+        fail_msg: "{{ inventory_hostname }}: init {{ sk8s_cp_init }}, join {{ sk8s_cp_join }}, delegate {{ sk8s_kube_delegate }}"
+
+    - name: Replacing the first control-plane node - it joins, another node hands out the token
+      ansible.builtin.assert:
+        that:
+          - not (sk8s_cp_init | bool)
+          - (sk8s_cp_join | bool) == (is_cp | bool)
+          - sk8s_kube_delegate == t_cps[1]
+          - sk8s_kube_delegate != sk8s_replace_node
+        fail_msg: "{{ inventory_hostname }}: init {{ sk8s_cp_init }}, join {{ sk8s_cp_join }}, delegate {{ sk8s_kube_delegate }}"
+      vars: {sk8s_replace_node: "{{ t_cps[0] }}"}
+
+    - name: Replacing another control-plane node - the first one stays in charge
+      ansible.builtin.assert:
+        that:
+          - (sk8s_cp_init | bool) == (first | bool)
+          - (sk8s_cp_join | bool) == ((is_cp | bool) and not (first | bool))
+          - sk8s_kube_delegate == t_cps[0]
+          - sk8s_kube_delegate != sk8s_replace_node
+      vars: {sk8s_replace_node: "{{ item }}"}
+      loop: "{{ t_cps[1:] }}"
+
+    - name: Replacing a worker changes nothing for the control plane
+      ansible.builtin.assert:
+        that:
+          - (sk8s_cp_init | bool) == (first | bool)
+          - sk8s_kube_delegate == t_cps[0]
+      vars: {sk8s_replace_node: "{{ groups['sk8s_workers'][0] }}"}

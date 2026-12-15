@@ -36,6 +36,9 @@ render:
 bundle-test:
 	bash tests/bundle-roundtrip.sh
 	bash tests/update-agent.sh
+	bash tests/etcd-member-test.sh
+	bash tests/machine-agent.sh
+	ansible-playbook tests/replace-logic.yml
 	bash tests/node-connection.sh
 	bash tests/registry-pull.sh
 docs:

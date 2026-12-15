@@ -1,0 +1,72 @@
+# NodeReplacement: make one worker again from the current VM template (new
+# OS version, new node software). Created from the console (Nodes > Replace)
+# or with kubectl; one at a time, oldest first. Workers on VMs are carried
+# out by sk8s-autoscaler, control-plane and LXC nodes by the agent on the
+# installer host (./sk8s.sh update-agent), which has what a control-plane
+# join needs.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: nodereplacements.sk8s.io
+spec:
+  group: sk8s.io
+  scope: Cluster
+  names:
+    kind: NodeReplacement
+    listKind: NodeReplacementList
+    plural: nodereplacements
+    singular: nodereplacement
+    shortNames: [nrep]
+    categories: [sk8s]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Node, type: string, jsonPath: .spec.nodeName}
+        - {name: Phase, type: string, jsonPath: .status.phase}
+        - {name: By, type: string, jsonPath: .status.executor}
+        - {name: Message, type: string, jsonPath: .status.message}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [nodeName]
+              properties:
+                nodeName:
+                  type: string
+                  maxLength: 63
+                  pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+              x-kubernetes-validations:
+                - rule: self == oldSelf
+                  message: a NodeReplacement cannot be changed; delete it and make a new one
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                  enum: [Pending, Draining, Creating, Joining, Done, Failed, Refused]
+                message: {type: string}
+                executor:
+                  type: string
+                  enum: [autoscaler, installer]
+                pool: {type: string}
+                destroyed: {type: boolean}
+                startedAt: {type: string, format: date-time}
+                finishedAt: {type: string, format: date-time}
+                lastAttempt: {type: string, format: date-time}
+                machine:
+                  type: object
+                  properties:
+                    vmid: {type: integer}
+                    pveNode: {type: string}
+                    diskSize: {type: string}
+                    config:
+                      type: object
+                      additionalProperties: {type: string}

@@ -9,6 +9,11 @@ describe("resource table", () => {
       expect(r.plural, key).toBeTruthy();
     }
     expect(R.events.kind).toBe("Event");
+    // a new definition must not shift the keys of the ones after it
+    expect(R.nodereplacements.kind).toBe("NodeReplacement");
+    expect(R.nodepools.kind).toBe("NodePool");
+    expect(R.rolebindings.kind).toBe("RoleBinding");
+    expect(listPath(R.nodereplacements)).toBe("/apis/sk8s.io/v1alpha1/nodereplacements");
     expect(R.clusteroperators.kind).toBe("ClusterOperator");
   });
 

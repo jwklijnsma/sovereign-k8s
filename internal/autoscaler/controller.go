@@ -52,6 +52,10 @@ type Controller struct {
 	DrainTimeout time.Duration // default 10m
 	MaxParallel  int           // creates/deletes in flight per pool; default 3
 	DryRun       bool
+	// FixedTemplate is where the fixed workers of cluster.yml are cloned
+	// from when a NodeReplacement asks for one to be made again.
+	FixedTemplate FixedTemplate
+	ReplaceRetry  time.Duration // a failed NodeReplacement is tried again after this; default 5m
 
 	Metrics *Metrics
 
@@ -61,8 +65,11 @@ type Controller struct {
 	messages map[string]string // pool -> last notable event
 	lastUp   map[string]time.Time
 	unneeded map[string]*UnneededTracker
-	cloneMu  sync.Mutex
-	now      func() time.Time
+	// replacing: a NodeReplacement is being carried out (one at a time).
+	replacing bool
+	cloneMu   sync.Mutex
+	drainPoll time.Duration // between two looks at a draining node; 5s
+	now       func() time.Time
 }
 
 func (c *Controller) init() {
@@ -101,6 +108,12 @@ func (c *Controller) init() {
 	}
 	if c.MaxParallel <= 0 {
 		c.MaxParallel = 3
+	}
+	if c.drainPoll <= 0 {
+		c.drainPoll = 5 * time.Second
+	}
+	if c.ReplaceRetry <= 0 {
+		c.ReplaceRetry = 5 * time.Minute
 	}
 }
 
@@ -155,6 +168,9 @@ func (c *Controller) RunOnce(ctx context.Context) error {
 		return a.Metadata.Name < b.Metadata.Name
 	})
 	var errs []error
+	if err := c.reconcileReplacements(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	for i := range pools.Items {
 		p := &pools.Items[i]
 		var err error
@@ -853,7 +869,7 @@ func (c *Controller) drain(ctx context.Context, node string) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-time.After(c.drainPoll):
 		}
 	}
 }

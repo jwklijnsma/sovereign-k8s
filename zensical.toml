@@ -56,6 +56,7 @@ nav = [
     { "How it works" = "reference/how-it-works.md" },
     { "Repository layout" = "reference/layout.md" },
     { "Releases and updates" = "reference/releases.md" },
+    { "Replace nodes (new OS version)" = "reference/replace-nodes.md" },
   ] },
 ]
 

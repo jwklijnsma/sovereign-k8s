@@ -334,6 +334,55 @@ if os.path.exists(mlb_kust) and os.environ.get("EXPECT_METALLB"):
         bad += 1
         print(f"FAIL payload-loadbalancer: watches {watched}")
     print("metallb checks done")
+# Node replacement from the console: the autoscaler may read NodeReplacements
+# and write their status (never create or delete them), knows the VM template
+# of the fixed workers, and the CRD the installer applies is the one it uses.
+auto = os.path.join(out, "addons_templates_60-autoscaler.yaml")
+if os.path.exists(auto):
+    with open(auto) as f:
+        adocs = [d for d in yaml.safe_load_all(f.read()) if d]
+    role = next(d for d in adocs if d["kind"] == "ClusterRole" and d["metadata"]["name"] == "sk8s-autoscaler")
+    verbs = {res: set(r["verbs"]) for r in role["rules"] if "sk8s.io" in r["apiGroups"] for res in r["resources"]}
+    if not ({"get", "list"} <= verbs.get("nodereplacements", set()) and "patch" in verbs.get("nodereplacements/status", set())):
+        bad += 1
+        print(f"FAIL autoscaler: cannot run NodeReplacements ({verbs})")
+    if verbs.get("nodereplacements", set()) & {"create", "delete", "update", "patch", "*"}:
+        bad += 1
+        print("FAIL autoscaler: may create or change NodeReplacements itself")
+    dep = next(d for d in adocs if d["kind"] == "Deployment")
+    env = {e["name"]: e.get("value") for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
+    for k in ("SK8S_TEMPLATE_VMID", "SK8S_TEMPLATE_NODE", "SK8S_TEMPLATE_STORAGE", "SK8S_TEMPLATE_POOL"):
+        if not env.get(k):
+            bad += 1
+            print(f"FAIL autoscaler: {k} is not set")
+    if not str(env.get("SK8S_TEMPLATE_VMID", "")).isdigit():
+        bad += 1
+        print(f"FAIL autoscaler: SK8S_TEMPLATE_VMID = {env.get('SK8S_TEMPLATE_VMID')!r}")
+    crd_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "deploy", "crds", "sk8s.io_nodereplacements.yaml")
+    with open(crd_file) as f:
+        crd = yaml.safe_load(f)
+    ver = crd["spec"]["versions"][0]
+    props = ver["schema"]["openAPIV3Schema"]["properties"]
+    if (crd["spec"]["scope"] != "Cluster" or "status" not in ver.get("subresources", {})
+            or "nodeName" not in props["spec"]["properties"] or "machine" not in props["status"]["properties"]):
+        bad += 1
+        print("FAIL NodeReplacement CRD: scope, status subresource or fields")
+    with open(os.path.join(out, "addons_templates_45-rbac.yaml")) as f:
+        admin = next(d for d in yaml.safe_load_all(f.read()) if d and d["metadata"]["name"] == "sk8s-nodepool-admin")
+    # Asking for a replacement destroys machines (control plane included): cluster admins only.
+    if any("nodereplacements" in r["resources"] and set(r["verbs"]) - {"get", "list", "watch"} for r in admin["rules"]):
+        bad += 1
+        print("FAIL sk8s-nodepool-admin: may request node replacements")
+    cv_file = os.path.join(os.path.dirname(crd_file), "config.sk8s.io_clusterversions.yaml")
+    with open(cv_file) as f:
+        cvspec = yaml.safe_load(f)["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"]
+    if "requestedTime" not in cvspec.get("desiredTemplate", {}).get("properties", {}):
+        bad += 1
+        print("FAIL ClusterVersion CRD: no spec.desiredTemplate")
+    if "executor" not in props["status"]["properties"]:
+        bad += 1
+        print("FAIL NodeReplacement CRD: no status.executor")
+    print("node replacement checks done")
 # Machine list: VM or LXC per machine (guest.type / guest.roles).
 machines_file = os.path.join(out, "machines.json")
 if os.path.exists(machines_file):

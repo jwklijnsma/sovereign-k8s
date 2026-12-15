@@ -42,7 +42,7 @@ const NAV: Record<Perspective, Group[]> = {
       ["Helm repositories", "/r/helmrepositories"], ["Helm releases", "/r/helmreleases"], ["Applications", "/r/applications"],
       ["ApplicationSets", "/r/applicationsets"], ["Argo CD projects", "/r/appprojects"]] },
     { title: "Storage", items: [["PersistentVolumeClaims", "/r/pvcs"], ["PersistentVolumes", "/r/pvs"], ["StorageClasses", "/r/storageclasses"]] },
-    { title: "Compute", items: [["Nodes", "/r/nodes"], ["NodePools", "/r/nodepools"]] },
+    { title: "Compute", items: [["Nodes", "/r/nodes"], ["NodePools", "/r/nodepools"], ["Node replacements", "/r/nodereplacements"]] },
     { title: "User Management", items: [["Users & Groups", "/access"], ["RoleBindings", "/r/rolebindings"], ["ClusterRoleBindings", "/r/clusterrolebindings"],
       ["Roles", "/r/roles"], ["ClusterRoles", "/r/clusterroles"], ["ServiceAccounts", "/r/serviceaccounts"]] },
     { title: "Administration", items: [["Cluster Settings", "/settings"], ["ClusterOperators", "/settings/clusteroperators"], ["ResourceQuotas", "/r/resourcequotas"], ["LimitRanges", "/r/limitranges"],

@@ -1,5 +1,6 @@
 """Mock console backend for documentation screenshots: example data only."""
-import json, os, re, sys, mimetypes
+import json
+import time, os, re, sys, mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -14,17 +15,35 @@ def conds(**kw):
     return [{"type": k, "status": v, "lastTransitionTime": T, "reason": "AsExpected", "message": ""} for k, v in kw.items()]
 
 VER = "2026.12.15-3f9a1c2"
-def node(name, ip, cp, cpu, mem):
+def node(name, ip, cp, cpu, mem, old=False, pool=True):
     labels = {"kubernetes.io/hostname": name}
     if cp: labels["node-role.kubernetes.io/control-plane"] = ""
-    else: labels["node-role.kubernetes.io/worker"] = ""; labels["sk8s.io/nodepool"] = "workers"
+    else:
+        labels["node-role.kubernetes.io/worker"] = ""
+        if pool: labels["sk8s.io/nodepool"] = "workers"
     return {"apiVersion": "v1", "kind": "Node", "metadata": meta(name, labels=labels), "spec": {},
             "status": {"conditions": [{"type": "Ready", "status": "True", "lastTransitionTime": T}],
                        "allocatable": {"cpu": str(cpu), "memory": f"{mem}Gi", "pods": "110"}, "capacity": {"cpu": str(cpu), "memory": f"{mem}Gi"},
                        "addresses": [{"type": "InternalIP", "address": ip}, {"type": "Hostname", "address": name}],
-                       "nodeInfo": {"kubeletVersion": "v1.37.4", "osImage": "Debian GNU/Linux 13 (trixie)", "kernelVersion": "6.12.48+deb13-amd64", "containerRuntimeVersion": "containerd://2.2.1", "architecture": "amd64"}}}
+                       "nodeInfo": {"kubeletVersion": "v1.37.4", "osImage": "Debian GNU/Linux 12 (bookworm)" if old else "Debian GNU/Linux 13 (trixie)",
+                                    "kernelVersion": "6.1.0-40-amd64" if old else "6.12.48+deb13-amd64", "containerRuntimeVersion": "containerd://2.2.1", "architecture": "amd64"}}}
 NODES = [node("lab-cp-1", "192.168.1.61", True, 4, 8), node("lab-cp-2", "192.168.1.62", True, 4, 8), node("lab-cp-3", "192.168.1.63", True, 4, 8),
-         node("lab-worker-1", "192.168.1.71", False, 4, 8), node("lab-worker-2", "192.168.1.72", False, 4, 8), node("lab-worker-auto-7k2p", "192.168.1.120", False, 4, 8)]
+         node("lab-worker-1", "192.168.1.71", False, 4, 8, pool=False), node("lab-worker-2", "192.168.1.72", False, 4, 8, old=True, pool=False),
+         node("lab-worker-3", "192.168.1.73", False, 4, 8, old=True, pool=False), node("lab-workers-9004", "192.168.1.120", False, 4, 8)]
+def rep(name, nodename, created, phase=None, msg=None, by="autoscaler"):
+    r = {"apiVersion": "sk8s.io/v1alpha1", "kind": "NodeReplacement", "metadata": dict(meta(name), creationTimestamp=created), "spec": {"nodeName": nodename}}
+    if phase: r["status"] = {"phase": phase, "message": msg, "executor": by}
+    return r
+C = "2026-12-15T09:15:00Z"
+REPS = [rep("r20261215-091500-01-lab-worker-1", "lab-worker-1", C, "Done", "made again from the current template"),
+        rep("r20261215-091500-02-lab-worker-2", "lab-worker-2", C, "Joining", "joining the cluster"),
+        rep("r20261215-091500-03-lab-worker-3", "lab-worker-3", C),
+        rep("r20261215-091500-04-lab-cp-2", "lab-cp-2", C, "Pending", "a control-plane node: waits for the agent on the installer host (./sk8s.sh update-agent)", "installer"),
+        rep("r20261215-091500-05-lab-cp-3", "lab-cp-3", C),
+        rep("r20261215-091500-06-lab-cp-1", "lab-cp-1", C)]
+AGENT = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": meta("sk8s-installer-agent", "sk8s-system"),
+         "data": {"heartbeat": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "bundle": VER, "templateState": "Completed", "templateBundle": VER,
+                  "templateRequest": "2026-12-15T07:40:00Z", "templateMessage": "", "templateCompletionTime": "2026-12-15T07:52:00Z"}}
 def pod(name, ns, nodename, cpu="100m", mem="128Mi", image="registry.lab.example.eu:5000/shop/web:1.4.2", restarts=0):
     return {"apiVersion": "v1", "kind": "Pod", "metadata": meta(name, ns, {"app": name.rsplit("-", 2)[0]}),
             "spec": {"nodeName": nodename, "containers": [{"name": "main", "image": image, "resources": {"requests": {"cpu": cpu, "memory": mem}}}]},
@@ -74,7 +93,8 @@ DATA = {
   "/apis/config.sk8s.io/v1/clusterversions/version": CV,
   "/apis/config.sk8s.io/v1/clusterversions": [CV],
   "/apis/config.sk8s.io/v1/clusteroperators": COS,
-  "/api/v1/nodes": NODES, "/apis/sk8s.io/v1alpha1/nodepools": POOLS, "/api/v1/pods": PODS, "/apis/apps/v1/deployments": DEPLOYS,
+  "/api/v1/nodes": NODES, "/apis/sk8s.io/v1alpha1/nodepools": POOLS, "/apis/sk8s.io/v1alpha1/nodereplacements": REPS,
+  "/api/v1/namespaces/sk8s-system/configmaps/sk8s-installer-agent": AGENT, "/api/v1/pods": PODS, "/apis/apps/v1/deployments": DEPLOYS,
   "/api/v1/persistentvolumeclaims": PVCS, "/api/v1/events": [],
   "/apis/crd.projectcalico.org/v1/ippools": [
       cr("crd.projectcalico.org/v1", "IPPool", "default-ipv4-ippool", spec={"cidr": "10.244.0.0/16", "vxlanMode": "CrossSubnet", "ipipMode": "Never", "natOutgoing": True, "blockSize": 26}),

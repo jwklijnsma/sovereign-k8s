@@ -65,7 +65,11 @@ the bundle was built in an EU/EEA country.
 ./sk8s.sh deploy registry          # imports the new images (the registry is read-only otherwise)
 ./sk8s.sh rebuild-template         # new node software for new and autoscaled workers
 ./sk8s.sh deploy addons            # new platform versions
+./sk8s.sh replace-nodes all        # optional: the existing nodes on the new template, one at a time
 ```
+
+The last step is how the nodes get a newer operating system; see
+[Replace nodes](../reference/replace-nodes.md).
 
 Upgrading Kubernetes itself on existing nodes (`kubeadm upgrade`) is a separate, deliberate step
 and not automated yet. The same holds for the console's Update button below: it runs `./sk8s.sh deploy`.
@@ -116,10 +120,14 @@ reverse proxy, say) therefore cannot send them elsewhere. For people and the EU 
 the cluster names real DNS records (`api.`, `*.apps.` and `registry.<cluster>.<domain>`).
 
 What still needs the installer host (root on Proxmox): the first deploy, new or rebuilt
-templates (`./sk8s.sh rebuild-template`), Proxmox users and pools. After an update from the
-console, a later `./sk8s.sh deploy` there uses its own state again; PKI renewals made in the
-cluster are in the `sk8s-installer-state` Secret.
+templates (`./sk8s.sh rebuild-template`), replacing control-plane nodes, Proxmox users and
+pools. PKI renewals made in the cluster are in the `sk8s-installer-state` Secret;
+`./sk8s.sh state-pull` brings them to the installer host (the agent and `replace-node` do
+that themselves). Import the bundle the cluster runs on the installer host as well before
+machine work there.
 
 The first `./sk8s.sh deploy` with this release installs the updater and writes its config and
-state into the cluster. The older host agent (`./sk8s.sh update-agent`) steps aside when the
-updater exists; remove it with `./sk8s.sh update-agent remove`.
+state into the cluster. The host agent (`./sk8s.sh update-agent`) then leaves the updates to
+the updater. It is still what builds a new node template and replaces control-plane nodes
+when the console asks ([Replace nodes](../reference/replace-nodes.md)); without it those two
+are done by hand on the installer host.
