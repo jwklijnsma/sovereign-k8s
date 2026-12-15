@@ -276,14 +276,69 @@ A second pass over the changes above found four more problems, now fixed and tes
   daily `etcdctl snapshot` inside the etcd pod, with a SHA-256 file and 14 days kept in `/var/backups/sk8s-etcd`
   (0700) (`backup.*` in `cluster.yml`). Copying the snapshots off the nodes remains your backup tooling's job.
 
+## Third review: Cilium, Flux, Argo CD
+
+A review of what was added after the reviews above: Cilium as a pod network, and Flux and Argo CD as GitOps
+providers. It covers their installer tasks, templates and bundle build steps; the rest of the platform was not
+reviewed again.
+
+### SK8S-SEC-032: Flux could use sources across namespaces and fetch remote bases
+
+Flux was installed with its upstream defaults: a `Kustomization` or `HelmRelease` in one project could name a
+`GitRepository` (and so its credentials) of another, and kustomize could fetch a base straight from a URL, past the
+sources that were declared (A.8.3, A.5.21). **Fixed:** the kustomize, helm and notification controllers run with
+`--no-cross-namespace-refs=true` and the kustomize-controller with `--no-remote-bases=true`, unless
+`gitops.flux.cross_namespace_refs` or `gitops.flux.remote_bases` say otherwise.
+
+### SK8S-SEC-033: Argo CD gave every user read access
+
+`gitops.argocd.default_role` was `readonly`: everyone who can log in through single sign-on could read every
+Application with its manifests, which often hold configuration that is not meant for all (A.8.2, A.8.3).
+**Fixed:** the default is `""` (no access); admins come from `gitops.argocd.admins`, everyone else needs a role.
+The baseline also holds the rest of the Argo CD setup in place: login only through the cluster's Dex over TLS with
+the cluster CA, the client secret by reference, Argo CD's own Dex off, no web terminal, images from the cluster
+registry.
+
+### SK8S-SEC-034: No baseline for the new components
+
+`tests/check_security.py` did not look at Cilium, Flux or Argo CD, so a later change could weaken them unnoticed.
+**Fixed:** rules for each, applied to every render that has the component: images from the cluster registry;
+Hubble relay only with TLS and no Hubble listener on the node network without it; no Envoy or Hubble UI (there is
+no EU-built image for them).
+
+### SK8S-SEC-035: GitOps controllers are cluster-admin. Accepted
+
+Flux's kustomize and helm controllers and Argo CD's application controller are cluster-admin, as upstream ships
+them: whoever can push to a followed repository path can change anything in the cluster, the platform included.
+Narrowing this means a service account per tenant, which depends on how you split projects. The docs say what to
+protect (branch protection, own `AppProject` per team, platform namespaces out of the repositories); sk8s-operator
+puts its own components back when they are changed.
+
+### SK8S-SEC-036: Metrics of the pod network on node addresses. Accepted
+
+Cilium (`:9962`, `:9963`, `:9965`) and Calico (`:9091`) serve metrics without authentication on the node network,
+like the control-plane metrics of SEC-016. Keep the node network a management network, or switch them off
+(`prometheus_metrics: false`).
+
+### SK8S-SEC-037: Argo CD's web UI is built from npm packages. Accepted
+
+The UI build downloads the packages Argo CD's lock file pins (with checksums) from the npm registry: the one part
+of a bundle that is not compiled from a Git tag alone. `SK8S_ARGOCD_UI=0` builds Argo CD without it.
+
+### SK8S-SEC-038: Hubble certificates are renewed only by a deploy. Open
+
+With `hubble.relay`, the certificates between relay and agents are made when the chart is rendered and are valid
+for three years; nothing renews them in between. Run `./sk8s.sh deploy addons` at least once in that time (any
+update does). A certificate check for them in `./sk8s.sh cert-expiry` is still to be added.
+
 ## Tests run
 
 | Check | Result |
 |---|---|
 | `gofmt`, `go vet ./...`, `go test -race -count=1 ./...` | pass |
 | `ansible-playbook site.yml destroy.yml --syntax-check`, `ansible-lint --offline` (production profile) | pass |
-| Template renders: default, Calico, Cilium, LXC | pass |
-| `tests/check_security.py` on all three renders | pass |
+| Template renders: default, Calico, Cilium, Flux, Argo CD, LXC | pass |
+| `tests/check_security.py` on every render | pass |
 | `tests/bundle-roundtrip.sh` (including the 8 crafted archives) | pass |
 | `tests/check_renovate.py`, shellcheck | pass |
 
