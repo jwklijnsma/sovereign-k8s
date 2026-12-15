@@ -173,6 +173,8 @@ cni:
         spec: {loadBalancerIPs: true, externalIPs: true}
 ```
 
+![Cilium LoadBalancer IP pools in the console](../assets/console-cilium.png)
+
 ### Day 2
 
 Change `cluster.yml` and run `./sk8s.sh deploy addons`: the chart is rendered and applied again

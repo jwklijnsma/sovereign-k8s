@@ -27,6 +27,10 @@ spec:
     network: {cidr: 192.168.1.0/24, gateway: 192.168.1.1, rangeStart: 192.168.1.100, rangeEnd: 192.168.1.119}
 ```
 
+The console lists the pools under **Compute → NodePools**:
+
+![NodePools in the console](../assets/console-nodepool.png)
+
 ```mermaid
 sequenceDiagram
   participant S as Scheduler
