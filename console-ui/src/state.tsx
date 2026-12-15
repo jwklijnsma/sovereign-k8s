@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Alert, AlertActionCloseButton, AlertGroup } from "@patternfly/react-core";
 import { api, type Config, type Me, type Project } from "./api";
-import { store } from "./util";
+import { applyTheme, asTheme, isDark, store, systemIsDark, type Theme } from "./util";
 
 export type Perspective = "admin" | "dev";
-export type Theme = "system" | "light" | "dark";
+export type { Theme };
 type Toast = { id: number; title: string; variant: "success" | "danger" | "info" };
 
 type Ctx = {
@@ -12,7 +12,7 @@ type Ctx = {
   projects: Project[]; reloadProjects: () => Promise<Project[]>;
   ns: string; setNs: (ns: string) => void;
   perspective: Perspective; setPerspective: (p: Perspective) => void;
-  theme: Theme; setTheme: (t: Theme) => void;
+  theme: Theme; setTheme: (t: Theme) => void; dark: boolean;
   toast: (title: string, variant?: Toast["variant"]) => void;
   modal: (node: ReactNode) => void; closeModal: () => void;
 };
@@ -20,17 +20,15 @@ type Ctx = {
 const AppCtx = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(AppCtx);
 
-const applyTheme = (t: Theme) => {
-  const dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.classList.toggle("pf-v6-theme-dark", dark);
-};
 
 export function AppProvider({ config, children }: { config: Config; children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [ns, setNsState] = useState(store.get("sk8s.ns"));
   const [perspective, setPerspectiveState] = useState<Perspective>(store.get("sk8s.perspective", "admin") === "dev" ? "dev" : "admin");
-  const [theme, setThemeState] = useState<Theme>((store.get("sk8s.theme", "system") as Theme) || "system");
+  const [theme, setThemeState] = useState<Theme>(asTheme(store.get("sk8s.theme", "system")));
+  const [sysDark, setSysDark] = useState(systemIsDark());
+  const dark = isDark(theme, sysDark);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [modalNode, setModalNode] = useState<ReactNode>(null);
 
@@ -41,7 +39,7 @@ export function AppProvider({ config, children }: { config: Config; children: Re
   useEffect(() => {
     applyTheme(theme);
     const mq = matchMedia("(prefers-color-scheme: dark)");
-    const on = () => applyTheme(theme);
+    const on = () => { applyTheme(theme); setSysDark(systemIsDark()); };
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, [theme]);
@@ -70,9 +68,9 @@ export function AppProvider({ config, children }: { config: Config; children: Re
   useEffect(() => { if (me) reloadProjects(); }, [me, reloadProjects]);
 
   const value = useMemo<Ctx>(() => ({
-    config, me, setMe, projects, reloadProjects, ns, setNs, perspective, setPerspective, theme, setTheme, toast,
+    config, me, setMe, projects, reloadProjects, ns, setNs, perspective, setPerspective, theme, setTheme, dark, toast,
     modal: setModalNode, closeModal: () => setModalNode(null),
-  }), [config, me, projects, reloadProjects, ns, setNs, perspective, setPerspective, theme, setTheme, toast]);
+  }), [config, me, projects, reloadProjects, ns, setNs, perspective, setPerspective, theme, setTheme, dark, toast]);
 
   return (
     <AppCtx.Provider value={value}>

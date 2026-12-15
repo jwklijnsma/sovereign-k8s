@@ -45,3 +45,9 @@ cd console-ui && SK8S_CONSOLE_URL=https://console.apps.<cluster>.<domain> npm ru
 ```
 
 CI rebuilds the console and fails when `web/static` does not match the source.
+
+## Light and dark
+
+The console follows your operating system's light or dark setting. The sun/moon button in the
+top bar switches between the two with one click; the user menu also has **System default** to
+follow the operating system again. The choice is kept in your browser.

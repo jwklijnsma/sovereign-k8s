@@ -9,6 +9,10 @@ import "./app.css";
 import { api, type Config } from "./api";
 import { AppProvider } from "./state";
 import { App } from "./App";
+import { applyTheme, asTheme, store } from "./util";
+
+// Before anything is drawn, so a dark console does not start with a white flash.
+applyTheme(asTheme(store.get("sk8s.theme", "system")));
 
 (async () => {
   const config = await api<Config>("/api/config").catch(() => ({ clusterName: "sovereign-k8s" }) as Config);

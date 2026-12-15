@@ -1,14 +1,26 @@
 import { useState, type ReactNode } from "react";
 import {
-  Divider, Dropdown, DropdownGroup, DropdownItem, DropdownList, Label, Masthead, MastheadBrand, MastheadContent, MastheadLogo,
+  Button, Divider, Dropdown, DropdownGroup, DropdownItem, DropdownList, Label, Masthead, MastheadBrand, MastheadContent, MastheadLogo,
   MastheadMain, MastheadToggle, MenuToggle, Nav, NavExpandable, NavItem, NavList, Page, PageSidebar, PageSidebarBody,
   PageToggleButton, Select, SelectList, SelectOption, Toolbar, ToolbarContent, ToolbarGroup, ToolbarItem,
 } from "@patternfly/react-core";
-import { CheckIcon, CodeIcon, CogIcon, CopyIcon, SignOutAltIcon, UserIcon } from "@patternfly/react-icons";
+import { CheckIcon, CodeIcon, CogIcon, CopyIcon, MoonIcon, SignOutAltIcon, SunIcon, UserIcon } from "@patternfly/react-icons";
 import { api } from "../api";
 import { go } from "../router";
 import { useApp, type Perspective, type Theme } from "../state";
+import { systemIsDark, toggledTheme } from "../util";
 import { LoginCommandModal } from "./Modals";
+
+// One click between light and dark, next to the user menu (which also has
+// "System default").
+export function ThemeToggle() {
+  const { theme, setTheme, dark } = useApp();
+  const label = dark ? "Switch to the light theme" : "Switch to the dark theme";
+  return (
+    <Button variant="plain" aria-label={label} title={label} onClick={() => setTheme(toggledTheme(theme, systemIsDark()))}
+      icon={dark ? <SunIcon /> : <MoonIcon />} />
+  );
+}
 
 type Group = { title: string; items: [string, string][] };
 const NAV: Record<Perspective, Group[]> = {
@@ -148,6 +160,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
             <ToolbarGroup align={{ default: "alignEnd" }} alignItems="center">
               <ToolbarItem alignSelf="center" visibility={{ default: "hidden", md: "visible" }}><span className="sk8s-cluster">{config.clusterName}</span></ToolbarItem>
               <ToolbarItem visibility={{ default: "hidden", lg: "visible" }}><EuBadge /></ToolbarItem>
+              <ToolbarItem><ThemeToggle /></ToolbarItem>
               <ToolbarItem><UserMenu /></ToolbarItem>
             </ToolbarGroup>
           </ToolbarContent>
