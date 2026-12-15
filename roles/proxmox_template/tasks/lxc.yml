@@ -50,10 +50,10 @@
 
     - name: Upload the LXC root filesystem from the bundle
       ansible.builtin.copy:
-        src: "{{ bundle_dir }}/lxc/{{ sk8s_manifest.lxc_image.file }}"
-        dest: "{{ proxmox.image_dir }}/{{ sk8s_manifest.lxc_image.file }}"
+        src: "{{ bundle_dir }}/{{ sk8s_node_os_entry.lxc_image.path }}"
+        dest: "{{ proxmox.image_dir }}/{{ sk8s_node_os_entry.lxc_image.file }}"
         mode: "0644"
-        checksum: "{{ sk8s_manifest.lxc_image.sha1 | default(omit) }}"
+        checksum: "{{ sk8s_node_os_entry.lxc_image.sha1 | default(omit) }}"
 
     - name: Public SSH key
       ansible.builtin.copy:
@@ -63,8 +63,8 @@
 
     - name: Create the template container
       ansible.builtin.command: >-
-        pct create {{ sk8s_lxc_template_vmid }} {{ proxmox.image_dir }}/{{ sk8s_manifest.lxc_image.file }}
-        --hostname {{ cluster_name }}-lxc-template --ostype debian --pool {{ sk8s_pve_pool }}
+        pct create {{ sk8s_lxc_template_vmid }} {{ proxmox.image_dir }}/{{ sk8s_node_os_entry.lxc_image.file }}
+        --hostname {{ cluster_name }}-lxc-template --ostype {{ sk8s_node_os_entry.family | default('debian') }} --pool {{ sk8s_pve_pool }}
         --unprivileged 0 --features nesting=1 --cores 2 --memory 4096 --swap 0
         --rootfs {{ proxmox.storage }}:{{ sk8s_lxc_template_disk_gb }}
         --net0 name=eth0,{{ sk8s_lxc_bridge }},ip={{ template_build_ip }}/{{ sk8s_prefix }},gw={{ network.gateway }}
