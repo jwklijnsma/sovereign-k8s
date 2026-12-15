@@ -45,16 +45,19 @@ func mergePatch(dst, patch map[string]any) map[string]any {
 
 // fakeAPI is an in-memory Kubernetes API with the endpoints the controller uses.
 type fakeAPI struct {
-	mu      sync.Mutex
-	pools   map[string]map[string]any
-	nodes   map[string]map[string]any
-	pods    map[string]map[string]any // ns/name
-	secrets map[string]bool
-	caPEM   string
+	mu    sync.Mutex
+	pools map[string]map[string]any
+	reps  map[string]map[string]any
+	// noStatus: status patches of NodeReplacements are accepted but lost.
+	noStatus bool
+	nodes    map[string]map[string]any
+	pods     map[string]map[string]any // ns/name
+	secrets  map[string]bool
+	caPEM    string
 }
 
 func newFakeAPI() *fakeAPI {
-	return &fakeAPI{pools: map[string]map[string]any{}, nodes: map[string]map[string]any{},
+	return &fakeAPI{reps: map[string]map[string]any{}, pools: map[string]map[string]any{}, nodes: map[string]map[string]any{},
 		pods: map[string]map[string]any{}, secrets: map[string]bool{}, caPEM: testCA()}
 }
 
@@ -160,6 +163,33 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.pools[name] = mergePatch(f.pools[name], patch)
 		writeJSON(w, f.pools[name])
+	case strings.HasPrefix(p, poolsPath+"/") && r.Method == "GET":
+		name := strings.TrimPrefix(p, poolsPath+"/")
+		if f.pools[name] == nil {
+			notFound()
+			return
+		}
+		writeJSON(w, f.pools[name])
+	case p == replacementsPath && r.Method == "GET":
+		if f.reps == nil {
+			notFound()
+			return
+		}
+		items := []any{}
+		for _, v := range f.reps {
+			items = append(items, v)
+		}
+		writeJSON(w, map[string]any{"items": items})
+	case strings.HasPrefix(p, replacementsPath+"/"):
+		name := strings.TrimSuffix(strings.TrimPrefix(p, replacementsPath+"/"), "/status")
+		if f.reps[name] == nil {
+			notFound()
+			return
+		}
+		if r.Method == "PATCH" && !f.noStatus {
+			f.reps[name] = mergePatch(f.reps[name], patch)
+		}
+		writeJSON(w, f.reps[name])
 	case p == "/api/v1/nodes" && r.Method == "GET":
 		items := []any{}
 		for _, v := range f.nodes {
@@ -234,6 +264,10 @@ type fakeCloud struct {
 	api     *fakeAPI
 	execs   [][]string
 	joinErr bool
+	// What happened, in order (for the NodeReplacement tests).
+	clones    []pve.CloneSpec
+	resizes   []string
+	destroyed []int
 }
 
 func newFakeCloud(api *fakeAPI) *fakeCloud {
@@ -273,6 +307,7 @@ func (c *fakeCloud) Clone(_ context.Context, s pve.CloneSpec) error {
 		node = s.SourceNode
 	}
 	c.vms[s.NewID] = &pve.VM{VMID: s.NewID, Node: node, Name: s.Name, Status: "stopped"}
+	c.clones = append(c.clones, s)
 	c.cfg[s.NewID] = map[string]string{}
 	return nil
 }
@@ -292,7 +327,12 @@ func (c *fakeCloud) SetConfig(_ context.Context, _ string, id int, cfg map[strin
 	}
 	return nil
 }
-func (c *fakeCloud) ResizeDisk(context.Context, string, int, string, string) error { return nil }
+func (c *fakeCloud) ResizeDisk(_ context.Context, _ string, id int, disk, size string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.resizes = append(c.resizes, fmt.Sprintf("%d %s %s", id, disk, size))
+	return nil
+}
 func (c *fakeCloud) Start(_ context.Context, _ string, id int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -303,6 +343,7 @@ func (c *fakeCloud) Destroy(_ context.Context, _ string, id int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.vms, id)
+	c.destroyed = append(c.destroyed, id)
 	return nil
 }
 func (c *fakeCloud) AgentReady(context.Context, string, int) bool { return true }

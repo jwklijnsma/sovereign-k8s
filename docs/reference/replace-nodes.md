@@ -11,11 +11,12 @@ system you make a new template and then replace the nodes, one at a time:
 ```
 
 !!! warning "Not yet run on a real cluster"
-    The decisions (which node, in which order, who joins through whom) and the
-    etcd steps are covered by tests. The whole flow — drain, destroy, create,
-    join — has not been run on a real cluster yet. Try it on a test cluster or
-    on one worker (`./sk8s.sh replace-node NAME`) before you trust it with a
-    control plane.
+    The decisions (which node, in which order, who joins through whom), the
+    etcd steps and the console path (against a simulated Proxmox and
+    Kubernetes API) are covered by tests. The whole flow — drain, destroy,
+    create, join — has not been run on a real cluster yet, from the console or
+    from the installer host. Try it on a test cluster or on one worker before
+    you trust it with more.
 
 ## Which operating system
 
@@ -32,7 +33,74 @@ cloud image and the LXC root filesystem are all of that release.
 Replacing the nodes is the part that Ubuntu needs as well; the Ubuntu node
 build in the bundle is a separate change.
 
-## Commands
+## Two ways
+
+| | Workers | Control plane |
+| --- | --- | --- |
+| Console: *Compute → Nodes → Replace* | yes (VM nodes) | no — the dialog gives the command |
+| Installer host: `./sk8s.sh replace-node(s)` | yes | yes |
+
+A control-plane node joins with certificates, the Secret encryption key and
+settings that only the installer renders, so it is replaced from the installer
+host. Workers join with one command, which the autoscaler already runs for
+NodePool machines; the console uses the same path.
+
+## From the console
+
+![Replace nodes in the console](../assets/console-node-replace.png)
+
+*Compute → Nodes* shows the operating system of every node. **Replace nodes**
+(all workers) or *Replace node* in a node's menu asks for confirmation and
+makes one `NodeReplacement` per worker. `sk8s-autoscaler` carries them out one
+at a time, in name order; the next worker starts only when the previous one is
+`Ready` again.
+
+![Node replacements](../assets/console-node-replacements.png)
+
+*Compute → Node replacements* shows where each one is:
+
+| Status | Meaning |
+| --- | --- |
+| Pending | waiting for its turn, or for another worker to be `Ready` |
+| Draining | pods are moving off the node |
+| Creating | the old VM is gone, the template is being cloned |
+| Joining | the new VM runs `kubeadm join` |
+| Done | the node is back, from the current template |
+| Failed | a step failed; it is tried again every 5 minutes and nothing behind it starts |
+| Refused | not possible from here (control-plane node, LXC node, not a worker of this cluster); nothing was changed |
+
+What happens per kind of worker:
+
+- **Fixed worker** (from `cluster.yml`): made again with the same name, VMID,
+  Proxmox node, address, CPU, memory and disk size. These are read from the
+  old VM and saved in the `NodeReplacement` before the VM is destroyed, so a
+  failed step or a restart of the autoscaler continues from there.
+- **NodePool worker**: removed; its NodePool makes a new machine (new name)
+  from the current template.
+
+The drain is strict: if pods cannot be moved (a PodDisruptionBudget) the node
+stays cordoned, nothing is destroyed and the replacement shows `Failed` with
+the reason. Deleting a `NodeReplacement` that is `Pending` cancels it;
+deleting a `Failed` one stops the retries (an attempt that is running goes on
+to its end). If you delete one after its VM was destroyed, the worker is gone
+until `./sk8s.sh deploy` on the installer host makes it again.
+
+Who may do this: cluster admins and the `sk8s-nodepool-admin` role. With
+`kubectl`:
+
+```yaml
+apiVersion: sk8s.io/v1alpha1
+kind: NodeReplacement
+metadata:
+  name: lab-worker-2-1
+spec:
+  nodeName: lab-worker-2
+```
+
+The template itself (the new operating system) still comes from the installer
+host: `./sk8s.sh rebuild-template` after a new bundle.
+
+## Commands on the installer host
 
 ```bash
 ./sk8s.sh replace-node lab-worker-2        # one node
@@ -81,6 +149,6 @@ did not join is destroyed and made once more.
 - One node is away at a time. Workloads need room on the other nodes, and
   anything with a single replica and local data (`local-path` volumes) loses
   that data with the machine: the disks of the guest are destroyed.
-- The registry machine and nodes made by the autoscaler are not replaced by
-  this command. Autoscaler nodes are replaced by scaling: new ones come from
-  the current template.
+- The registry machine and NodePool workers are not replaced by
+  `./sk8s.sh replace-nodes`. NodePool workers are replaced from the console,
+  or by scaling: new ones come from the current template.

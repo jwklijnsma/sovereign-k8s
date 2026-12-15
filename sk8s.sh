@@ -182,6 +182,7 @@ EOF
     kc get nodes -o wide
     echo
     kc get nodepools.sk8s.io -o wide 2>/dev/null || true
+    kc get nodereplacements.sk8s.io 2>/dev/null || true
     echo
     kc get pods -A -o wide | awk 'NR==1 || $1 ~ /^(kube-system|sk8s-)/'
     ;;

@@ -9,9 +9,9 @@ export function age(ts?: string): string {
 
 export type Tone = "success" | "warning" | "danger" | "info" | "custom";
 export function tone(s: string): Tone {
-  if (/^(Running|Ready|Active|Bound|Succeeded|Complete|Completed|Available|True|Normal|AtLatestKnown|Ready|READY)$/.test(s)) return "success";
-  if (/^(Pending|Provisioning|ContainerCreating|Terminating|Deleting|Progressing|SchedulingDisabled|Warning|Joining|Installing|UpgradePending|InstallPending|Partial|Upgrading)/.test(s)) return "warning";
-  if (/^(Failed|Error|CrashLoopBackOff|NotReady|Lost|ImagePullBackOff|ErrImagePull|OOMKilled|Degraded|Unavailable|CatalogSourceMissing|PackageMissing)/.test(s)) return "danger";
+  if (/^(Running|Ready|Active|Bound|Succeeded|Complete|Completed|Available|True|Normal|AtLatestKnown|Ready|READY|Done)$/.test(s)) return "success";
+  if (/^(Pending|Provisioning|Draining|Creating|ContainerCreating|Terminating|Deleting|Progressing|SchedulingDisabled|Warning|Joining|Installing|UpgradePending|InstallPending|Partial|Upgrading)/.test(s)) return "warning";
+  if (/^(Failed|Refused|Error|CrashLoopBackOff|NotReady|Lost|ImagePullBackOff|ErrImagePull|OOMKilled|Degraded|Unavailable|CatalogSourceMissing|PackageMissing)/.test(s)) return "danger";
   return "custom";
 }
 
@@ -33,6 +33,18 @@ export const nodeStatus = (n: any): string => {
 };
 export const nodeRoles = (n: any) =>
   Object.keys(n.metadata.labels || {}).filter((l) => l.startsWith("node-role.kubernetes.io/")).map((l) => l.split("/")[1]).join(", ") || "-";
+export const isControlPlane = (n: any): boolean => "node-role.kubernetes.io/control-plane" in (n.metadata?.labels || {});
+// Replacing nodes: workers go through a NodeReplacement (sk8s-autoscaler makes
+// them again from the current template, one at a time, in name order);
+// control-plane nodes are replaced from the installer host.
+export function replacePlan(nodes: any[]): { workers: string[]; controlPlane: string[] } {
+  const names = (l: any[]) => l.map((n) => n.metadata.name as string).sort();
+  return { workers: names(nodes.filter((n) => !isControlPlane(n))), controlPlane: names(nodes.filter(isControlPlane)) };
+}
+export function replaceRequest(node: string, now = new Date()) {
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  return { apiVersion: "sk8s.io/v1alpha1", kind: "NodeReplacement", metadata: { name: `${node}-${stamp}` }, spec: { nodeName: node } };
+}
 export const subjectList = (b: any): string[] =>
   (b.subjects || []).map((s: any) => `${s.kind}: ${s.namespace ? s.namespace + "/" : ""}${s.name}`);
 export const clean = (o: any) => { const c = structuredClone(o); if (c.metadata) delete c.metadata.managedFields; return c; };

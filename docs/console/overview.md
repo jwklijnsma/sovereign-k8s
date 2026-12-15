@@ -18,7 +18,7 @@ Sessions are encrypted cookies (AES-256-GCM); the console keeps no state and run
 
 **Administrator** — Overview, Projects, Events; Workloads (Pods, Deployments, StatefulSets,
 DaemonSets, Jobs, CronJobs, ConfigMaps, Secrets); Networking (Services, Routes = Ingresses,
-NetworkPolicies); Storage; Compute (Nodes, **NodePools**); User Management (users and groups,
+NetworkPolicies); Storage; Compute (Nodes, **NodePools**, Node replacements); User Management (users and groups,
 RoleBindings, ClusterRoleBindings, Roles, ServiceAccounts); Administration (cluster settings,
 quotas, limit ranges, CRDs).
 
@@ -26,7 +26,7 @@ quotas, limit ranges, CRDs).
 Topology, Project, Project access.
 
 Every object has Details, **YAML** (edit and save), Events, and for pods **Logs**.
-Nodes can be cordoned; Deployments, StatefulSets and NodePools can be scaled with − / +.
+Nodes can be cordoned and workers [replaced](../reference/replace-nodes.md) from the current template; Deployments, StatefulSets and NodePools can be scaled with − / +.
 
 ## Logging in
 

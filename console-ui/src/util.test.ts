@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  age, applyTheme, asTheme, clean, isDark, nodeRoles, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
+  age, applyTheme, asTheme, clean, isControlPlane, isDark, nodeRoles, replacePlan, replaceRequest, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
 } from "./util";
 
 describe("age", () => {
@@ -152,5 +152,34 @@ describe("theme", () => {
     // jsdom has no matchMedia, or reports light: "system" is then light.
     applyTheme("system");
     expect(document.documentElement.classList.contains("pf-v6-theme-dark")).toBe(false);
+  });
+});
+
+describe("replacing nodes", () => {
+  const node = (name: string, cp = false) => ({ metadata: { name, labels: cp ? { "node-role.kubernetes.io/control-plane": "" } : { "node-role.kubernetes.io/worker": "" } } });
+  it("tells control-plane nodes from workers", () => {
+    expect(isControlPlane(node("lab-cp-1", true))).toBe(true);
+    expect(isControlPlane(node("lab-worker-1"))).toBe(false);
+    expect(isControlPlane({ metadata: { name: "bare" } })).toBe(false);
+  });
+  it("plans workers in name order and keeps the control plane out", () => {
+    const plan = replacePlan([node("lab-worker-2"), node("lab-cp-2", true), node("lab-worker-1"), node("lab-cp-1", true)]);
+    expect(plan.workers).toEqual(["lab-worker-1", "lab-worker-2"]);
+    expect(plan.controlPlane).toEqual(["lab-cp-1", "lab-cp-2"]);
+    expect(replacePlan([])).toEqual({ workers: [], controlPlane: [] });
+  });
+  it("builds a NodeReplacement with a valid, sortable name", () => {
+    const r = replaceRequest("lab-worker-1", new Date("2026-12-01T10:02:03.456Z"));
+    expect(r).toEqual({ apiVersion: "sk8s.io/v1alpha1", kind: "NodeReplacement", metadata: { name: "lab-worker-1-20261201-100203" }, spec: { nodeName: "lab-worker-1" } });
+    expect(r.metadata.name).toMatch(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/);
+    // one click on "Replace nodes": same time, so the queue runs in name order
+    const t = new Date("2026-12-01T10:02:03Z");
+    expect([replaceRequest("lab-worker-2", t), replaceRequest("lab-worker-1", t)].map((x) => x.metadata.name).sort()[0]).toBe("lab-worker-1-20261201-100203");
+  });
+  it.each(["Draining", "Creating", "Joining", "Pending"])("%s is in progress", (s) => expect(tone(s)).toBe("warning"));
+  it("shows the end states", () => {
+    expect(tone("Done")).toBe("success");
+    expect(tone("Refused")).toBe("danger");
+    expect(tone("Failed")).toBe("danger");
   });
 });

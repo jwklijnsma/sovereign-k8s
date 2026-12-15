@@ -15,7 +15,7 @@ import { age, clean, nodeRoles, nodeStatus, podStatus, restarts } from "../util"
 import { go, enc } from "../router";
 import { DataTable } from "../components/DataTable";
 import { Empty, Loading, LoadError, PageHeader, Section } from "../components/Layout";
-import { AutoscalingModal } from "../components/Modals";
+import { AutoscalingModal, ReplaceNodesModal } from "../components/Modals";
 import { StatusLabel } from "../components/Status";
 import { ResourceIcon } from "../components/ResourceIcon";
 import { deleteObject } from "./ResourceList";
@@ -237,7 +237,8 @@ export function ResourceDetail({ rkey, ns: nsPart, name, tab }: { rkey: string; 
     ...(rkey === "nodes" ? [<DropdownItem key="cordon" onClick={async () => {
       try { await k8s(`/api/v1/nodes/${name}`, mergePatch({ spec: { unschedulable: !o.spec.unschedulable } })); toast(o.spec.unschedulable ? `${name} is schedulable` : `${name} is cordoned`); reload(); }
       catch (e: any) { toast(e.message, "danger"); }
-    }}>{o.spec.unschedulable ? "Mark as schedulable" : "Mark as unschedulable"}</DropdownItem>] : []),
+    }}>{o.spec.unschedulable ? "Mark as schedulable" : "Mark as unschedulable"}</DropdownItem>,
+    <DropdownItem key="replace" onClick={() => modal(<ReplaceNodesModal nodes={[o]} />)}>Replace node</DropdownItem>] : []),
     <DropdownItem key="yaml" onClick={() => go(base + "/yaml")}>Edit {r.kind}</DropdownItem>,
     <Divider key="d" component="li" />,
     <DropdownItem key="del" isDanger onClick={() => deleteObject(r, o, modal, toast, () => go(`#/r/${rkey}`))}>Delete {r.kind}</DropdownItem>,
