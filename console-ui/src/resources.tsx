@@ -4,7 +4,7 @@ import { StatusLabel } from "./components/Status";
 import { k8s } from "./api";
 import { nodeRoles, nodeStatus, podStatus, ready, restarts, subjectList } from "./util";
 
-export type Column = { title: string; cell: (o: any) => ReactNode; sort?: (o: any) => string | number };
+export type Column = { title: string; cell: (o: any) => ReactNode; sort?: (o: any) => string | number; width?: 10 | 15 | 20 | 25 | 30 | 40 | 50 | 60 };
 export type Res = {
   key: string; title: string; kind: string; g?: string; v: string; plural: string;
   ns?: boolean; scale?: boolean; calico?: boolean; cilium?: boolean; gitops?: boolean; metallb?: boolean; abbr: string; cols: Column[];
@@ -99,11 +99,16 @@ const defs: Omit<Res, "key">[] = [
     { title: "Roles", cell: nodeRoles, sort: nodeRoles },
     { title: "Pool", cell: (o) => o.metadata.labels?.["sk8s.io/nodepool"] || "-" },
     { title: "Address", cell: (o) => mono((o.status?.addresses || []).find((a: any) => a.type === "InternalIP")?.address) },
-    { title: "Version", cell: (o) => o.status?.nodeInfo?.kubeletVersion }] },
+    { title: "Version", cell: (o) => o.status?.nodeInfo?.kubeletVersion },
+    { title: "OS", width: 20, cell: (o) => o.status?.nodeInfo?.osImage || "-", sort: (o) => o.status?.nodeInfo?.osImage || "" }] },
   { title: "NodePools", kind: "NodePool", g: "sk8s.io", v: "v1alpha1", plural: "nodepools", abbr: "NP", cols: [
     { title: "Machines", cell: (o) => of(o.status?.readyReplicas || 0, o.spec.replicas) },
     { title: "Autoscaling", cell: (o) => (o.spec.autoscaling?.enabled ? `${o.spec.autoscaling.minReplicas}–${o.spec.autoscaling.maxReplicas}` : "Off") },
     { title: "Machine size", cell: (o) => `${o.spec.template.cores} CPU, ${Math.round(o.spec.template.memoryMiB / 1024)} GiB` }] },
+  { title: "Node replacements", kind: "NodeReplacement", g: "sk8s.io", v: "v1alpha1", plural: "nodereplacements", abbr: "NR", cols: [
+    { title: "Node", cell: (o) => <a href={`#/r/nodes/_/${encodeURIComponent(o.spec?.nodeName || "")}`}>{o.spec?.nodeName}</a>, sort: (o) => o.spec?.nodeName || "" },
+    { title: "Status", cell: (o) => <StatusLabel status={o.status?.phase || "Pending"} />, sort: (o) => o.status?.phase || "Pending" },
+    { title: "Message", width: 30, cell: (o) => o.status?.message || "Waiting for its turn" }] },
   { title: "RoleBindings", kind: "RoleBinding", g: "rbac.authorization.k8s.io", v: "v1", plural: "rolebindings", ns: true, abbr: "RB", cols: [
     { title: "Role", cell: (o) => `${o.roleRef.kind}/${o.roleRef.name}` },
     { title: "Subjects", cell: (o) => lines(subjectList(o)) }] },
@@ -219,7 +224,7 @@ const defs: Omit<Res, "key">[] = [
 ];
 
 const keys = ["pods", "deployments", "statefulsets", "daemonsets", "jobs", "cronjobs", "services", "ingresses", "networkpolicies", "pvcs", "pvs",
-  "storageclasses", "configmaps", "secrets", "nodes", "nodepools", "rolebindings", "clusterrolebindings", "roles", "clusterroles", "serviceaccounts",
+  "storageclasses", "configmaps", "secrets", "nodes", "nodepools", "nodereplacements", "rolebindings", "clusterrolebindings", "roles", "clusterroles", "serviceaccounts",
   "resourcequotas", "limitranges", "crds", "ippools", "globalnetworkpolicies", "calicopolicies", "globalnetworksets", "hostendpoints", "bgppeers",
   "bgpconfigurations", "felixconfigurations", "ciliumnetworkpolicies", "ciliumclusterwidepolicies", "ciliumlbpools", "ciliumnodes",
   "ciliumbgpclusterconfigs", "ciliuml2policies", "metallbpools", "metallbl2", "metallbpeers", "metallbadvertisements", "gitrepositories", "kustomizations", "helmrepositories", "helmreleases", "applications", "applicationsets", "appprojects", "clusteroperators", "clusterserviceversions", "subscriptions", "catalogsources",

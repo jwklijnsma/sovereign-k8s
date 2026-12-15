@@ -81,6 +81,7 @@ $EDITOR inventory/hosts.yml group_vars/all/cluster.yml
 ./sk8s.sh bundle-import sk8s-bundle-<version>.tar
 ./sk8s.sh deploy
 ./sk8s.sh status
+./sk8s.sh replace-nodes all        # later: every node again from a newer template (new OS version)
 ```
 
 Requirements in short: Proxmox VE 8/9, a subnet with two VIPs and an address range for

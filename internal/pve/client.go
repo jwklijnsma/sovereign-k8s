@@ -89,6 +89,7 @@ func (c *Client) do(ctx context.Context, method, path string, form url.Values, o
 // VM is one entry of /cluster/resources?type=vm.
 type VM struct {
 	VMID     int    `json:"vmid"`
+	Type     string `json:"type"` // qemu or lxc
 	Node     string `json:"node"`
 	Name     string `json:"name"`
 	Status   string `json:"status"`

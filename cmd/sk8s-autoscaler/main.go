@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -28,6 +29,11 @@ func env(k, def string) string {
 	return def
 }
 
+func envInt(k string) int {
+	n, _ := strconv.Atoi(os.Getenv(k))
+	return n
+}
+
 func main() {
 	var (
 		pveURL   = flag.String("pve-url", env("PVE_URL", ""), "Proxmox VE API, e.g. https://192.168.1.10:8006")
@@ -35,6 +41,10 @@ func main() {
 		pveCA    = flag.String("pve-ca-file", env("PVE_CA_FILE", ""), "CA certificate of the Proxmox API, added to the system roots (normally the Proxmox cluster CA)")
 		pveInsec = flag.Bool("pve-insecure", env("PVE_INSECURE", "") == "true", "skip TLS verification of the Proxmox API (labs only)")
 		endpoint = flag.String("api-endpoint", env("SK8S_API_ENDPOINT", ""), "control plane host:port for kubeadm join (empty = from cluster-info)")
+		tplVMID  = flag.Int("template-vmid", envInt("SK8S_TEMPLATE_VMID"), "VM template of the fixed workers (for NodeReplacements)")
+		tplNode  = flag.String("template-node", env("SK8S_TEMPLATE_NODE", ""), "Proxmox node that holds the VM template")
+		tplStore = flag.String("template-storage", env("SK8S_TEMPLATE_STORAGE", ""), "storage for the disks of a replaced fixed worker")
+		tplPool  = flag.String("template-pool", env("SK8S_TEMPLATE_POOL", ""), "Proxmox resource pool of the cluster's machines")
 		interval = flag.Duration("interval", 20*time.Second, "reconcile interval")
 		listen   = flag.String("listen", ":8080", "address for /metrics and /healthz")
 		dryRun   = flag.Bool("dry-run", false, "log what would change, change nothing")
@@ -73,6 +83,7 @@ func main() {
 	ctl := &autoscaler.Controller{
 		Kube: kc, Cloud: cloud, Log: log, APIEndpoint: *endpoint,
 		Interval: *interval, DryRun: *dryRun, Metrics: autoscaler.NewMetrics(),
+		FixedTemplate: autoscaler.FixedTemplate{Node: *tplNode, VMID: *tplVMID, Storage: *tplStore, Pool: *tplPool},
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", ctl.Metrics)

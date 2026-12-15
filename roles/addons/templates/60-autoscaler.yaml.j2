@@ -20,6 +20,13 @@ rules:
   - apiGroups: [sk8s.io]
     resources: [nodepools/status]
     verbs: [get, patch, update]
+  # NodeReplacement: make a worker again from the current template.
+  - apiGroups: [sk8s.io]
+    resources: [nodereplacements]
+    verbs: [get, list, watch]
+  - apiGroups: [sk8s.io]
+    resources: [nodereplacements/status]
+    verbs: [get, patch, update]
   - apiGroups: [""]
     resources: [nodes]
     verbs: [get, list, watch, patch, delete]
@@ -107,6 +114,11 @@ spec:
             - {name: PVE_INSECURE, value: "{{ proxmox.api_insecure | bool | lower }}"}
             - {name: PVE_CA_FILE, value: /etc/sk8s/proxmox-ca/ca.crt}
             - {name: SK8S_API_ENDPOINT, value: "{{ sk8s_api_fqdn }}:6443"}
+            # Where a fixed worker is cloned from when it is replaced (NodeReplacement).
+            - {name: SK8S_TEMPLATE_VMID, value: "{{ sk8s_template_vmid }}"}
+            - {name: SK8S_TEMPLATE_NODE, value: "{{ proxmox.template_node }}"}
+            - {name: SK8S_TEMPLATE_STORAGE, value: "{{ proxmox.storage }}"}
+            - {name: SK8S_TEMPLATE_POOL, value: "{{ sk8s_pve_pool }}"}
             - name: PVE_TOKEN_SECRET
               valueFrom: {secretKeyRef: {name: sk8s-proxmox, key: token-secret}}
           volumeMounts:

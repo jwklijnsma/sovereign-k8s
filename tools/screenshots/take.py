@@ -12,7 +12,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "docs/assets"
-# file name, console route, theme
+# file name, console route, theme[, button to click first]
 SHOTS = [
     ("console-overview", "/overview", "light"),
     ("console-overview-dark", "/overview", "dark"),
@@ -22,11 +22,14 @@ SHOTS = [
     ("console-cilium", "/r/ciliumlbpools", "light"),
     ("console-gitops", "/r/kustomizations", "light"),
     ("console-metallb", "/r/metallbpools", "light"),
+    ("console-nodes", "/r/nodes", "light"),
+    ("console-node-replace", "/r/nodes", "light", "Replace nodes"),
+    ("console-node-replacements", "/r/nodereplacements", "light"),
 ]
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get("CHROME") or None, args=["--no-sandbox"])
-    for name, route, theme in SHOTS:
+    for name, route, theme, *click in SHOTS:
         ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1,
                                   color_scheme="dark" if theme == "dark" else "light")
         page = ctx.new_page()
@@ -34,6 +37,9 @@ with sync_playwright() as p:
         page.goto("http://127.0.0.1:8765/#" + route)
         page.wait_for_load_state("networkidle")
         time.sleep(1.2)
+        if click:
+            page.get_by_role("button", name=click[0], exact=True).click()
+            time.sleep(0.6)
         page.screenshot(path=f"{OUT}/{name}.png")
         print("wrote", f"{OUT}/{name}.png")
         ctx.close()

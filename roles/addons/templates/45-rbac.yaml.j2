@@ -41,7 +41,7 @@ metadata:
   name: sk8s-nodepool-reader
 rules:
   - apiGroups: [sk8s.io]
-    resources: [nodepools]
+    resources: [nodepools, nodereplacements]
     verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -54,6 +54,11 @@ rules:
   - apiGroups: [sk8s.io]
     resources: [nodepools, nodepools/scale]
     verbs: [get, list, watch, update, patch]
+  # Replacing nodes (NodeReplacement) destroys machines, control-plane nodes
+  # included: cluster admins only.
+  - apiGroups: [sk8s.io]
+    resources: [nodereplacements]
+    verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

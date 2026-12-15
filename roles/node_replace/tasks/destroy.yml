@@ -1,0 +1,46 @@
+---
+# On a Proxmox node: stop and destroy the machine of the node that was taken
+# out of the cluster. The next play makes it again from the current template
+# (roles/proxmox_vms creates what is missing).
+- name: The machine to destroy
+  ansible.builtin.set_fact:
+    _rn: "{{ sk8s_vms | selectattr('name', 'equalto', sk8s_replace_node) | list | first }}"
+
+- name: Guests in the Proxmox cluster
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  register: _res
+  changed_when: false
+
+# By VMID and name: never a guest that only shares the number.
+- name: Where it runs now
+  ansible.builtin.set_fact:
+    _guest: >-
+      {{ _res.stdout | from_json | selectattr('vmid', 'equalto', _rn.vmid)
+         | selectattr('name', 'equalto', _rn.name) | list | first | default({}) }}
+
+- name: Stop it
+  ansible.builtin.command: pvesh create /nodes/{{ _guest.node }}/{{ _guest.type }}/{{ _guest.vmid }}/status/stop
+  when: _guest.status | default('') == 'running'
+  changed_when: true
+
+- name: Wait until it is stopped
+  ansible.builtin.command: pvesh get /nodes/{{ _guest.node }}/{{ _guest.type }}/{{ _guest.vmid }}/status/current --output-format json
+  register: _st
+  until: (_st.stdout | from_json).status == 'stopped'
+  retries: 30
+  delay: 4
+  changed_when: false
+  when: _guest.vmid is defined
+
+- name: Destroy it
+  ansible.builtin.command: pvesh delete /nodes/{{ _guest.node }}/{{ _guest.type }}/{{ _guest.vmid }} --purge 1 --destroy-unreferenced-disks 1
+  when: _guest.vmid is defined
+  changed_when: true
+
+- name: Wait until Proxmox has let go of the VMID
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  register: _after
+  until: _after.stdout | from_json | selectattr('vmid', 'equalto', _rn.vmid) | list | length == 0
+  retries: 30
+  delay: 4
+  changed_when: false

@@ -9,9 +9,9 @@ export function age(ts?: string): string {
 
 export type Tone = "success" | "warning" | "danger" | "info" | "custom";
 export function tone(s: string): Tone {
-  if (/^(Running|Ready|Active|Bound|Succeeded|Complete|Completed|Available|True|Normal|AtLatestKnown|Ready|READY)$/.test(s)) return "success";
-  if (/^(Pending|Provisioning|ContainerCreating|Terminating|Deleting|Progressing|SchedulingDisabled|Warning|Joining|Installing|UpgradePending|InstallPending|Partial|Upgrading)/.test(s)) return "warning";
-  if (/^(Failed|Error|CrashLoopBackOff|NotReady|Lost|ImagePullBackOff|ErrImagePull|OOMKilled|Degraded|Unavailable|CatalogSourceMissing|PackageMissing)/.test(s)) return "danger";
+  if (/^(Running|Ready|Active|Bound|Succeeded|Complete|Completed|Available|True|Normal|AtLatestKnown|Ready|READY|Done)$/.test(s)) return "success";
+  if (/^(Pending|Provisioning|Draining|Creating|ContainerCreating|Terminating|Deleting|Progressing|SchedulingDisabled|Warning|Joining|Installing|UpgradePending|InstallPending|Partial|Upgrading)/.test(s)) return "warning";
+  if (/^(Failed|Refused|Error|CrashLoopBackOff|NotReady|Lost|ImagePullBackOff|ErrImagePull|OOMKilled|Degraded|Unavailable|CatalogSourceMissing|PackageMissing)/.test(s)) return "danger";
   return "custom";
 }
 
@@ -33,6 +33,42 @@ export const nodeStatus = (n: any): string => {
 };
 export const nodeRoles = (n: any) =>
   Object.keys(n.metadata.labels || {}).filter((l) => l.startsWith("node-role.kubernetes.io/")).map((l) => l.split("/")[1]).join(", ") || "-";
+export const isControlPlane = (n: any): boolean => "node-role.kubernetes.io/control-plane" in (n.metadata?.labels || {});
+// Replacing nodes: one NodeReplacement per node, carried out one at a time in
+// the order of their names. Workers first (sk8s-autoscaler makes them again
+// from the current template), then the control plane, its first node last
+// (the agent on the installer host does those). A control plane of fewer than
+// three nodes cannot lose one, so it stays out.
+export function replacePlan(nodes: any[]): { workers: string[]; controlPlane: string[]; kept: string[] } {
+  const names = (l: any[]) => l.map((n) => n.metadata.name as string).sort();
+  const cps = names(nodes.filter(isControlPlane));
+  const all = names(nodes).filter((n) => !cps.includes(n));
+  return cps.length >= 3 || cps.length === 0 ? { workers: all, controlPlane: [...cps.slice(1), ...cps.slice(0, 1)], kept: [] }
+    : { workers: all, controlPlane: [], kept: cps };
+}
+// all: every node of the cluster (to know how large the control plane is);
+// picked: the ones to replace.
+export function replaceBatch(all: any[], picked: any[], now = new Date()) {
+  const want = new Set(picked.map((n) => n.metadata.name as string));
+  const plan = replacePlan(all);
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  const order = [...plan.workers, ...plan.controlPlane].filter((n) => want.has(n));
+  return {
+    workers: plan.workers.filter((n) => want.has(n)), controlPlane: plan.controlPlane.filter((n) => want.has(n)), kept: plan.kept.filter((n) => want.has(n)),
+    requests: order.map((node, i) => ({ apiVersion: "sk8s.io/v1alpha1", kind: "NodeReplacement",
+      metadata: { name: `r${stamp}-${String(i + 1).padStart(2, "0")}-${node}` }, spec: { nodeName: node } })),
+  };
+}
+// What the agent on the installer host reports (ConfigMap sk8s-installer-agent):
+// it builds the node template and replaces control-plane nodes.
+export type MachineAgent = { agent: "none" | "stale" | "ok"; heartbeat: string; bundle: string;
+  template: { state: string; message: string; bundle: string; completed: string } };
+export function machineAgentView(cm: any, now = Date.now()): MachineAgent {
+  const d = cm?.data || {};
+  const hb = d.heartbeat ? Date.parse(d.heartbeat) : NaN;
+  return { agent: isNaN(hb) ? "none" : now - hb > 3 * 60_000 ? "stale" : "ok", heartbeat: d.heartbeat || "", bundle: d.bundle || "",
+    template: { state: d.templateState || "", message: d.templateMessage || "", bundle: d.templateBundle || "", completed: d.templateCompletionTime || "" } };
+}
 export const subjectList = (b: any): string[] =>
   (b.subjects || []).map((s: any) => `${s.kind}: ${s.namespace ? s.namespace + "/" : ""}${s.name}`);
 export const clean = (o: any) => { const c = structuredClone(o); if (c.metadata) delete c.metadata.managedFields; return c; };
