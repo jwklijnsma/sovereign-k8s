@@ -211,7 +211,11 @@ build_flux() {
     grep -q "newTag: $v" "$SRC/flux-$c/config/manager/kustomization.yaml" || die "$c $v: its manifests carry another image tag"
   done
   sed -i -E '/image-reflector-controller|image-automation-controller|source-watcher/d' "$FB/manifests/install/kustomization.yaml"
-  if grep -rn 'https\?://' "$FB/manifests/install/kustomization.yaml" "$FB"/manifests/bases/*-controller/kustomization.yaml; then
+  # Only the shipped controllers count: the bases of the ones left out
+  # (image automation and reflector) still name their release pages.
+  local kz=("$FB/manifests/install/kustomization.yaml")
+  for c in $FLUX_CONTROLLERS; do kz+=("$FB/manifests/bases/$c/kustomization.yaml"); done
+  if grep -n 'https\?://' "${kz[@]}"; then
     die "Flux's manifests would still be fetched from the network (see above)"
   fi
   "$B/kubectl" kustomize "$FB/manifests/install" > "$OUT/manifests/flux/flux.yaml"
