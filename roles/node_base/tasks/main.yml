@@ -24,9 +24,10 @@
   register: _apt
   changed_when: "'moved' in _apt.stdout"
 
-- name: Copy the Debian packages from the bundle
+# The packages of this node's operating system (node_os).
+- name: Copy the node packages from the bundle
   ansible.builtin.copy:
-    src: "{{ bundle_dir }}/debs/"
+    src: "{{ bundle_dir }}/{{ sk8s_node_os_entry.debs }}/"
     dest: /opt/sk8s/debs/
     mode: "0644"
 
@@ -198,7 +199,9 @@
     name: "{{ item }}"
     enabled: false
     state: stopped
-  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  # The last ones only exist on Ubuntu: its updates, snaps and news all want the internet.
+  loop: [apt-daily.timer, apt-daily-upgrade.timer, unattended-upgrades.service, snapd.service, snapd.socket,
+         snapd.seeded.service, motd-news.timer, esm-cache.service, apt-news.service, ua-timer.timer, update-notifier-download.timer]
   failed_when: false
 
 - name: Versions in the template
