@@ -251,7 +251,9 @@
         that:
           - vip.provider != 'kube-vip'
           - not (sk8s_calico | bool) or not (cni.calico.loadbalancer_pool | default(''))
-          - not (sk8s_cilium | bool) or ((cni.cilium.loadbalancer_pools | default([]) | length == 0) and not (cni.cilium.l2_announcements | default(false) | bool))
+          - >-
+            not (sk8s_cilium | bool) or ((cni.cilium.loadbalancer_pools | default([]) | length == 0)
+            and not (cni.cilium.l2_announcements | default(false) | bool))
         fail_msg: >-
           MetalLB cannot share Services of type LoadBalancer with another implementation: use
           vip.provider: keepalived, leave cni.calico.loadbalancer_pool empty, and leave
