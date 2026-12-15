@@ -310,6 +310,12 @@ gitops:
       # CA). You create it; "" = a public or anonymous repository.
       secret_ref: ""
     log_level: info            # info | debug | error
+    # Lockdown (both off = Flux's multi-tenancy lockdown). A Kustomization or
+    # HelmRelease may then only use sources of its own namespace, and
+    # kustomize never fetches a base from a URL (everything comes from the
+    # sources you declared).
+    cross_namespace_refs: false
+    remote_bases: false
     # Extra Flux objects (toolkit.fluxcd.io YAML): GitRepository, Kustomization,
     # HelmRepository, HelmRelease, Provider, Alert, Receiver, ...
     resources: []
@@ -325,9 +331,10 @@ gitops:
       self_heal: true          # put back what was changed in the cluster
     # Who is Argo CD admin: e-mail addresses (and groups from your Dex
     # connectors). identity.admin_email always is. Everyone else who can log
-    # in gets default_role.
+    # in gets default_role: "" (no access; give teams their own AppProject and
+    # roles) or readonly (see every Application and its manifests).
     admins: []
-    default_role: readonly     # readonly | "" (no access)
+    default_role: ""           # "" (no access) | readonly
     # Argo CD's own "admin" user with a generated password (break glass).
     local_admin: false
     # Extra Argo CD objects (argoproj.io YAML): Application, ApplicationSet, AppProject.

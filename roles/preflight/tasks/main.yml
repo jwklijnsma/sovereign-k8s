@@ -230,7 +230,7 @@
       - sk8s_gitops in ['none', 'flux', 'argocd']
       - not (sk8s_argocd | bool) or ((gitops.argocd | default({})).repository is defined)
       - not (sk8s_argocd | bool) or not gitops.argocd.repository.url or (gitops.argocd.repository.url is match('^(ssh|https|http)://'))
-      - not (sk8s_argocd | bool) or ((gitops.argocd.default_role | default('readonly')) in ['readonly', ''])
+      - not (sk8s_argocd | bool) or ((gitops.argocd.default_role | default('')) in ['readonly', ''])
       - not (sk8s_flux | bool) or ((gitops.flux | default({})).repository is defined)
       - not (sk8s_flux | bool) or ((gitops.flux.log_level | default('info')) in ['info', 'debug', 'error'])
       - not (sk8s_flux | bool) or not gitops.flux.repository.url or (gitops.flux.repository.url is match('^(ssh|https|http)://'))

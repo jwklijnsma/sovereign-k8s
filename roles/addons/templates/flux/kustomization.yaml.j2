@@ -22,6 +22,16 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: IfNotPresent
+{% if c != 'source-controller' and not (gitops.flux.cross_namespace_refs | default(false) | bool) %}
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --no-cross-namespace-refs=true
+{% endif %}
+{% if c == 'kustomize-controller' and not (gitops.flux.remote_bases | default(false) | bool) %}
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --no-remote-bases=true
+{% endif %}
 {% endfor %}
 {% else %}
 # gitops.provider is {{ sk8s_gitops | default('none') }}: not used.
