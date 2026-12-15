@@ -98,3 +98,20 @@ data:
   apply: "false"
   workloads.json: {{ sk8s_argocd_workloads | to_json | to_json }}
 {% endif %}
+{% if sk8s_metallb | default(false) | bool %}
+---
+# MetalLB is installed from its own manifest by the installer; the operator
+# reports its health (ClusterOperator "loadbalancer").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payload-loadbalancer
+  namespace: sk8s-system
+  labels: {config.sk8s.io/payload: "true", app.kubernetes.io/part-of: sovereign-k8s}
+data:
+  name: loadbalancer
+  version: {{ sk8s_versions['metallb'] | default('') | string | to_json }}
+  apply: "false"
+  workloads.json: {{ [{'apiVersion': 'apps/v1', 'kind': 'Deployment', 'namespace': 'metallb-system', 'name': 'controller'},
+                      {'apiVersion': 'apps/v1', 'kind': 'DaemonSet', 'namespace': 'metallb-system', 'name': 'speaker'}] | to_json | to_json }}
+{% endif %}

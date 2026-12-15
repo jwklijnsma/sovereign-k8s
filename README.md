@@ -43,6 +43,8 @@ air-gapped site                                               ▼
 - **HA addresses like OpenShift** — keepalived (VRRP with health checks) holds the API VIP on
   the control plane and the apps VIP on the router nodes; kube-vip is the alternative.
   [HA addresses](docs/configuration/ha.md)
+- **LoadBalancer addresses** — optional **MetalLB**, built from source: address pools announced
+  with layer 2 (ARP), BGP to your routers, or both. [MetalLB](docs/configuration/loadbalancer.md)
 - **Router protection** — rate and open-request limits per client address and HSTS on everything
   under `*.apps`, on by default. [Router protection](docs/configuration/router.md)
 - **Choice of pod network** — kube-router (small, default), **Calico** with every option
@@ -96,6 +98,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 | Calico (optional CNI: eBPF/nftables/iptables, BGP, VXLAN/IPIP, WireGuard, LB IPAM) | v3.33.1 |
 | Cilium (optional CNI: eBPF, kube-proxy replacement, WireGuard, Hubble, BGP, L2, LB IPAM) | v1.20.5 |
 | Flux (optional GitOps: source, kustomize, helm, notification controllers) | v2.10.2 |
+| MetalLB (optional LoadBalancer addresses: layer 2 and BGP, native mode) | v0.16.2 |
 | Argo CD (optional GitOps: server with UI, repo-server, controllers; Valkey from Debian) | v3.6.6 |
 | keepalived (API and apps VIPs, default) | Debian 13 package |
 | kube-vip (alternative VIP provider, LoadBalancer) | v1.3.2 |

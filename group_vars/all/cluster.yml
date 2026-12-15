@@ -83,6 +83,50 @@ vip:
     unicast: true            # unicast VRRP between the nodes (no multicast needed)
     advert_int: 1
 
+# MetalLB: addresses for Services of type LoadBalancer (optional), announced
+# with ARP on the node network (layer 2), with BGP to your routers (layer 3),
+# or both. Not together with another LoadBalancer implementation (vip.provider:
+# kube-vip, Calico's loadbalancer_pool, Cilium's loadbalancer_pools).
+# See docs/configuration/loadbalancer.md.
+metallb:
+  enabled: false
+  # Address pools: CIDRs or ranges (first-last). protocols says how a pool is
+  # announced: [layer2], [bgp] or [layer2, bgp].
+  pools:
+    - name: default
+      addresses: [192.168.1.192/27]
+      protocols: [layer2]
+      auto_assign: true        # false: only for Services that ask for this pool
+      avoid_buggy_ips: false   # skip .0 and .255 (some client devices drop them)
+  layer2:
+    interfaces: []             # answer ARP only on these interfaces; [] = all
+    node_selector: {}          # only these nodes announce, e.g. {sk8s.io/ingress: ""}; {} = all
+  bgp:
+    my_asn: 64512
+    # Your routers. The password is a Secret you create in metallb-system
+    # (type kubernetes.io/basic-auth, key "password"), never in this file.
+    #   - name: router1
+    #     address: 192.168.1.1
+    #     asn: 64512            # the same as my_asn = iBGP, another = eBGP
+    #     port: 179
+    #     hold_time: 90s
+    #     keepalive_time: 30s
+    #     ebgp_multihop: false
+    #     password_secret: ""
+    #     source_address: ""
+    #     node_selector: {}     # only these nodes peer with it; {} = all
+    peers: []
+    # Named BGP communities, e.g. {no-export: "65535:65281", internal: "64512:100"}
+    communities: {}
+    advertisement:
+      aggregation_length: 32   # 32 = one route per address; 24 = one per /24
+      local_pref: 0            # 0 = not set; only when every peer is iBGP
+      communities: []          # names from communities above, or values
+  log_level: info              # all | debug | info | warn | error | none
+  # Extra MetalLB objects (metallb.io YAML), applied as-is: more
+  # L2Advertisements or BGPAdvertisements per pool, BGPPeers, ...
+  resources: []
+
 # Protection at the router, for everything under *.apps: limits per client
 # address, so one client (or one attacker) cannot use up the router or the
 # applications behind it. Applied when the router sees the client's own

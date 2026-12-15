@@ -224,6 +224,64 @@
     quiet: true
   when: sk8s_cilium | bool
 
+- name: Check the MetalLB options
+  when: sk8s_metallb | bool
+  block:
+    - name: Pools, protocols and peers
+      ansible.builtin.assert:
+        that:
+          - metallb.pools | default([]) | length > 0
+          - metallb.pools | rejectattr('name', 'defined') | list | length == 0
+          - metallb.pools | rejectattr('addresses', 'defined') | list | length == 0
+          - metallb.pools | rejectattr('protocols', 'defined') | list | length == 0
+          - metallb.pools | map(attribute='protocols') | flatten | difference(['layer2', 'bgp']) | length == 0
+          - metallb.pools | map(attribute='addresses') | flatten | reject('match', '^[0-9a-fA-F.:]+(/[0-9]+|\\s*-\\s*[0-9a-fA-F.:]+)$') | list | length == 0
+          - sk8s_metallb_bgp_pools | length == 0 or (metallb.bgp.peers | default([]) | length > 0)
+          - (metallb.bgp.peers | default([])) | rejectattr('name', 'defined') | list | length == 0
+          - (metallb.bgp.peers | default([])) | rejectattr('address', 'defined') | list | length == 0
+          - (metallb.bgp.peers | default([])) | rejectattr('asn', 'defined') | list | length == 0
+          - (metallb.bgp.my_asn | default(64512) | int) > 0
+        fail_msg: >-
+          cluster.yml, metallb: at least one pool; every pool has a name, addresses (CIDRs such as
+          192.168.1.192/27 or ranges such as 192.168.1.200-192.168.1.220) and protocols ([layer2],
+          [bgp] or both); a pool with bgp needs metallb.bgp.peers, each with name, address and asn.
+          See docs/configuration/loadbalancer.md.
+    - name: One LoadBalancer implementation
+      ansible.builtin.assert:
+        that:
+          - vip.provider != 'kube-vip'
+          - not (sk8s_calico | bool) or not (cni.calico.loadbalancer_pool | default(''))
+          - not (sk8s_cilium | bool) or ((cni.cilium.loadbalancer_pools | default([]) | length == 0) and not (cni.cilium.l2_announcements | default(false) | bool))
+        fail_msg: >-
+          MetalLB cannot share Services of type LoadBalancer with another implementation: use
+          vip.provider: keepalived, leave cni.calico.loadbalancer_pool empty, and leave
+          cni.cilium.loadbalancer_pools empty with l2_announcements: false.
+    - name: Are MetalLB's manifests in the bundle?
+      ansible.builtin.stat:
+        path: "{{ bundle_dir }}/manifests/metallb/metallb-native.yaml"
+      register: _metallbyaml
+    - name: Does the bundle have MetalLB?
+      ansible.builtin.assert:
+        that:
+          - sk8s_manifest.images['metallb-controller'] is defined
+          - sk8s_manifest.images['metallb-speaker'] is defined
+          - _metallbyaml.stat.exists
+        fail_msg: >-
+          cluster.yml asks for MetalLB, but bundle {{ sk8s_manifest.bundle_version | default('?') }} was
+          built without it. Build a new bundle with this version of sovereign-k8s (bundle/build.sh all)
+          or set metallb.enabled: false.
+        quiet: true
+    # Two BGP speakers on one node address confuse most routers.
+    - name: Warn about a second BGP speaker on the nodes
+      ansible.builtin.debug:
+        msg: >-
+          metallb: a pool is announced with BGP while {{ cni.plugin }} can speak BGP from the same node
+          addresses. Peer MetalLB with routers that {{ cni.plugin }} does not peer with, or announce the
+          pools with layer2. See docs/configuration/loadbalancer.md.
+      when:
+        - sk8s_metallb_bgp_pools | length > 0
+        - cni.plugin == 'kube-router' or (sk8s_calico | bool and (cni.calico.bgp.enabled | default(true) | bool))
+
 - name: Check the GitOps option
   ansible.builtin.assert:
     that:
