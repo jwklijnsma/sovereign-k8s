@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { age, clean, nodeRoles, nodeStatus, podStatus, ready, restarts, store, subjectList, tone, updateView } from "./util";
+import {
+  age, applyTheme, asTheme, clean, isDark, nodeRoles, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
+} from "./util";
 
 describe("age", () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-10T12:00:00Z")); });
@@ -114,5 +116,41 @@ describe("updateView", () => {
   });
   it("calls an agent stale after three minutes", () => {
     expect(updateView({ status: { update: { heartbeat: "2026-12-13T11:50:00Z" } } }, now).agent).toBe("stale");
+  });
+});
+
+describe("theme", () => {
+  it("reads a stored setting, falling back to the system", () => {
+    expect(asTheme("dark")).toBe("dark");
+    expect(asTheme("light")).toBe("light");
+    expect(asTheme("system")).toBe("system");
+    expect(asTheme("")).toBe("system");
+    expect(asTheme("solarized")).toBe("system");
+  });
+
+  it("follows the operating system only on the system setting", () => {
+    expect(isDark("dark", false)).toBe(true);
+    expect(isDark("light", true)).toBe(false);
+    expect(isDark("system", true)).toBe(true);
+    expect(isDark("system", false)).toBe(false);
+  });
+
+  it("toggles to the opposite of what is on screen", () => {
+    expect(toggledTheme("light", false)).toBe("dark");
+    expect(toggledTheme("dark", false)).toBe("light");
+    expect(toggledTheme("system", true)).toBe("light");
+    expect(toggledTheme("system", false)).toBe("dark");
+    // Twice brings the same look back.
+    expect(isDark(toggledTheme(toggledTheme("system", true), true), true)).toBe(true);
+  });
+
+  it("puts PatternFly's dark class on the page", () => {
+    applyTheme("dark");
+    expect(document.documentElement.classList.contains("pf-v6-theme-dark")).toBe(true);
+    applyTheme("light");
+    expect(document.documentElement.classList.contains("pf-v6-theme-dark")).toBe(false);
+    // jsdom has no matchMedia, or reports light: "system" is then light.
+    applyTheme("system");
+    expect(document.documentElement.classList.contains("pf-v6-theme-dark")).toBe(false);
   });
 });

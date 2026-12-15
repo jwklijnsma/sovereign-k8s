@@ -2,7 +2,10 @@
 :root {
   --sk8s-eu-blue: #003399;
   --sk8s-eu-gold: #ffcc00;
+  color-scheme: light;
 }
+/* Dark theme: scroll bars, form controls and the page behind the app follow. */
+:root.pf-v6-theme-dark { color-scheme: dark; }
 
 /* Masthead brand: EU stars + wordmark, like the OpenShift logo lockup. */
 .sk8s-brand { display: inline-flex; align-items: center; gap: var(--pf-t--global--spacer--sm); text-decoration: none; }

@@ -71,3 +71,18 @@ export function uploadBundle(file: File, onProgress: (pct: number) => void): Pro
     x.send(file);
   });
 }
+
+// ---- theme -------------------------------------------------------------------
+export type Theme = "system" | "light" | "dark";
+export const asTheme = (v: string): Theme => (v === "light" || v === "dark" ? v : "system");
+// Is the console dark with this setting? "system" follows the operating system.
+export const isDark = (t: Theme, systemDark: boolean): boolean => t === "dark" || (t === "system" && systemDark);
+// The setting the light/dark button in the masthead switches to: the opposite
+// of what is on screen now, whatever setting produced it.
+export const toggledTheme = (t: Theme, systemDark: boolean): Theme => (isDark(t, systemDark) ? "light" : "dark");
+const systemDark = (): boolean => { try { return matchMedia("(prefers-color-scheme: dark)").matches; } catch { return false; } };
+export const systemIsDark = systemDark;
+// Put the theme on <html> (PatternFly's dark theme class).
+export const applyTheme = (t: Theme): void => {
+  document.documentElement.classList.toggle("pf-v6-theme-dark", isDark(t, systemDark()));
+};
