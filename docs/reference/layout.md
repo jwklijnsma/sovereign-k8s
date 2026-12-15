@@ -15,5 +15,5 @@ cmd/ internal/ web/         Go: sk8s-console, sk8s-autoscaler, sk8s-operator (st
 console-ui/                 the console UI (React + PatternFly), built into web/static
 tests/                      template rendering (default, Calico, Cilium, Flux, Argo CD, LXC), bundle signature round trip (Go tests live next to the code)
 docs/ zensical.toml         this site
-.github/workflows/          lint, unit-tests, docs, bundle (EU builder), deploy, release, renovate, automerge, reviewdog
+.github/workflows/          lint, unit-tests, docs, bundle (EU builder), release, renovate, automerge, reviewdog
 ```
