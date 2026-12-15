@@ -36,8 +36,11 @@ permissions:
 
 jobs:
   build:
-    if: ${{ !github.event.repository.fork }}
-    runs-on: ${{ vars.SK8S_RUNNER && fromJSON(vars.SK8S_RUNNER) || 'ubuntu-latest' }}   # no self-hosted runner is registered for this repo
+    # Only runs when a self-hosted EU runner is registered (variable SK8S_RUNNER,
+    # e.g. ["self-hosted","eu-builder"]). Without it the job is skipped, not red:
+    # GitHub-hosted runners are never allowed to build the bundle.
+    if: ${{ !github.event.repository.fork && vars.SK8S_RUNNER != '' }}
+    runs-on: ${{ fromJSON(vars.SK8S_RUNNER || '["self-hosted"]') }}
     timeout-minutes: 240
     permissions:
       contents: write   # attach to the release (github-release mode only)
