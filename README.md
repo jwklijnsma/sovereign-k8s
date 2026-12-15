@@ -63,8 +63,7 @@ air-gapped site                                               ▼
   worker VM from the golden template and join it through the QEMU guest agent (no SSH, no state
   file); idle workers are drained and deleted.
 - **Same toolchain as Shiftmox** — Zensical docs on GitHub Pages, lint / docs / release /
-  auto-release / automerge / renovate / reviewdog workflows, plus `bundle` (EU builder) and
-  `deploy` (self-hosted Proxmox runner).
+  auto-release / automerge / renovate / reviewdog workflows, plus `bundle` (EU builder).
 - **Small and auditable** — the console and the autoscaler are two Go binaries using only the
   standard library.
 
