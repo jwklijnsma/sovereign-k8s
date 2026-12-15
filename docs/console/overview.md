@@ -51,3 +51,18 @@ CI rebuilds the console and fails when `web/static` does not match the source.
 The console follows your operating system's light or dark setting. The sun/moon button in the
 top bar switches between the two with one click; the user menu also has **System default** to
 follow the operating system again. The choice is kept in your browser.
+
+![The console in the dark theme](../assets/console-overview-dark.png)
+
+## Screenshots in these docs
+
+The screenshots are taken from the real console with a small mock backend that serves example
+data (cluster `lab`, `192.168.1.x`, `example.eu`), so no real cluster is shown:
+
+```bash
+python3 tools/screenshots/mock_server.py web/static &
+CHROME=/usr/bin/google-chrome python3 tools/screenshots/take.py docs/assets
+```
+
+Run it again after a change to the console's layout or navigation. The two OperatorHub
+screenshots are not part of this script yet.

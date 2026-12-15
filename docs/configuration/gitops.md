@@ -99,6 +99,8 @@ kubectl -n flux-system annotate gitrepository cluster reconcile.fluxcd.io/reques
 kubectl -n flux-system patch kustomization cluster --type merge -p '{"spec":{"suspend":true}}'                    # pause
 ```
 
+![Flux Kustomizations in the console](../assets/console-gitops.png)
+
 The console lists Git repositories, Kustomizations, Helm repositories and Helm releases under
 **GitOps**, each with its Ready state. The `gitops` ClusterOperator shows the health of the
 four controllers.
