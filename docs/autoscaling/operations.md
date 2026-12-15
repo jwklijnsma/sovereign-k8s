@@ -62,4 +62,6 @@ Prometheus metrics on port 8080 of the controller: `sk8s_nodepool_replicas`,
 ## New template
 
 After a new bundle, `./sk8s.sh rebuild-template`. New machines use the new template; existing
-ones keep running until they are scaled away.
+ones keep running until they are scaled away. The fixed nodes of `cluster.yml` (control plane
+and workers) move to the new template with
+[`./sk8s.sh replace-nodes`](../reference/replace-nodes.md).

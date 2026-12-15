@@ -9,7 +9,7 @@
   block:
     - name: Join token
       ansible.builtin.command: kubeadm token create --ttl 30m --description "sk8s worker join {{ inventory_hostname }}"
-      delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+      delegate_to: "{{ sk8s_kube_delegate }}"
       register: _token
       changed_when: true
       no_log: true
@@ -21,7 +21,7 @@
           openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt | openssl pkey -pubin -outform der
           | sha256sum | cut -d' ' -f1
         executable: /bin/bash
-      delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+      delegate_to: "{{ sk8s_kube_delegate }}"
       register: _hash
       changed_when: false
 
@@ -45,7 +45,7 @@
   ansible.builtin.command: >-
     kubectl --kubeconfig /etc/kubernetes/admin.conf label node {{ inventory_hostname }}
     node-role.kubernetes.io/worker= --overwrite
-  delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+  delegate_to: "{{ sk8s_kube_delegate }}"
   register: _lbl
   until: _lbl.rc == 0
   retries: 30

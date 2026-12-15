@@ -1,13 +1,13 @@
 ---
+# The first control-plane node starts the cluster; every other one joins it,
+# and so does a first node that is being replaced (group_vars/all/derived.yml).
 - name: Control plane init
   ansible.builtin.include_tasks: init.yml
-  when: inventory_hostname == groups['sk8s_control_plane'][0]
+  when: sk8s_cp_init | bool
 
 - name: Control plane join
   ansible.builtin.include_tasks: join_control_plane.yml
-  when:
-    - inventory_hostname in groups['sk8s_control_plane']
-    - inventory_hostname != groups['sk8s_control_plane'][0]
+  when: sk8s_cp_join | bool
 
 - name: Worker join
   ansible.builtin.include_tasks: join_worker.yml

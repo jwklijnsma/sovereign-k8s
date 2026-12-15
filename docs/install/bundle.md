@@ -65,7 +65,11 @@ the bundle was built in an EU/EEA country.
 ./sk8s.sh deploy registry          # imports the new images (the registry is read-only otherwise)
 ./sk8s.sh rebuild-template         # new node software for new and autoscaled workers
 ./sk8s.sh deploy addons            # new platform versions
+./sk8s.sh replace-nodes all        # optional: the existing nodes on the new template, one at a time
 ```
+
+The last step is how the nodes get a newer operating system; see
+[Replace nodes](../reference/replace-nodes.md).
 
 Upgrading Kubernetes itself on existing nodes (`kubeadm upgrade`) is a separate, deliberate step
 and not automated yet. The same holds for the console's Update button below: it runs `./sk8s.sh deploy`.

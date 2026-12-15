@@ -13,6 +13,8 @@ Usage: ./sk8s.sh <command> [args]
   bundle-info          show what is in the unpacked bundle
   deploy [STAGE]       install or update the cluster; STAGE = template|vms|registry|kubernetes|addons
   rebuild-template     build the golden template(s) again (after a new bundle)
+  replace-node NAME    make one control-plane or worker node again from the current template
+  replace-nodes WHAT   the same for workers | control-plane | all, one node at a time
   status               nodes, node pools and platform pods
   scale POOL N         set the number of machines of a NodePool
   autoscale POOL MIN MAX | off
@@ -149,6 +151,32 @@ EOF
     ;;
   rebuild-template)
     ansible-playbook site.yml --tags template -e sk8s_rebuild_template=true
+    ;;
+  replace-node|replace-nodes)
+    # One node at a time: drain, out of the cluster (and etcd), destroy the
+    # machine, make it again from the current template, join, wait until
+    # Ready. The next node only starts when this one is back.
+    need ansible-playbook
+    what="${1:-}"
+    [ -n "$what" ] || { echo "usage: ./sk8s.sh replace-node NAME | replace-nodes workers|control-plane|all" >&2; exit 2; }
+    mkdir -p .work && exec 9> .work/deploy.lock
+    flock -n 9 || { echo "another deploy is running (.work/deploy.lock)" >&2; exit 1; }
+    ansible-playbook site.yml --tags replace-plan -e "sk8s_replace=$what" >/dev/null \
+      || { ansible-playbook site.yml --tags replace-plan -e "sk8s_replace=$what" 2>&1 | grep -E 'msg|fatal' >&2; exit 1; }
+    mapfile -t plan < .work/replace-plan
+    echo "Replacing, one at a time: ${plan[*]}"
+    echo "Each node is drained, its machine is destroyed and made again from the current template."
+    if [ "${SK8S_YES:-}" != 1 ]; then
+      read -r -p "Type the cluster name ($(cluster)) to go ahead: " c
+      [ "$c" = "$(cluster)" ] || { echo "not confirmed" >&2; exit 1; }
+    fi
+    for n in "${plan[@]}"; do
+      echo "=== $(now) replacing $n"
+      ansible-playbook site.yml --tags replace,keepalived,kubernetes -e "sk8s_replace_node=$n" \
+        || { echo "replacing $n failed; fix the cause and run: ./sk8s.sh replace-node $n (it starts over for this node)" >&2; exit 1; }
+      echo "=== $(now) $n is back and Ready"
+    done
+    kc get nodes -o wide
     ;;
   status)
     kc get nodes -o wide

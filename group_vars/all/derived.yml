@@ -109,3 +109,28 @@ sk8s_router_chain: >-
 sk8s_metallb: "{{ (metallb | default({})).enabled | default(false) | bool }}"
 sk8s_metallb_l2_pools: "{{ (metallb | default({})).pools | default([]) | selectattr('protocols', 'defined') | selectattr('protocols', 'contains', 'layer2') | map(attribute='name') | list }}"
 sk8s_metallb_bgp_pools: "{{ (metallb | default({})).pools | default([]) | selectattr('protocols', 'defined') | selectattr('protocols', 'contains', 'bgp') | map(attribute='name') | list }}"
+
+# Replacing nodes (./sk8s.sh replace-node / replace-nodes): one machine at a
+# time is taken out of the cluster, destroyed and made again from the current
+# template. sk8s_replace_node is the one being replaced in this run ("" in a
+# normal deploy).
+sk8s_replace_node: ""
+# The control-plane node that hands out join tokens and runs kubectl for the
+# others: the first one, unless that is the node being replaced.
+# (reject keeps the order of the group; difference does not.)
+sk8s_kube_delegate: "{{ groups['sk8s_control_plane'] | reject('equalto', sk8s_replace_node) | first }}"
+# Only the first control-plane node may start a cluster, and never when it is
+# being replaced: a replaced first node joins the cluster that is already there.
+sk8s_cp_init: "{{ inventory_hostname == groups['sk8s_control_plane'][0] and sk8s_replace_node != inventory_hostname }}"
+sk8s_cp_join: "{{ inventory_hostname in groups['sk8s_control_plane'] and not (sk8s_cp_init | bool) }}"
+# Which nodes "replace-nodes <what>" replaces, in order: workers first, then
+# the other control-plane nodes, the first control-plane node last. <what> is
+# workers, control-plane, all, or one node name. The registry is never in it.
+sk8s_replace: ""
+sk8s_replace_workers: "{{ sk8s_vms | selectattr('role', 'equalto', 'worker') | map(attribute='name') | list }}"
+sk8s_replace_cps: "{{ sk8s_vms | selectattr('role', 'equalto', 'control-plane') | map(attribute='name') | list }}"
+sk8s_replace_plan: >-
+  {{ sk8s_replace_workers if sk8s_replace == 'workers'
+     else (sk8s_replace_cps[1:] + sk8s_replace_cps[:1]) if sk8s_replace == 'control-plane'
+     else (sk8s_replace_workers + sk8s_replace_cps[1:] + sk8s_replace_cps[:1]) if sk8s_replace == 'all'
+     else ([sk8s_replace] if sk8s_replace in (sk8s_replace_workers + sk8s_replace_cps) else []) }}

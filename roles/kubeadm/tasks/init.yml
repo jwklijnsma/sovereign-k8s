@@ -21,6 +21,30 @@
     dest: /etc/kubernetes/sk8s/kubeadm-init.yaml
     mode: "0600"
 
+# A node without admin.conf while the API already answers is a first node
+# that lost its disk or was made again: kubeadm init here would start a
+# second, empty cluster next to the real one.
+- name: Is there a cluster at the API address already?
+  ansible.builtin.uri:
+    url: "https://{{ api_vip }}:6443/livez"
+    validate_certs: false
+    status_code: [200, 401, 403]
+    timeout: 5
+  register: _existing_api
+  failed_when: false
+  changed_when: false
+  when: not _admin.stat.exists
+
+- name: Never start a second cluster
+  ansible.builtin.assert:
+    that: (_existing_api.status | default(-1) | int) not in [200, 401, 403]
+    fail_msg: >-
+      {{ inventory_hostname }} has no /etc/kubernetes/admin.conf, but an API server already answers at
+      https://{{ api_vip }}:6443. Refusing to run kubeadm init: that would start a new, empty cluster.
+      To make this node again as a member of the existing cluster, run
+      ./sk8s.sh replace-node {{ inventory_hostname }}.
+  when: not _admin.stat.exists
+
 - name: Run kubeadm init
   ansible.builtin.command: kubeadm init --config /etc/kubernetes/sk8s/kubeadm-init.yaml --upload-certs
   when: not _admin.stat.exists
