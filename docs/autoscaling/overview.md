@@ -3,8 +3,6 @@
 A **NodePool** (`nodepools.sk8s.io`) is a group of worker VMs cloned from the golden template.
 It works like an OpenShift **MachineSet** with the **ClusterAutoscaler's** min/max built in:
 
-![NodePools in the console](../assets/console-nodepool.png)
-
 ```yaml
 apiVersion: sk8s.io/v1alpha1
 kind: NodePool
@@ -28,6 +26,10 @@ spec:
     diskSize: 60G
     network: {cidr: 192.168.1.0/24, gateway: 192.168.1.1, rangeStart: 192.168.1.100, rangeEnd: 192.168.1.119}
 ```
+
+The console lists the pools under **Compute → NodePools**:
+
+![NodePools in the console](../assets/console-nodepool.png)
 
 ```mermaid
 sequenceDiagram
