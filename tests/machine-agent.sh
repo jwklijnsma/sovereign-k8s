@@ -176,7 +176,7 @@ open(out, "w").write(base64.b64encode(buf.getvalue()).decode())
 PY
 }
 mkstate file=./pki/ca.crt file=./secrets/encryption.key
-"$w/sk8s.sh" state-pull | grep -q "2 files" || fail "state-pull did not report 2 files"
+grep -q "2 files" < <("$w/sk8s.sh" state-pull) || fail "state-pull did not report 2 files"
 [ "$(cat "$w/.work/state/demo/pki/ca.crt")" = "from the cluster" ] || fail "the state was not updated"
 [ "$(stat -c %a "$w/.work/state/demo/secrets/encryption.key")" = 600 ] || fail "a state file is not 0600"
 [ "$(cat "$w/.work/state/demo/ssh/id_ed25519")" = "host key" ] || fail "the SSH key was touched"
@@ -226,7 +226,7 @@ echo "ok: control-plane nodes are replaced one per step, with progress"
 queue r2:lab-cp-2:installer:Pending; touch "$t/fail"; : > "$t/ansible"
 agent
 [ "$(phase r2)" = Failed ] || fail "r2 is $(phase r2)"
-message r2 | grep -q "etcd member is not healthy.*full log on the installer host" || fail "message: $(message r2)"
+grep -q "etcd member is not healthy.*full log on the installer host" < <(message r2) || fail "message: $(message r2)"
 rm "$t/fail"; n=$(ran sk8s_replace_node)
 agent
 [ "$(ran sk8s_replace_node)" = "$n" ] || fail "a failed replacement was retried by itself"
@@ -238,7 +238,7 @@ echo "ok: a failed replacement waits for Retry"
 queue r2:lab-cp-2:installer:Pending; echo "2026.12.13-old" > "$t/current"; : > "$t/ansible"
 agent
 [ "$(phase r2)" = Failed ] || fail "wrong bundle: r2 is $(phase r2)"
-message r2 | grep -q "bundle-import" || fail "wrong bundle: $(message r2)"
+grep -q "bundle-import" < <(message r2) || fail "wrong bundle: $(message r2)"
 [ ! -s "$t/ansible" ] || fail "replaced a node from a bundle the cluster does not run"
 echo "2026.12.20-abc" > "$t/current"
 echo "ok: no replacement from a bundle that is not what the cluster runs"
@@ -258,7 +258,7 @@ echo "ok: a bad node name is never run"
 queue r2:lab-cp-2:installer:Creating r3:lab-cp-3:installer:Pending r4:lab-worker-1:autoscaler:Draining
 "$w/sk8s.sh" update-agent recover
 [ "$(phase r2)" = Failed ] || fail "recover: r2 is $(phase r2)"
-message r2 | grep -q "stopped during the replacement" || fail "recover: $(message r2)"
+grep -q "stopped during the replacement" < <(message r2) || fail "recover: $(message r2)"
 [ "$(phase r3)$(phase r4)" = PendingDraining ] || fail "recover touched other replacements"
 echo "ok: a replacement the agent was busy with is marked failed when it starts again"
 echo "machine agent: all checks passed"
