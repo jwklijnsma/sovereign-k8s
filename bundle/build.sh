@@ -684,16 +684,19 @@ ExecStart=/usr/bin/ssh-keygen -A
 [Install]
 WantedBy=multi-user.target
 UNIT
-  local id d f os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
+  local id d f pkgs os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
   for id in $NODE_OS; do
     node_os_conf "$id"
     d=$(node_os_dir "$id" lxc)
     log "LXC image ($id root filesystem for container nodes)"
     rm -rf "${d:?}"; mkdir -p "$d"
     f="$d/${id%%-*}-$os_suite-sk8s-lxc-amd64.tar.zst"
-    # Proxmox configures the network (ifupdown2), hostname, DNS and the root
-    # SSH key of the container; Ansible needs python3 and sudo.
-    sudo mmdebstrap --variant=minbase --mode=unshare --include="$LXC_PACKAGES" "${os_mmopts[@]}" \
+    # Proxmox configures the network (ifupdown2 on Debian, netplan on Ubuntu,
+    # which has no ifupdown2 package), hostname, DNS and the root SSH key of
+    # the container; Ansible needs python3 and sudo.
+    pkgs=$LXC_PACKAGES
+    case "$id" in ubuntu-*) pkgs=${pkgs//ifupdown2/netplan.io,systemd-resolved} ;; esac
+    sudo mmdebstrap --variant=minbase --mode=unshare --include="$pkgs" "${os_mmopts[@]}" \
       --aptopt='Acquire::Retries "3"' \
       --customize-hook="copy-in $W/lxc/sk8s-ssh-hostkeys.service /etc/systemd/system" \
       --customize-hook='chroot "$1" systemctl enable sk8s-ssh-hostkeys.service' \
