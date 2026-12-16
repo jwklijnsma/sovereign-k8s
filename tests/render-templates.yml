@@ -73,7 +73,8 @@
         _rendered:
           results:
             - item: {name: console, file: 50-console.yaml, version: sovereign-k8s}
-              content: "{{ 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x, namespace: sk8s-console}\n---\nkind: NodePool\nmetadata: {name: skipped}\n' | b64encode }}"
+              content: "{{ 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x, namespace: sk8s-console}\n---\n\
+                kind: NodePool\nmetadata: {name: skipped}\n' | b64encode }}"
         _pkg: "{{ lookup('ansible.builtin.file', bundle_dir + '/catalog/demo-operator/package.yaml') | replace('SK8S_REGISTRY', sk8s_registry) | from_yaml }}"
         _bundles:
           demo-operator.v1.0.0: >-
