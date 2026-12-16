@@ -57,7 +57,7 @@ docker run --rm -v "$work/fedora.repo:/repo/fedora.repo:ro" -v "$work/base.txt:/
   set -e
   mkdir -p /tmp/root
   dnf --installroot=/tmp/root --releasever=$fver --setopt=reposdir=/repo --setopt=install_weak_deps=False \
-      -y install --downloadonly --destdir=/out $pkgs
+      -y download --resolve --alldeps --destdir=/out $pkgs
   cd /out
   for f in *.rpm; do
     n=\$(rpm -qp --qf '%{NAME}' \"\$f\")
