@@ -63,7 +63,7 @@
         --net0 virtio,bridge={{ proxmox.bridge }}{{ (',tag=' ~ proxmox.vlan) if proxmox.vlan else '' }}
         --scsi0 {{ proxmox.storage }}:0,import-from={{ sk8s_os_image_dest }},discard=on,ssd=1,iothread=1
         --ide2 {{ proxmox.storage }}:cloudinit --boot order=scsi0
-        --ciuser {{ sk8s_ssh_user }} --sshkeys /root/.sk8s-{{ cluster_name }}.pub
+        {{ ('--ciuser ' ~ sk8s_ssh_user) if not (sk8s_fcos | bool) else '' }} --sshkeys /root/.sk8s-{{ cluster_name }}.pub
         --ipconfig0 ip={{ template_build_ip }}/{{ sk8s_prefix }},gw={{ network.gateway }}
         --nameserver "{{ network.nameservers | join(' ') }}" --searchdomain {{ network.search_domain }}
         --tags sk8s;sk8s-template --description "sovereign-k8s template, bundle {{ sk8s_manifest.bundle_version }}, node OS {{ sk8s_node_os }}"
@@ -100,6 +100,6 @@
         groups: sk8s_template_builder
         sk8s_guest: vm
         ansible_host: "{{ template_build_ip }}"
-        ansible_user: "{{ sk8s_ssh_user }}"
+        ansible_user: "{{ sk8s_template_ssh_user }}"
         ansible_ssh_private_key_file: "{{ sk8s_ssh_key }}"
         ansible_ssh_common_args: "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ state_dir }}/ssh/known_hosts_template_vm"

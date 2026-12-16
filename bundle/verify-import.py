@@ -146,9 +146,10 @@ def check_manifest(root, signed):
         for osid, e in nos["available"].items():
             need(re.match(r"^[a-z0-9][a-z0-9.-]{0,31}$", osid or ""), f"node OS id {osid!r}")
             need(isinstance(e, dict) and isinstance(e.get("name"), str) and e["name"], f"node OS {osid!r} needs a name")
-            debs = e.get("debs")
-            need(isinstance(debs, str) and debs and safe_rel(debs) == debs, f"node OS {osid!r} needs a debs directory")
-            need(any(s.startswith(debs + "/") and s.endswith(".deb") for s in signed), f"node OS {osid!r}: no signed packages in {debs}")
+            kind, ext = ("rpms", ".rpm") if "rpms" in e else ("debs", ".deb")
+            debs = e.get(kind)
+            need(isinstance(debs, str) and debs and safe_rel(debs) == debs, f"node OS {osid!r} needs a {kind} directory")
+            need(any(s.startswith(debs + "/") and s.endswith(ext) for s in signed), f"node OS {osid!r}: no signed packages in {debs}")
             for key in ("os_image", "lxc_image"):
                 if key == "lxc_image" and key not in e:
                     continue

@@ -204,6 +204,14 @@
       or choose one of those.
     quiet: true
 
+- name: Fedora CoreOS is for VM nodes only
+  ansible.builtin.assert:
+    that: not (sk8s_fcos | bool) or not (sk8s_lxc | bool)
+    fail_msg: >-
+      Fedora CoreOS is an immutable VM image: it cannot run as an LXC container.
+      Choose another node OS, or make every node a VM (guest.type vm).
+    quiet: true
+
 - name: Does the bundle have the LXC image?
   ansible.builtin.assert:
     that: (sk8s_node_os_entry.lxc_image | default({})).file | default('') | length > 0

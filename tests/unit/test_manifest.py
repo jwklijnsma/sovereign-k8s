@@ -122,8 +122,9 @@ def node_os_inputs(tmp_path, ids=("debian-13", "ubuntu-24.04")):
     args, out = bundle_inputs(tmp_path)
     for i, osid in enumerate(ids):
         base = out if i == 0 else out / "node-os" / osid
-        (base / "debs").mkdir(parents=True, exist_ok=True)
-        (base / "debs" / "keepalived.deb").write_bytes(b"deb " + osid.encode())
+        pk, ext = ("rpms", "rpm") if osid.startswith("fedora") else ("debs", "deb")
+        (base / pk).mkdir(parents=True, exist_ok=True)
+        (base / pk / f"keepalived.{ext}").write_bytes(b"pkg " + osid.encode())
         if i:
             (base / "os").mkdir()
             (base / "os" / f"{osid}.img").write_bytes(b"disk " + osid.encode())
@@ -148,6 +149,22 @@ def test_node_operating_systems(tmp_path, run):
     assert "lxc_image" not in ubu  # no LXC root filesystem built for it
 
 
+def test_fedora_coreos_has_rpms_and_no_lxc(tmp_path, run):
+    args, out = node_os_inputs(tmp_path, ids=("debian-13", "fedora-coreos"))
+    r = run("bundle/manifest.py", *args, env={"SK8S_BUILD_COUNTRY": "NL", "NODE_OS": "debian-13 fedora-coreos"})
+    assert r.returncode == 0, r.stderr
+    fc = json.loads((out / "manifest.json").read_text())["node_os"]["available"]["fedora-coreos"]
+    assert fc["family"] == "fedora" and fc["rpms"] == "node-os/fedora-coreos/rpms" and "debs" not in fc
+    assert "lxc_image" not in fc
+
+
+def test_fedora_coreos_without_rpms_is_refused(tmp_path, run):
+    args, out = node_os_inputs(tmp_path, ids=("debian-13", "fedora-coreos"))
+    (out / "node-os/fedora-coreos/rpms/keepalived.rpm").unlink()
+    r = run("bundle/manifest.py", *args, env={"SK8S_BUILD_COUNTRY": "NL", "NODE_OS": "debian-13 fedora-coreos"})
+    assert r.returncode != 0 and "no node packages for fedora-coreos" in r.stderr
+
+
 def test_node_os_from_the_versions_file(tmp_path, run):
     args, out = node_os_inputs(tmp_path, ids=("debian-13",))
     with (tmp_path / "versions.env").open("a") as f:
@@ -158,7 +175,7 @@ def test_node_os_from_the_versions_file(tmp_path, run):
 
 
 @pytest.mark.parametrize(("ids", "breakit", "want"), [
-    ("debian-13 fedora-42", None, "unknown node OS"),
+    ("debian-13 nixos-25", None, "unknown node OS"),
     ("debian-13 ubuntu-24.04", "node-os/ubuntu-24.04/os/ubuntu-24.04.img", "no OS image for ubuntu-24.04"),
     ("debian-13 ubuntu-24.04", "node-os/ubuntu-24.04/debs/keepalived.deb", "no node packages for ubuntu-24.04"),
     ("debian-13", "debs/keepalived.deb", "no node packages for debian-13"),

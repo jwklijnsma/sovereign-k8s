@@ -42,6 +42,11 @@ sk8s_versions: "{{ sk8s_manifest.versions | default({}) }}"
 sk8s_k8s_version: "{{ sk8s_versions.kubernetes | default('v0.0.0') }}"
 
 sk8s_ssh_user: sk8s
+# Fedora CoreOS (node OS family fedora): an immutable image with no apt,
+# cloud-init or python. Its first user is "core" (Proxmox cannot name another);
+# the template build creates sk8s there, so clones are reached like every other node.
+sk8s_fcos: "{{ (sk8s_node_os_entry.family | default('debian')) == 'fedora' }}"
+sk8s_template_ssh_user: "{{ 'core' if sk8s_fcos | bool else sk8s_ssh_user }}"
 sk8s_ssh_key: "{{ state_dir }}/ssh/id_ed25519"
 sk8s_pki: "{{ state_dir }}/pki"
 sk8s_secrets: "{{ state_dir }}/secrets"
