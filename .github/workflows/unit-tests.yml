@@ -198,6 +198,7 @@ jobs:
     if: ${{ always() }}
     needs: [go, go-fuzz, console-ui, python]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: All unit test jobs succeeded
         env:
