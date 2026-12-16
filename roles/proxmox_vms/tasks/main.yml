@@ -7,6 +7,16 @@
   register: _res
   changed_when: false
 
+# A machine that exists is addressed on the node it runs on now: the load
+# balancer or an administrator may have moved it away from cluster.yml's node.
+- name: Where the existing machines run
+  ansible.builtin.set_fact:
+    sk8s_vms: >-
+      {%- set where = dict((_res.stdout | from_json) | map(attribute='vmid') | zip((_res.stdout | from_json) | map(attribute='node'))) -%}
+      {%- set out = [] -%}
+      {%- for v in sk8s_vms -%}{%- set _ = out.append(v | combine({'node': where.get(v.vmid, v.node)})) -%}{%- endfor -%}
+      {{ out }}
+
 - name: Which machines are missing
   ansible.builtin.set_fact:
     _existing: "{{ _res.stdout | from_json | map(attribute='vmid') | list }}"
