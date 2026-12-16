@@ -65,6 +65,6 @@ docker run --rm -v "$work/fedora.repo:/repo/fedora.repo:ro" -v "$work/base.txt:/
   done
   true
 "
-ls "$out"/*.rpm > /dev/null
+find "$out" -name "*.rpm" | grep -q .
 ( cd "$out" && sha256sum ./*.rpm > SHA256SUMS )
-echo "fcos-rpms: $(ls "$out"/*.rpm | wc -l) packages for $release"
+echo "fcos-rpms: $(find "$out" -name "*.rpm" | wc -l) packages for $release"
