@@ -22,6 +22,33 @@
   "lxc_image": {
     "file": "debian-trixie-sk8s-lxc-amd64.tar.zst"
   },
+  "node_os": {
+    "default": "debian-13",
+    "available": {
+      "debian-13": {
+        "name": "Debian 13 (trixie)",
+        "family": "debian",
+        "debs": "debs",
+        "os_image": {
+          "file": "debian-13-genericcloud-amd64.qcow2",
+          "path": "os/debian-13-genericcloud-amd64.qcow2"
+        },
+        "lxc_image": {
+          "file": "debian-trixie-sk8s-lxc-amd64.tar.zst",
+          "path": "lxc/debian-trixie-sk8s-lxc-amd64.tar.zst"
+        }
+      },
+      "ubuntu-24.04": {
+        "name": "Ubuntu 24.04 LTS (noble)",
+        "family": "ubuntu",
+        "debs": "node-os/ubuntu-24.04/debs",
+        "os_image": {
+          "file": "ubuntu-24.04-server-cloudimg-amd64.img",
+          "path": "node-os/ubuntu-24.04/os/ubuntu-24.04-server-cloudimg-amd64.img"
+        }
+      }
+    }
+  },
   "images": {
     "kube-apiserver": {
       "repo": "k8s/kube-apiserver",

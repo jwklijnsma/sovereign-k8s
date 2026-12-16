@@ -35,7 +35,7 @@ die() { echo "error: $*" >&2; exit 1; }
 
 step_toolchain() {
   "$here/assert-eu-builder.sh"
-  if [ -x "$GOROOT_DIR/bin/go" ] && "$GOROOT_DIR/bin/go" version | grep -q "go$GO_VERSION "; then
+  if [ -x "$GOROOT_DIR/bin/go" ] && grep -q "go$GO_VERSION " < <("$GOROOT_DIR/bin/go" version); then
     echo "Go $GO_VERSION present"; return
   fi
   log "Go $GO_VERSION (checksum from go.dev's release list)"
@@ -64,7 +64,7 @@ fetch() { # fetch NAME REPO TAG - shallow clone of one tag
 
 fetch_commit() { # fetch_commit NAME REPO COMMIT - one commit (for versions given as git describe)
   local name=$1 url=$2 commit=$3 d="$SRC/$1"
-  if [ -d "$d/.git" ] && git -C "$d" rev-parse HEAD | grep -q "^$commit"; then
+  if [ -d "$d/.git" ] && grep -q "^$commit" < <(git -C "$d" rev-parse HEAD); then
     echo "$name $commit $(git -C "$d" rev-parse HEAD)" >> "$W/sources.txt"
     return
   fi
@@ -201,7 +201,7 @@ build_flux() {
   local B=$1 FB="$W/flux" c v
   rm -rf "${FB:?}"
   mkdir -p "$FB/bin" "$OUT/manifests/flux"
-  cp -r "$SRC/flux2/manifests" "$FB/manifests"
+  cp -R "$SRC/flux2/manifests" "$FB/manifests"
   for c in $FLUX_CONTROLLERS; do
     v=$(flux_controller_version "$c")
     (cd "$SRC/flux-$c" && go build -ldflags "-s -w -buildid=" -o "$FB/bin/$c" main.go)
@@ -340,7 +340,7 @@ build_cilium() {
   (cd "$SRC/helm" && go build -ldflags "-s -w -buildid= -X helm.sh/helm/v4/internal/version.version=$HELM_VERSION" -o "$B/helm" ./cmd/helm)
   rm -rf "${OUT:?}/manifests/cilium"
   mkdir -p "$OUT/manifests/cilium"
-  cp -rL "$C/install/kubernetes/cilium" "$OUT/manifests/cilium/chart"
+  cp -RL "$C/install/kubernetes/cilium" "$OUT/manifests/cilium/chart"
   HELM_CACHE_HOME="$W/helm/cache" HELM_CONFIG_HOME="$W/helm/config" HELM_DATA_HOME="$W/helm/data" \
     "$B/helm" template cilium "$OUT/manifests/cilium/chart" --namespace kube-system --kube-version "$KUBERNETES_VERSION" \
       --values "$here/cilium-values-check.yaml" > "$CB/rendered.yaml" \
@@ -420,10 +420,11 @@ step_base() {
   # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
   rootfs "$W/base/base-argocd.tar" "ca-certificates,tzdata,git,tini,gpg,gpg-agent,connect-proxy,openssh-client" \
     'chroot "$1" sh -c "groupadd -g 999 argocd && useradd -r -u 999 -g argocd -d /home/argocd argocd && mkdir -p /home/argocd /app/config/ssh /app/config/tls /app/config/gpg/source /app/config/gpg/keys && chown argocd:0 /home/argocd && chmod g=u /home/argocd && touch /app/config/ssh/ssh_known_hosts && ln -sf /app/config/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts && chown argocd /app/config/gpg/keys && chmod 0700 /app/config/gpg/keys"'
-  # Argo CD's cache: Valkey (Redis protocol) from Debian's own packages.
+  # Argo CD's cache: Valkey (Redis protocol) from Debian's own packages. The
+  # version becomes an image tag, so a "+" in it (8.1.1+dfsg1) turns into "_".
   rootfs "$W/base/base-valkey.tar" "ca-certificates,tzdata,valkey-server"
   tar -xOf "$W/base/base-valkey.tar" ./var/lib/dpkg/status \
-    | awk '$1=="Package:"{x=($2=="valkey-server")} x&&$1=="Version:"{split($2,v,"-");sub(/^[0-9]+:/,"",v[1]);print v[1];exit}' > "$W/base/valkey-version"
+    | awk '$1=="Package:"{x=($2=="valkey-server")} x&&$1=="Version:"{split($2,v,"-");sub(/^[0-9]+:/,"",v[1]);gsub(/[^A-Za-z0-9_.]/,"_",v[1]);print v[1];exit}' > "$W/base/valkey-version"
   [ -s "$W/base/valkey-version" ] || die "cannot read the valkey-server version from the rootfs"
   # Flux's kustomize-controller: git and ssh for remote bases, gnupg for SOPS, tini as init.
   rootfs "$W/base/base-flux.tar" "ca-certificates,tzdata,git,openssh-client,gnupg,tini"
@@ -599,33 +600,75 @@ step_catalog() {
   echo "  cloudnative-pg $v (PostgreSQL $pg)"
 }
 
+# ---- node operating systems ------------------------------------------------
+# NODE_OS (versions.env) lists what the bundle carries; the first is the
+# default and keeps the bundle's old layout (debs/, os/, lxc/), the others go
+# to node-os/<id>/. One place knows where each comes from:
+node_os_conf() { # sets os_suite, os_mirror, os_extra (more apt sources), os_mmopts, os_image_url, os_sums_url, os_sums (algorithm)
+  os_mmopts=() os_extra=()
+  case "$1" in
+    debian-12|debian-13)
+      [ "$1" = debian-12 ] && os_suite=bookworm || os_suite=trixie
+      os_mirror=$DEBIAN_MIRROR
+      os_extra=("deb $DEBIAN_SECURITY_MIRROR $os_suite-security main")
+      os_image_url="https://cloud.debian.org/images/cloud/$os_suite/latest/debian-${1#debian-}-genericcloud-amd64.qcow2"
+      os_sums_url="https://cloud.debian.org/images/cloud/$os_suite/latest/SHA512SUMS"
+      os_sums=sha512
+      # The default node OS on the builder's own suite keeps the pinned image URL.
+      if [ "$os_suite" = "$DEBIAN_SUITE" ]; then os_image_url=$OS_IMAGE_URL os_sums_url=$OS_IMAGE_SUMS_URL; fi
+      ;;
+    ubuntu-24.04|ubuntu-26.04)
+      [ "$1" = ubuntu-24.04 ] && os_suite=noble || os_suite=resolute
+      os_mirror=$UBUNTU_MIRROR
+      os_extra=("deb $UBUNTU_MIRROR $os_suite-updates main universe" "deb $UBUNTU_MIRROR $os_suite-security main universe")
+      [ -f /usr/share/keyrings/ubuntu-archive-keyring.gpg ] || die "$1 needs the ubuntu-keyring package on the builder"
+      os_mmopts=("--components=main,universe" --keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg)
+      os_image_url="$UBUNTU_IMAGES/$os_suite/release/ubuntu-${1#ubuntu-}-server-cloudimg-amd64.img"
+      os_sums_url="$UBUNTU_IMAGES/$os_suite/release/SHA256SUMS"
+      os_sums=sha256
+      ;;
+    *) die "unknown node OS $1 (known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04)" ;;
+  esac
+}
+node_os_dir() { # where OS $1 keeps its files of kind $2 (debs|os|lxc)
+  if [ "$1" = "${NODE_OS%% *}" ]; then echo "$OUT/$2"; else echo "$OUT/node-os/$1/$2"; fi
+}
+
 step_debs() {
-  log "Node packages from the Debian mirror: $NODE_PACKAGES"
-  mkdir -p "$OUT/debs"
-  sudo mmdebstrap --variant=minbase --mode=unshare --skip=cleanup/apt/cache \
-    --customize-hook="chroot \"\$1\" apt-get install -y --download-only $NODE_PACKAGES" \
-    --customize-hook="sync-out /var/cache/apt/archives $OUT/debs" \
-    "$DEBIAN_SUITE" /dev/null "$DEBIAN_MIRROR" "deb $DEBIAN_SECURITY_MIRROR $DEBIAN_SUITE-security main" >/dev/null
-  sudo chown -R "$(id -u):$(id -g)" "$OUT/debs"
-  rm -rf "${OUT:?}/debs/partial"
-  rm -f "${OUT:?}/debs/lock"
-  echo "  $(find "$OUT/debs" -name '*.deb' | wc -l) packages"
+  local id d os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
+  for id in $NODE_OS; do
+    node_os_conf "$id"
+    d=$(node_os_dir "$id" debs)
+    log "Node packages for $id from $os_mirror: $NODE_PACKAGES"
+    rm -rf "${d:?}"; mkdir -p "$d"
+    sudo mmdebstrap --variant=minbase --mode=unshare --skip=cleanup/apt/cache "${os_mmopts[@]}" \
+      --customize-hook="chroot \"\$1\" apt-get install -y --download-only $NODE_PACKAGES" \
+      --customize-hook="sync-out /var/cache/apt/archives $d" \
+      "$os_suite" /dev/null "$os_mirror" "${os_extra[@]}" >/dev/null
+    sudo chown -R "$(id -u):$(id -g)" "$d"
+    rm -rf "${d:?}/partial"
+    rm -f "${d:?}/lock"
+    echo "  $(find "$d" -name '*.deb' | wc -l) packages"
+  done
 }
 
 step_os() {
-  log "VM image"
-  mkdir -p "$OUT/os"
-  local f; f=$(basename "$OS_IMAGE_URL")
-  curl -fsSL -o "$OUT/os/$f" "$OS_IMAGE_URL"
-  curl -fsSL "$OS_IMAGE_SUMS_URL" | grep " $f\$" | sed "s#  .*#  $OUT/os/$f#" | sha512sum -c -
+  local id d f os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
+  for id in $NODE_OS; do
+    node_os_conf "$id"
+    d=$(node_os_dir "$id" os)
+    log "VM image for $id"
+    rm -rf "${d:?}"; mkdir -p "$d"
+    f=$(basename "$os_image_url")
+    curl -fsSL -o "$d/$f" "$os_image_url"
+    # The publisher's checksum list names the file with or without a "*".
+    curl -fsSL "$os_sums_url" | grep -E " \*?$f\$" | sed -E "s#  ?\*?.*#  $d/$f#" | "${os_sums}sum" -c -
+  done
 }
 
 step_lxc() {
-  log "LXC image (Debian $DEBIAN_SUITE root filesystem for container nodes)"
   "$here/assert-eu-builder.sh"
-  mkdir -p "$OUT/lxc" "$W/lxc"
-  local f="$OUT/lxc/debian-$DEBIAN_SUITE-sk8s-lxc-amd64.tar.zst"
-  rm -f "$f"
+  mkdir -p "$W/lxc"
   # Clones of the LXC template get fresh SSH host keys on their first boot
   # (the VM image does this with cloud-init).
   cat > "$W/lxc/sk8s-ssh-hostkeys.service" <<'UNIT'
@@ -641,17 +684,28 @@ ExecStart=/usr/bin/ssh-keygen -A
 [Install]
 WantedBy=multi-user.target
 UNIT
-  # Proxmox configures the network (ifupdown2), hostname, DNS and the root
-  # SSH key of a Debian container; Ansible needs python3 and sudo.
-  sudo mmdebstrap --variant=minbase --mode=unshare --include="$LXC_PACKAGES" \
-    --aptopt='Acquire::Retries "3"' \
-    --customize-hook="copy-in $W/lxc/sk8s-ssh-hostkeys.service /etc/systemd/system" \
-    --customize-hook='chroot "$1" systemctl enable sk8s-ssh-hostkeys.service' \
-    --customize-hook='rm -rf "$1"/var/lib/apt/lists/* "$1"/var/cache/apt/archives/*.deb "$1"/etc/ssh/ssh_host_*' \
-    --customize-hook=': > "$1"/etc/machine-id' \
-    "$DEBIAN_SUITE" "$f" "$DEBIAN_MIRROR" "deb $DEBIAN_SECURITY_MIRROR $DEBIAN_SUITE-security main"
-  sudo chown "$(id -u):$(id -g)" "$f"
-  echo "  $(basename "$f") ($(du -h "$f" | cut -f1))"
+  local id d f pkgs os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
+  for id in $NODE_OS; do
+    node_os_conf "$id"
+    d=$(node_os_dir "$id" lxc)
+    log "LXC image ($id root filesystem for container nodes)"
+    rm -rf "${d:?}"; mkdir -p "$d"
+    f="$d/${id%%-*}-$os_suite-sk8s-lxc-amd64.tar.zst"
+    # Proxmox configures the network (ifupdown2 on Debian, netplan on Ubuntu,
+    # which has no ifupdown2 package), hostname, DNS and the root SSH key of
+    # the container; Ansible needs python3 and sudo.
+    pkgs=$LXC_PACKAGES
+    case "$id" in ubuntu-*) pkgs=${pkgs//ifupdown2/netplan.io,systemd-resolved} ;; esac
+    sudo mmdebstrap --variant=minbase --mode=unshare --include="$pkgs" "${os_mmopts[@]}" \
+      --aptopt='Acquire::Retries "3"' \
+      --customize-hook="copy-in $W/lxc/sk8s-ssh-hostkeys.service /etc/systemd/system" \
+      --customize-hook='chroot "$1" systemctl enable sk8s-ssh-hostkeys.service' \
+      --customize-hook='rm -rf "$1"/var/lib/apt/lists/* "$1"/var/cache/apt/archives/*.deb "$1"/etc/ssh/ssh_host_*' \
+      --customize-hook=': > "$1"/etc/machine-id' \
+      "$os_suite" "$f" "$os_mirror" "${os_extra[@]}"
+    sudo chown "$(id -u):$(id -g)" "$f"
+    echo "  $(basename "$f") ($(du -h "$f" | cut -f1))"
+  done
 }
 
 # The installer itself (playbooks, roles, sk8s.sh) at the bundle's commit, so
@@ -682,7 +736,7 @@ step_manifest() {
     "$W/bin/regctl" image import "127.0.0.1:5999/$repo:$tag" "$OUT/images/$key.tar"
     echo "$key $("$W/bin/regctl" image digest "127.0.0.1:5999/$repo:$tag")" >> "$W/digests.txt"
   done < "$W/images.txt"
-  python3 "$here/manifest.py" --versions "$here/versions.env" --images "$W/images.txt" --digests "$W/digests.txt" \
+  NODE_OS="$NODE_OS" python3 "$here/manifest.py" --versions "$here/versions.env" --images "$W/images.txt" --digests "$W/digests.txt" \
     --sources "$W/sources.txt" --out "$OUT" --bundle-version "$BUNDLE_VERSION" --sk8s-version "$SK8S_VERSION" \
     --source-commit "$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
 }

@@ -43,7 +43,8 @@ REPS = [rep("r20261215-091500-01-lab-worker-1", "lab-worker-1", C, "Done", "made
         rep("r20261215-091500-06-lab-cp-1", "lab-cp-1", C)]
 AGENT = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": meta("sk8s-installer-agent", "sk8s-system"),
          "data": {"heartbeat": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "bundle": VER, "templateState": "Completed", "templateBundle": VER,
-                  "templateRequest": "2026-12-15T07:40:00Z", "templateMessage": "", "templateCompletionTime": "2026-12-15T07:52:00Z"}}
+                  "templateRequest": "2026-12-15T07:40:00Z", "nodeOS": "debian-13", "templateNodeOS": "debian-13",
+                  "nodeOSAvailable": "debian-13=Debian 13 (trixie);ubuntu-24.04=Ubuntu 24.04 LTS (noble)", "templateMessage": "", "templateCompletionTime": "2026-12-15T07:52:00Z"}}
 def pod(name, ns, nodename, cpu="100m", mem="128Mi", image="registry.lab.example.eu:5000/shop/web:1.4.2", restarts=0):
     return {"apiVersion": "v1", "kind": "Pod", "metadata": meta(name, ns, {"app": name.rsplit("-", 2)[0]}),
             "spec": {"nodeName": nodename, "containers": [{"name": "main", "image": image, "resources": {"requests": {"cpu": cpu, "memory": mem}}}]},
