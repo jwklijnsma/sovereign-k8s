@@ -88,6 +88,11 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           RENDER_OUT="$RUNNER_TEMP/render" ansible-playbook tests/render-templates.yml
+      - name: Node replacement - the plan and who starts or joins the cluster
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          ansible-playbook tests/replace-logic.yml
+          ansible-playbook tests/node-os-logic.yml
       - name: Render again with Calico (eBPF, BGP peers, WireGuard, Typha, every option)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
@@ -127,6 +132,8 @@ jobs:
           . "$RUNNER_TEMP/venv/bin/activate"
           bash tests/bundle-roundtrip.sh
           bash tests/update-agent.sh
+          bash tests/etcd-member-test.sh
+          bash tests/machine-agent.sh
           bash tests/node-connection.sh
           bash tests/registry-pull.sh
       - name: shellcheck

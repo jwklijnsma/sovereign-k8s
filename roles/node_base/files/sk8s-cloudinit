@@ -1,0 +1,79 @@
+#!/usr/bin/python3
+"""sovereign-k8s, Fedora CoreOS nodes: apply what Proxmox put on the cloud-init
+drive (NoCloud) to this clone: its address, DNS servers and its name.
+
+Ignition does not run again in a clone (it cannot: the users of the first boot
+exist), so this does the little that is needed. It runs before NetworkManager,
+once per instance-id, and never needs the network."""
+import os, re, subprocess, sys, tempfile, time
+
+DEV = "/dev/disk/by-label/cidata"
+STATE = "/var/lib/sk8s/instance-id"
+
+
+def main():
+    for _ in range(30):
+        if os.path.exists(DEV):
+            break
+        time.sleep(1)
+    else:
+        return 0  # no cloud-init drive: nothing to apply
+    mnt = tempfile.mkdtemp()
+    subprocess.run(["mount", "-o", "ro", DEV, mnt], check=True)
+    try:
+        read = lambda n: open(os.path.join(mnt, n)).read() if os.path.exists(os.path.join(mnt, n)) else ""
+        meta, user, net = read("meta-data"), read("user-data"), read("network-config")
+    finally:
+        subprocess.run(["umount", mnt], check=False)
+        os.rmdir(mnt)
+
+    m = re.search(r"^instance-id:\s*(\S+)", meta, re.M)
+    iid = m.group(1) if m else ""
+    try:
+        if iid and open(STATE).read().strip() == iid:
+            return 0
+    except OSError:
+        pass
+
+    m = re.search(r"^hostname:\s*(\S+)", user, re.M)
+    if m:
+        subprocess.run(["hostnamectl", "set-hostname", m.group(1)], check=False)
+        open("/etc/hostname", "w").write(m.group(1) + "\n")
+
+    mac = re.search(r"mac_address:\s*'?([0-9A-Fa-f:]{17})", net)
+    static = re.search(r"type:\s*static\s+address:\s*'?([0-9.]+)'?\s+netmask:\s*'?([0-9.]+)'?(?:\s+gateway:\s*'?([0-9.]+))?", net)
+    ns = net.split("type: nameserver", 1)[1] if "type: nameserver" in net else ""
+    dns = re.findall(r"^\s*-\s*'?([0-9A-Fa-f.:]+)'?\s*$", ns.split("search:")[0], re.M)
+    search = re.findall(r"^\s*-\s*'?([^'\s]+)'?\s*$", ns.split("search:", 1)[1], re.M) if "search:" in ns else []
+
+    lines = ["[connection]", "id=sk8s-eth0", "type=ethernet", "autoconnect=true", "", "[ethernet]"]
+    if mac:
+        lines.append("mac-address=" + mac.group(1).upper())
+    lines += ["", "[ipv4]"]
+    if static:
+        addr, mask, gw = static.groups()
+        prefix = sum(bin(int(x)).count("1") for x in mask.split("."))
+        lines += ["method=manual", "address1=%s/%d%s" % (addr, prefix, "," + gw if gw else "")]
+        if dns:
+            lines.append("dns=" + ";".join(dns) + ";")
+        if search:
+            lines.append("dns-search=" + ";".join(search) + ";")
+    else:
+        lines.append("method=auto")
+    lines += ["", "[ipv6]", "method=ignore", ""]
+
+    d = "/etc/NetworkManager/system-connections"
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):
+        os.remove(os.path.join(d, f))
+    path = os.path.join(d, "sk8s-eth0.nmconnection")
+    with open(path, "w") as f:
+        f.write("\n".join(lines))
+    os.chmod(path, 0o600)
+
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    open(STATE, "w").write(iid + "\n")
+    return 0
+
+
+sys.exit(main())

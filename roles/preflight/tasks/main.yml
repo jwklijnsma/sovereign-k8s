@@ -194,9 +194,27 @@
       only bundles from an EU/EEA builder are accepted.
     quiet: true
 
+- name: Does the bundle have this node operating system?
+  ansible.builtin.assert:
+    that: sk8s_node_os in sk8s_node_os_available
+    fail_msg: >-
+      The nodes should run {{ sk8s_node_os }} (node_os in cluster.yml, or chosen in the console or with
+      ./sk8s.sh node-os), but bundle {{ sk8s_manifest.bundle_version | default('?') }} carries
+      {{ sk8s_node_os_available.keys() | join(', ') }}. Build a bundle with it (NODE_OS in bundle/versions.env)
+      or choose one of those.
+    quiet: true
+
+- name: Fedora CoreOS is for VM nodes only
+  ansible.builtin.assert:
+    that: not (sk8s_fcos | bool) or not (sk8s_lxc | bool)
+    fail_msg: >-
+      Fedora CoreOS is an immutable VM image: it cannot run as an LXC container.
+      Choose another node OS, or make every node a VM (guest.type vm).
+    quiet: true
+
 - name: Does the bundle have the LXC image?
   ansible.builtin.assert:
-    that: sk8s_manifest.lxc_image is defined
+    that: (sk8s_node_os_entry.lxc_image | default({})).file | default('') | length > 0
     fail_msg: >-
       cluster.yml asks for LXC containers, but bundle {{ sk8s_manifest.bundle_version | default('?') }}
       has no LXC root filesystem. Build a new bundle (bundle/build.sh all, or just the lxc step

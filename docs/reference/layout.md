@@ -5,7 +5,7 @@ sk8s.sh                     day-to-day commands
 site.yml / destroy.yml      the playbooks
 group_vars/all/cluster.yml  your cluster
 inventory/hosts.yml         your Proxmox host
-roles/                      preflight pki proxmox_access proxmox_template proxmox_lxc_host node_base proxmox_vms registry kubeadm addons
+roles/                      preflight pki proxmox_access proxmox_template proxmox_lxc_host node_base proxmox_vms node_replace registry kubeadm addons
 templates/vms.json.j2       machine list (VM or LXC each) from cluster.yml
 deploy/crds/                CRDs: NodePool, ClusterVersion, ClusterOperator, CatalogSource, PackageManifest, Subscription, ClusterServiceVersion
 deploy/catalog/              OperatorHub packages (filled in by bundle/build.sh)

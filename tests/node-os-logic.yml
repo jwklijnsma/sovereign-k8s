@@ -1,0 +1,114 @@
+---
+# Which operating system the node template is built from, checked without a
+# cluster: the bundle's default, node_os in cluster.yml, a choice kept in the
+# installer state (console, ./sk8s.sh node-os), and a bundle from before
+# node_os. A mistake here builds the template from the wrong image or installs
+# another release's packages into it.
+#   ansible-playbook tests/node-os-logic.yml
+- name: Node operating system
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all/cluster.yml
+    - ../group_vars/all/derived.yml
+  tasks:
+    # Facts, so that they win over the paths in cluster.yml.
+    - name: The test bundle and a scratch state directory
+      ansible.builtin.set_fact:
+        bundle_dir: "{{ playbook_dir }}/fixtures/bundle"
+        state_dir: "{{ lookup('ansible.builtin.env', 'TMPDIR') | default('/tmp', true) }}/sk8s-node-os-logic"
+
+    - name: A clean state directory
+      ansible.builtin.file:
+        path: "{{ state_dir }}"
+        state: "{{ item }}"
+        mode: "0700"
+      loop: [absent, directory]
+      changed_when: false
+
+    - name: Nothing chosen - the bundle's default, in the bundle's old layout
+      ansible.builtin.assert:
+        that:
+          - sk8s_node_os == 'debian-13'
+          - sk8s_node_os_entry.debs == 'debs'
+          - sk8s_node_os_entry.os_image.path == 'os/debian-13-genericcloud-amd64.qcow2'
+          - sk8s_os_image_dest == proxmox.image_dir ~ '/debian-13-genericcloud-amd64.qcow2'
+          - sk8s_node_os_entry.lxc_image.path == 'lxc/debian-trixie-sk8s-lxc-amd64.tar.zst'
+          - sk8s_node_os in sk8s_node_os_available
+
+    - name: The node_os line of cluster.yml - its own packages and image, as qcow2 on the Proxmox host
+      ansible.builtin.assert:
+        that:
+          - sk8s_node_os == 'ubuntu-24.04'
+          - sk8s_node_os_entry.family == 'ubuntu'
+          - sk8s_node_os_entry.debs == 'node-os/ubuntu-24.04/debs'
+          - sk8s_node_os_entry.os_image.path == 'node-os/ubuntu-24.04/os/ubuntu-24.04-server-cloudimg-amd64.img'
+          - sk8s_os_image_dest == proxmox.image_dir ~ '/ubuntu-24.04-server-cloudimg-amd64.qcow2'
+          - (sk8s_node_os_entry.lxc_image | default({})).file | default('') | length == 0
+      vars: {node_os: ubuntu-24.04}
+
+    - name: Fedora CoreOS - RPMs, the image as it is, the sk8s user reached as core during the build
+      ansible.builtin.assert:
+        that:
+          - sk8s_node_os == 'fedora-coreos'
+          - sk8s_node_os_entry.family == 'fedora'
+          - sk8s_fcos | bool
+          - sk8s_node_os_entry.rpms == 'node-os/fedora-coreos/rpms'
+          - sk8s_template_ssh_user == 'core'
+          - sk8s_ssh_user == 'sk8s'
+          - sk8s_os_image_dest == proxmox.image_dir ~ '/fedora-coreos-45.20261118.3.1-proxmoxve.x86_64.qcow2'
+          - (sk8s_node_os_entry.lxc_image | default({})).file | default('') | length == 0
+      vars: {node_os: fedora-coreos}
+
+    - name: Every other OS is no Fedora CoreOS - the template build logs in as sk8s
+      ansible.builtin.assert:
+        that:
+          - not (sk8s_fcos | bool)
+          - sk8s_template_ssh_user == 'sk8s'
+      vars: {node_os: ubuntu-24.04}
+
+    - name: One the bundle does not carry is not in the list (preflight refuses it)
+      ansible.builtin.assert:
+        that:
+          - sk8s_node_os == 'ubuntu-26.04'
+          - sk8s_node_os not in sk8s_node_os_available
+      vars: {node_os: ubuntu-26.04}
+
+    - name: A choice in the installer state
+      ansible.builtin.copy:
+        content: "ubuntu-24.04\n"
+        dest: "{{ state_dir }}/node-os"
+        mode: "0600"
+      changed_when: false
+
+    - name: The choice in the installer state wins over cluster.yml
+      ansible.builtin.assert:
+        that:
+          - sk8s_node_os == 'ubuntu-24.04'
+          - sk8s_node_os_entry.debs == 'node-os/ubuntu-24.04/debs'
+      vars: {node_os: debian-13}
+
+    - name: No choice in the installer state any more
+      ansible.builtin.file:
+        path: "{{ state_dir }}/node-os"
+        state: absent
+      changed_when: false
+
+    - name: A bundle from before node_os - its one operating system, where it always was
+      ansible.builtin.assert:
+        that:
+          - sk8s_node_os == 'default'
+          - sk8s_node_os in sk8s_node_os_available
+          - sk8s_node_os_entry.debs == 'debs'
+          - sk8s_node_os_entry.os_image.path == 'os/old.qcow2'
+          - sk8s_os_image_dest == proxmox.image_dir ~ '/old.qcow2'
+          - sk8s_node_os_entry.lxc_image.path == 'lxc/old.tar.zst'
+      vars:
+        sk8s_manifest: {bundle_version: old, os_image: {file: old.qcow2, sha1: abc}, lxc_image: {file: old.tar.zst}}
+
+    - name: Remove the state directory
+      ansible.builtin.file:
+        path: "{{ state_dir }}"
+        state: absent
+      changed_when: false

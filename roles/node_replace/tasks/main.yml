@@ -1,0 +1,117 @@
+---
+# Takes one node out of the cluster so that it can be made again from the
+# current template: checks, drain, (control plane) leave etcd, delete the
+# Node. Runs on another control-plane node (sk8s_kube_delegate). Every step
+# can be run again after a failure half way.
+- name: The node to replace
+  ansible.builtin.set_fact:
+    _rn: "{{ sk8s_vms | selectattr('name', 'equalto', sk8s_replace_node) | list | first | default({}) }}"
+    _kc: kubectl --kubeconfig /etc/kubernetes/admin.conf
+
+- name: Can this node be replaced?
+  ansible.builtin.assert:
+    that:
+      - _rn.name is defined
+      - _rn.role in ['control-plane', 'worker']
+      - _rn.role != 'control-plane' or (control_plane.count | int) >= 3
+      - not (sk8s_in_cluster | default(false) | bool)
+    fail_msg: >-
+      {{ sk8s_replace_node }} cannot be replaced: it has to be a control-plane or worker node from
+      cluster.yml (not the registry, not an autoscaled worker); a control-plane node only with three
+      control-plane nodes (etcd keeps its majority with two); and from the installer host, not from the
+      in-cluster updater (a new machine is reached over SSH before it is a node).
+
+# ---------------------------------------------------------------- checks
+# With updates from the console the cluster can be ahead of the installer
+# host: a node made from an older bundle would not match the cluster.
+- name: The version the cluster runs
+  ansible.builtin.command: "{{ _kc }} -n sk8s-system get configmap sk8s-release -o jsonpath='{.data.version}' --ignore-not-found"
+  register: _running
+  changed_when: false
+
+- name: The bundle here must be the one the cluster runs
+  ansible.builtin.assert:
+    that: _running.stdout | trim == sk8s_manifest.bundle_version
+    fail_msg: >-
+      The cluster runs {{ _running.stdout | trim }}, the bundle on this host is {{ sk8s_manifest.bundle_version }}.
+      Import the cluster's bundle here first (./sk8s.sh bundle-import), build the template from it
+      (./sk8s.sh rebuild-template) and run ./sk8s.sh state-pull.
+  when: _running.stdout | trim | length > 0
+
+- name: Control-plane nodes and their state
+  ansible.builtin.command: >-
+    {{ _kc }} get nodes -l node-role.kubernetes.io/control-plane
+    -o jsonpath='{range .items[*]}{.metadata.name}{"="}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}'
+  register: _cps
+  changed_when: false
+
+- name: The other control-plane nodes must be healthy
+  ansible.builtin.assert:
+    that: _cps.stdout_lines | reject('match', '^' ~ (sk8s_replace_node | regex_escape) ~ '=') | reject('match', '.*=True$') | list | length == 0
+    fail_msg: >-
+      Not replacing {{ sk8s_replace_node }}: another control-plane node is not Ready
+      ({{ _cps.stdout_lines | reject('match', '.*=True$') | join(', ') }}). Fix that first.
+
+- name: Every other etcd member must be healthy
+  ansible.builtin.script: sk8s-etcd-member.sh health-except {{ sk8s_replace_node | quote }}
+  changed_when: false
+  when: _rn.role == 'control-plane'
+
+# Empty: not in the cluster (any more). Otherwise its Ready condition.
+- name: Is the node in the cluster, and does it still answer?
+  ansible.builtin.command: >-
+    {{ _kc }} get node {{ sk8s_replace_node }} --ignore-not-found
+    -o jsonpath='{.metadata.name}={range .status.conditions[?(@.type=="Ready")]}{.status}{end}'
+  register: _there
+  changed_when: false
+
+# ---------------------------------------------------------------- out of the cluster
+- name: An etcd snapshot first (control plane)
+  ansible.builtin.command: /usr/local/sbin/sk8s-etcd-backup
+  changed_when: true
+  when: _rn.role == 'control-plane'
+
+- name: Cordon and drain the node
+  ansible.builtin.command: >-
+    {{ _kc }} drain {{ sk8s_replace_node }} --ignore-daemonsets --delete-emptydir-data
+    --timeout={{ sk8s_drain_timeout | default('15m') }}
+  changed_when: true
+  when: _there.stdout | trim is match('.*=True$')
+
+# A node that is down cannot end its pods, so a drain would wait until its
+# timeout. Cordon it; its pods go with the Node object below.
+- name: Cordon a node that is down
+  ansible.builtin.command: "{{ _kc }} cordon {{ sk8s_replace_node }}"
+  register: _cordon
+  changed_when: "'already' not in _cordon.stdout"
+  when:
+    - _there.stdout | trim | length > 0
+    - _there.stdout | trim is not match('.*=True$')
+
+# On the node itself: stops the kubelet and, on a control-plane node, takes
+# its etcd member out of the cluster. A node that is already dead is skipped;
+# the next step removes its member from here.
+- name: Reset the node (it leaves etcd by itself when it still runs)
+  ansible.builtin.command: kubeadm reset --force
+  delegate_to: "{{ sk8s_replace_node }}"
+  register: _reset
+  changed_when: _reset.rc | default(1) == 0
+  failed_when: false
+  ignore_unreachable: true
+  timeout: 300
+
+- name: Make sure its etcd member is gone
+  ansible.builtin.script: sk8s-etcd-member.sh remove {{ sk8s_replace_node | quote }}
+  register: _member
+  changed_when: "'removed' in _member.stdout"
+  when: _rn.role == 'control-plane'
+
+- name: Delete the Node object
+  ansible.builtin.command: "{{ _kc }} delete node {{ sk8s_replace_node }} --ignore-not-found --wait=true --timeout=120s"
+  register: _deleted
+  changed_when: "'deleted' in _deleted.stdout"
+  # The API address (VIP) can sit on the node that was just reset; keepalived
+  # needs a few seconds to hand it to another control plane.
+  until: _deleted.rc == 0
+  retries: 18
+  delay: 10

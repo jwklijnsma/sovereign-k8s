@@ -27,12 +27,21 @@
 
 - name: Golden VM template - install the node software
   hosts: sk8s_template_builder
-  gather_facts: true
+  gather_facts: false
   become: true
   pre_tasks:
+    # Fedora CoreOS has no python: it gets python and the node packages
+    # first, with ssh and rpm-ostree only.
+    - name: Fedora CoreOS - python and the node packages
+      ansible.builtin.include_role:
+        name: node_base
+        tasks_from: fcos_bootstrap.yml
+      when: sk8s_fcos | bool
     - name: Wait for the template VM
       ansible.builtin.wait_for_connection:
         timeout: 600
+    - name: Facts
+      ansible.builtin.setup:
   roles: [node_base]
   tags: [template]
 
@@ -125,6 +134,66 @@
           control-plane: [sk8s_nodes, sk8s_control_plane]
           worker: [sk8s_nodes, sk8s_workers]
 
+# ---- ./sk8s.sh replace-node <name> (tags replace,keepalived,kubernetes) ----
+# One node is taken out of the cluster, its machine destroyed and made again
+# from the current template; the plays below this block then set it up and
+# join it like any new node. Never part of a normal deploy.
+- name: Replace nodes - the plan
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: [replace-plan, never]
+  tasks:
+    - name: Which nodes, in which order
+      ansible.builtin.copy:
+        content: "{{ sk8s_replace_plan | join('\n') }}\n"
+        dest: "{{ playbook_dir }}/.work/replace-plan"
+        mode: "0600"
+    - name: Nothing to replace?
+      ansible.builtin.assert:
+        that: sk8s_replace_plan | length > 0
+        fail_msg: >-
+          "{{ sk8s_replace }}" is not workers, control-plane, all or the name of a control-plane or
+          worker node in cluster.yml ({{ (sk8s_replace_workers + sk8s_replace_cps) | join(', ') }}).
+
+# Runs on one other control-plane node (sk8s_kube_delegate), never on the
+# node that is being replaced.
+- name: Replace a node - drain it and take it out of the cluster
+  hosts: sk8s_control_plane
+  gather_facts: false
+  become: true
+  tags: [replace, never]
+  tasks:
+    - name: Take it out
+      ansible.builtin.include_role:
+        name: node_replace
+      when: inventory_hostname == sk8s_kube_delegate
+
+- name: Replace a node - destroy the old machine, make a new one from the template
+  hosts: proxmox[0]
+  gather_facts: false
+  tags: [replace, never]
+  tasks:
+    - name: Destroy
+      ansible.builtin.include_role:
+        name: node_replace
+        tasks_from: destroy.yml
+    - name: Make it again
+      ansible.builtin.include_role:
+        name: proxmox_vms
+
+- name: Replace a node - forget the old machine's SSH host key
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: [replace, never]
+  tasks:
+    - name: Remove it from known_hosts
+      ansible.builtin.known_hosts:
+        path: "{{ state_dir }}/ssh/known_hosts"
+        name: "{{ (sk8s_vms | selectattr('name', 'equalto', sk8s_replace_node) | first).ip }}"
+        state: absent
+
 - name: Cluster registry
   hosts: sk8s_registry
   gather_facts: false
@@ -171,6 +240,18 @@
         timeout: 900
   roles: [kubeadm]
   tags: [kubernetes]
+
+- name: Replace a node - wait until the new one is Ready
+  hosts: sk8s_control_plane
+  gather_facts: false
+  become: true
+  tags: [replace, never]
+  tasks:
+    - name: Ready
+      ansible.builtin.include_role:
+        name: node_replace
+        tasks_from: ready.yml
+      when: inventory_hostname == sk8s_kube_delegate
 
 - name: Platform (network, storage, router, identity, console, autoscaler)
   hosts: sk8s_control_plane[0]

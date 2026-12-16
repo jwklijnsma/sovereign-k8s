@@ -37,7 +37,7 @@
     sk8s_admin_hash: "{{ lookup('ansible.builtin.file', sk8s_secrets + '/admin-password.bcrypt') }}"
   no_log: true
 
-- name: CRDs (NodePool, ClusterVersion, ClusterOperator, OperatorHub)
+- name: CRDs (NodePool, NodeReplacement, ClusterVersion, ClusterOperator, OperatorHub)
   ansible.builtin.copy:
     src: "{{ sk8s_repo_dir }}/deploy/crds/"
     dest: "{{ sk8s_addons_dir }}/crds/"
@@ -67,7 +67,7 @@
 - name: Wait until the CRDs are served
   ansible.builtin.command: >-
     {{ sk8s_kubectl }} wait --for condition=established --timeout=120s
-    crd/nodepools.sk8s.io crd/clusterversions.config.sk8s.io crd/clusteroperators.config.sk8s.io
+    crd/nodepools.sk8s.io crd/nodereplacements.sk8s.io crd/clusterversions.config.sk8s.io crd/clusteroperators.config.sk8s.io
     crd/catalogsources.operators.sk8s.io crd/packagemanifests.operators.sk8s.io
     crd/subscriptions.operators.sk8s.io crd/clusterserviceversions.operators.sk8s.io
   changed_when: false

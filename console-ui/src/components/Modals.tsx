@@ -6,6 +6,8 @@ import {
 import { api, k8s, mergePatch, type Project } from "../api";
 import { useApp } from "../state";
 import { go } from "../router";
+import { useLoad } from "../hooks";
+import { machineAgentView, nodeOSName, replaceBatch, type MachineAgent } from "../util";
 
 const DNS = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 
@@ -175,3 +177,84 @@ export function UpdateClusterModal({ current, update, onDone }: { current: strin
       }} />
   );
 }
+
+export const AGENT_CM = "/api/v1/namespaces/sk8s-system/configmaps/sk8s-installer-agent";
+const AgentHint = ({ what }: { what: string }) => (
+  <Alert isInline variant="warning" className="pf-v6-u-mt-md" title="The agent on the installer host is not reporting">
+    {what} Start it there, once:
+    <ClipboardCopy isCode isReadOnly hoverTip="Copy" clickTip="Copied" className="pf-v6-u-mt-sm">./sk8s.sh update-agent install</ClipboardCopy>
+  </Alert>);
+
+// Replace nodes: each node is made again from the current VM template (a
+// newer operating system, newer node software). One NodeReplacement per node,
+// carried out one at a time: workers by sk8s-autoscaler, control-plane nodes
+// by the agent on the installer host, which has what such a join needs.
+export function ReplaceNodesModal({ all, nodes, onDone }: { all: any[]; nodes: any[]; onDone?: () => void }) {
+  const { toast, closeModal } = useApp();
+  const { data: cm } = useLoad(() => k8s(AGENT_CM).catch(() => null), []);
+  const plan = replaceBatch(all, nodes);
+  const n = plan.requests.length;
+  const kept = plan.kept.length > 0 && (
+    <p className="pf-v6-u-mt-md">Not included: control-plane {plan.kept.length === 1 ? "node" : "nodes"} <b>{plan.kept.join(", ")}</b>.
+      A control plane of fewer than three nodes cannot give one up; it is replaced by installing the cluster again.</p>);
+  if (n === 0) return (
+    <Modal isOpen onClose={closeModal} variant="small" aria-labelledby="sk8s-replace-title">
+      <ModalHeader title={nodes.length === 1 ? `Replace ${nodes[0].metadata.name}` : "Replace nodes"} labelId="sk8s-replace-title" />
+      <ModalBody>{kept || "There are no nodes to replace."}</ModalBody>
+      <ModalFooter><Button variant="primary" onClick={closeModal}>Close</Button></ModalFooter>
+    </Modal>);
+  const list = (l: string[]) => <b>{l.join(", ")}</b>;
+  return (
+    <FormModal danger title={n === 1 ? `Replace ${plan.requests[0].spec.nodeName}?` : `Replace ${n} nodes?`}
+      submitLabel={n === 1 ? "Replace node" : "Replace nodes"}
+      description={<>
+        <p>{n === 1 ? "The node is" : "The nodes are"} made again from the current VM template{n > 1 && ", one at a time"}: the pods move to other nodes,
+          the machine is destroyed and a new one with the same name and address joins the cluster. The next node starts only when the previous one is Ready again.</p>
+        {plan.workers.length > 0 && <p className="pf-v6-u-mt-sm">{plan.workers.length === 1 ? "Worker" : "Workers"} {list(plan.workers)}{plan.controlPlane.length > 0 && " first"}.
+          Data on a node's own disk (local-path volumes) is lost.</p>}
+        {plan.controlPlane.length > 0 && <p className="pf-v6-u-mt-sm">{plan.workers.length > 0 ? "Then control-plane" : "Control-plane"} {plan.controlPlane.length === 1 ? "node" : "nodes"} {list(plan.controlPlane)},
+          by the agent on the installer host. etcd is saved first and keeps its majority.</p>}
+        {plan.controlPlane.length > 0 && cm !== undefined && machineAgentView(cm).agent !== "ok" &&
+          <AgentHint what="The control-plane nodes wait until it runs." />}
+        {kept}
+      </>}
+      onSubmit={async () => {
+        for (const r of plan.requests) await k8s("/apis/sk8s.io/v1alpha1/nodereplacements", { method: "POST", body: r });
+        toast(n === 1 ? `Replacement of ${plan.requests[0].spec.nodeName} requested` : `Replacement of ${n} nodes requested`, "info");
+        onDone?.();
+        go("#/r/nodereplacements");
+      }} />
+  );
+}
+
+// Build the node template again from the bundle on the installer host,
+// optionally with another operating system that bundle carries. Only writes
+// the request (ClusterVersion spec.desiredTemplate); the agent on the
+// installer host does the work, and refuses an OS its bundle does not have.
+export function RebuildTemplateModal({ agent, onDone }: { agent: MachineAgent; onDone?: () => void }) {
+  const { toast } = useApp();
+  const [os, setOs] = useState(agent.nodeOS);
+  const choice = agent.available.length > 1;
+  return (
+    <FormModal title="Build a new node template?" submitLabel="Build template"
+      description={<>
+        <p>The agent on the installer host builds the node template again from its bundle: the operating system image and the node software of that bundle.
+          This takes 5 to 15 minutes and does not touch running nodes.</p>
+        <p className="pf-v6-u-mt-sm">New NodePool machines use the new template at once. Existing nodes move to it when you replace them (Compute, Nodes, Replace nodes).</p>
+      </>}
+      onSubmit={async () => {
+        const want: Record<string, string> = { requestedTime: new Date().toISOString(), nodeOS: choice ? os : "" };
+        await k8s("/apis/config.sk8s.io/v1/clusterversions/version", mergePatch({ spec: { desiredTemplate: want } }));
+        toast(choice && os !== agent.nodeOS ? `New node template with ${nodeOSName(agent, os)} requested` : "New node template requested", "info");
+        onDone?.();
+      }}>
+      {choice && <FormGroup label="Operating system of the nodes" fieldId="t-os">
+        <FormSelect id="t-os" value={os} onChange={(_e, v) => setOs(v)} aria-label="Operating system of the nodes">
+          {agent.available.map((o) => <FormSelectOption key={o.id} value={o.id} label={o.id === agent.nodeOS ? `${o.name} (now)` : o.name} />)}
+        </FormSelect>
+        <FormHelperText><HelperText><HelperTextItem>The ones the bundle on the installer host carries. Nodes get it when they are replaced; nothing changes in place.</HelperTextItem></HelperText></FormHelperText>
+      </FormGroup>}
+    </FormModal>
+  );
+}
+export { AgentHint };

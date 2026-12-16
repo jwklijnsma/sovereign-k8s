@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, SearchInput, Toolbar, ToolbarContent, ToolbarGroup, ToolbarItem } from "@patternfly/react-core";
-import { k8s } from "../api";
+import { k8s, mergePatch } from "../api";
 import { useLoad } from "../hooks";
 import { resource, listPath, objPath, type Res } from "../resources";
 import { useApp } from "../state";
@@ -8,7 +8,7 @@ import { age } from "../util";
 import { go, enc } from "../router";
 import { DataTable, type Col } from "../components/DataTable";
 import { Empty, Loading, PageHeader, ProjectSelect, Section } from "../components/Layout";
-import { ConfirmModal, GrantAccessModal } from "../components/Modals";
+import { ConfirmModal, GrantAccessModal, ReplaceNodesModal } from "../components/Modals";
 import { ResourceIcon } from "../components/ResourceIcon";
 
 export function deleteObject(r: Res, o: any, modal: (n: any) => void, toast: (t: string) => void, after: () => void) {
@@ -46,6 +46,8 @@ export function ResourceList({ rkey, initialQuery }: { rkey: string; initialQuer
     : error ? { t: `Could not load ${r.title}`, b: error.message } : null;
 
   const createBtn = rkey === "rolebindings" && ns ? <Button onClick={() => modal(<GrantAccessModal ns={ns} onDone={reload} />)}>Grant access</Button>
+    : rkey === "nodes" ? <Button variant="secondary" isDisabled={!data?.items?.length} onClick={() => modal(<ReplaceNodesModal all={data.items} nodes={data.items} />)}>Replace nodes</Button>
+    : rkey === "nodereplacements" ? <Button onClick={() => go("#/r/nodes")}>Replace a node</Button>
     : rkey === "nodepools" ? <Button onClick={() => go("#/import?template=nodepool")}>Create NodePool</Button>
     : <Button onClick={() => go("#/import")}>Create {r.kind}</Button>;
 
@@ -67,6 +69,14 @@ export function ResourceList({ rkey, initialQuery }: { rkey: string; initialQuer
               actions={(o) => [
                 { title: "Edit YAML", onClick: () => go(href(o) + "/yaml") },
                 ...(rkey === "pods" ? [{ title: "View logs", onClick: () => go(href(o) + "/logs") }] : []),
+                ...(rkey === "nodes" ? [{ title: "Replace node", onClick: () => modal(<ReplaceNodesModal all={data.items} nodes={[o]} />) }] : []),
+                // Nothing is retried on the installer host by itself; for the autoscaler this skips the wait.
+                ...(rkey === "nodereplacements" && o.status?.phase === "Failed" ? [{ title: "Retry", onClick: async () => {
+                  try {
+                    await k8s(objPath(r, "", o.metadata.name) + "/status", mergePatch({ status: { phase: "Pending", message: "Retry asked from the console", lastAttempt: null } }));
+                    toast(`Retrying ${o.spec?.nodeName}`); reload();
+                  } catch (e: any) { toast(e.message, "danger"); }
+                } }] : []),
                 { isSeparator: true },
                 { title: `Delete ${r.kind}`, isDanger: true, onClick: () => deleteObject(r, o, modal, toast, reload) },
               ]} />}

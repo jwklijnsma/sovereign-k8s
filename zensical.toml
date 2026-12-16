@@ -32,6 +32,10 @@ nav = [
     { "Router protection" = "configuration/router.md" },
     { "Identity and login" = "configuration/identity.md" },
   ] },
+  { "Nederlands" = [
+    { "Overzicht" = "nl/index.md" },
+    { "Nodes vervangen" = "nl/nodes-vervangen.md" },
+  ] },
   { "Console" = [
     { "Overview" = "console/overview.md" },
     { "Projects and RBAC" = "console/rbac.md" },
@@ -56,6 +60,7 @@ nav = [
     { "How it works" = "reference/how-it-works.md" },
     { "Repository layout" = "reference/layout.md" },
     { "Releases and updates" = "reference/releases.md" },
+    { "Replace nodes (new OS version)" = "reference/replace-nodes.md" },
   ] },
 ]
 

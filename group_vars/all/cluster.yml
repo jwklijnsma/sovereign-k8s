@@ -44,6 +44,15 @@ proxmox:
 #         settings on those Proxmox nodes. Calico's eBPF dataplane needs VMs.
 #         Details and the full list: docs/configuration/guests.md
 # Autoscaled workers are always VMs (they join through the QEMU guest agent).
+# Operating system of the nodes: one that the bundle carries
+# (./sk8s.sh bundle-info lists them, for example debian-13, debian-12,
+# ubuntu-24.04, ubuntu-26.04). Empty: the bundle's default. Nodes are never
+# changed in place: after changing this, build the template again and replace
+# the nodes (./sk8s.sh rebuild-template, ./sk8s.sh replace-nodes all, or the
+# console). A choice made in the console or with ./sk8s.sh node-os is kept in
+# the installer state and wins over this line.
+node_os: ""
+
 guest:
   type: vm
   # LXC nodes are refused unless you accept, in writing, that pods then share

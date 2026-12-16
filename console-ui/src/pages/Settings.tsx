@@ -8,8 +8,8 @@ import { k8s, mergePatch } from "../api";
 import { useLoad } from "../hooks";
 import { cond } from "../resources";
 import { useApp } from "../state";
-import { age, updateView, uploadBundle } from "../util";
-import { UpdateClusterModal } from "../components/Modals";
+import { age, machineAgentView, nodeOSName, updateView, uploadBundle } from "../util";
+import { AGENT_CM, AgentHint, RebuildTemplateModal, UpdateClusterModal } from "../components/Modals";
 import { go } from "../router";
 import { DataTable } from "../components/DataTable";
 import { Loading, PageHeader, Section } from "../components/Layout";
@@ -100,6 +100,38 @@ function UpdatePanel({ cv, reload }: { cv: any; reload: () => void }) {
   </>;
 }
 
+// Node template: built on the installer host (it has the Proxmox host and
+// the bundle's OS image); this card asks for it and shows how it went.
+function TemplateCard({ cv }: { cv: any }) {
+  const { me, modal } = useApp();
+  const { data: cm, reload } = useLoad(() => k8s(AGENT_CM).catch(() => null), [], 10000);
+  if (cm === undefined) return null;
+  const a = machineAgentView(cm), t = a.template;
+  const running = cv?.status?.desired?.version || "";
+  const asked = cv?.spec?.desiredTemplate?.requestedTime || "";
+  const waiting = !!asked && asked !== cm?.data?.templateRequest;
+  const behind = a.agent === "ok" && !!a.bundle && !!running && a.bundle !== running;
+  return (
+    <Card><CardHeader actions={{ actions: me?.isClusterAdmin
+      ? <Button variant="secondary" isDisabled={a.agent !== "ok" || behind || t.state === "Running" || waiting} onClick={() => modal(<RebuildTemplateModal agent={a} onDone={reload} />)}>Build new template</Button> : undefined }}>
+      <CardTitle>Node template</CardTitle></CardHeader><CardBody>
+      <DescriptionList isHorizontal isCompact>
+        <Row t="Agent on the installer host">{a.agent === "ok" ? <StatusLabel status="Ready" /> : a.agent === "stale" ? <>Not reporting for {age(a.heartbeat)}</> : "Not running"}</Row>
+        <Row t="Bundle there">{a.bundle}</Row>
+        <Row t="Node operating system">{a.nodeOS && <>{nodeOSName(a, a.nodeOS)}{a.available.length > 1 && <span className="sk8s-muted"> ({a.available.length} in the bundle)</span>}</>}</Row>
+        <Row t="Template">{t.state === "Running" || waiting ? <><StatusLabel status="Progressing" /> <span className="sk8s-mono sk8s-small">{waiting ? "Waiting for the agent" : t.message}</span></>
+          : t.state === "Completed" ? <>Built from bundle <b>{t.bundle}</b>{t.os && <> with {nodeOSName(a, t.os)}</>}{t.completed && <> on {new Date(t.completed).toLocaleString()}</>}</>
+          : t.state === "Failed" ? <StatusLabel status="Failed" /> : "Built when the cluster was installed"}</Row>
+      </DescriptionList>
+      {t.state === "Failed" && !waiting && <Alert isInline variant="danger" className="pf-v6-u-mt-md" title="The template was not built">{t.message}</Alert>}
+      {behind && <Alert isInline variant="warning" className="pf-v6-u-mt-md" title="The installer host has another bundle than the cluster runs">
+        It has {a.bundle}, the cluster runs {running}. Import the cluster's bundle there first: <span className="sk8s-mono">./sk8s.sh bundle-import</span>.</Alert>}
+      {a.agent !== "ok" && <AgentHint what="A new node template and replacing control-plane nodes need it." />}
+      <div className="sk8s-small sk8s-muted pf-v6-u-mt-md">New machines come from the template. Existing nodes move to it when they are replaced: <a href="#/r/nodes">Compute, Nodes, Replace nodes</a>.</div>
+    </CardBody></Card>
+  );
+}
+
 function Details({ cv, cos, reload }: { cv: any; cos: any[]; reload: () => void }) {
   const { config, me } = useApp();
   const { data: vap } = useLoad(() => k8s("/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicies").catch(() => null), []);
@@ -163,6 +195,7 @@ function Details({ cv, cos, reload }: { cv: any; cos: any[]; reload: () => void 
           </DescriptionList>
         </CardBody></Card>
       </GridItem>
+      <GridItem><TemplateCard cv={cv} /></GridItem>
       <GridItem>
         <Card><CardHeader><CardTitle>Update history</CardTitle></CardHeader><CardBody>
           {(st.history || []).length === 0 ? <span className="sk8s-muted">No history yet.</span> :

@@ -115,3 +115,74 @@ def test_refuses_image_without_digest(tmp_path, run):
     r = run("bundle/manifest.py", *args, env={"SK8S_BUILD_COUNTRY": "NL"})
     assert r.returncode != 0 and "KeyError" in r.stderr
     assert not (out / "manifest.json").exists()
+
+
+def node_os_inputs(tmp_path, ids=("debian-13", "ubuntu-24.04")):
+    """A bundle with node operating systems: the first in debs/ os/ lxc/, the rest in node-os/<id>/."""
+    args, out = bundle_inputs(tmp_path)
+    for i, osid in enumerate(ids):
+        base = out if i == 0 else out / "node-os" / osid
+        pk, ext = ("rpms", "rpm") if osid.startswith("fedora") else ("debs", "deb")
+        (base / pk).mkdir(parents=True, exist_ok=True)
+        (base / pk / f"keepalived.{ext}").write_bytes(b"pkg " + osid.encode())
+        if i:
+            (base / "os").mkdir()
+            (base / "os" / f"{osid}.img").write_bytes(b"disk " + osid.encode())
+    return args, out
+
+
+def test_node_operating_systems(tmp_path, run):
+    args, out = node_os_inputs(tmp_path)
+    r = run("bundle/manifest.py", *args, env={"SK8S_BUILD_COUNTRY": "NL", "NODE_OS": "debian-13 ubuntu-24.04"})
+    assert r.returncode == 0, r.stderr
+    m = json.loads((out / "manifest.json").read_text())
+    nos = m["node_os"]
+    assert nos["default"] == "debian-13" and list(nos["available"]) == ["debian-13", "ubuntu-24.04"]
+    deb, ubu = nos["available"]["debian-13"], nos["available"]["ubuntu-24.04"]
+    # the default keeps the old layout, and os_image / lxc_image stay what an older installer reads
+    assert deb["debs"] == "debs" and deb["os_image"]["path"] == "os/debian.qcow2" and deb["lxc_image"]["path"] == "lxc/rootfs.tar.zst"
+    assert m["os_image"]["file"] == deb["os_image"]["file"] and m["os_image"]["sha256"] == deb["os_image"]["sha256"]
+    assert deb["name"] == "Debian 13 (trixie)" and deb["family"] == "debian"
+    assert ubu["debs"] == "node-os/ubuntu-24.04/debs" and ubu["family"] == "ubuntu"
+    assert ubu["os_image"] == {"file": "ubuntu-24.04.img", "path": "node-os/ubuntu-24.04/os/ubuntu-24.04.img",
+                               "sha1": hashlib.sha1(b"disk ubuntu-24.04").hexdigest(), "sha256": hashlib.sha256(b"disk ubuntu-24.04").hexdigest()}
+    assert "lxc_image" not in ubu  # no LXC root filesystem built for it
+
+
+def test_fedora_coreos_has_rpms_and_no_lxc(tmp_path, run):
+    args, out = node_os_inputs(tmp_path, ids=("debian-13", "fedora-coreos"))
+    r = run("bundle/manifest.py", *args, env={"SK8S_BUILD_COUNTRY": "NL", "NODE_OS": "debian-13 fedora-coreos"})
+    assert r.returncode == 0, r.stderr
+    fc = json.loads((out / "manifest.json").read_text())["node_os"]["available"]["fedora-coreos"]
+    assert fc["family"] == "fedora" and fc["rpms"] == "node-os/fedora-coreos/rpms" and "debs" not in fc
+    assert "lxc_image" not in fc
+
+
+def test_fedora_coreos_without_rpms_is_refused(tmp_path, run):
+    args, out = node_os_inputs(tmp_path, ids=("debian-13", "fedora-coreos"))
+    (out / "node-os/fedora-coreos/rpms/keepalived.rpm").unlink()
+    r = run("bundle/manifest.py", *args, env={"SK8S_BUILD_COUNTRY": "NL", "NODE_OS": "debian-13 fedora-coreos"})
+    assert r.returncode != 0 and "no node packages for fedora-coreos" in r.stderr
+
+
+def test_node_os_from_the_versions_file(tmp_path, run):
+    args, out = node_os_inputs(tmp_path, ids=("debian-13",))
+    with (tmp_path / "versions.env").open("a") as f:
+        f.write('NODE_OS="debian-13"\n')
+    r = run("bundle/manifest.py", *args, env={"SK8S_BUILD_COUNTRY": "NL"})
+    assert r.returncode == 0, r.stderr
+    assert json.loads((out / "manifest.json").read_text())["node_os"]["default"] == "debian-13"
+
+
+@pytest.mark.parametrize(("ids", "breakit", "want"), [
+    ("debian-13 nixos-25", None, "unknown node OS"),
+    ("debian-13 ubuntu-24.04", "node-os/ubuntu-24.04/os/ubuntu-24.04.img", "no OS image for ubuntu-24.04"),
+    ("debian-13 ubuntu-24.04", "node-os/ubuntu-24.04/debs/keepalived.deb", "no node packages for ubuntu-24.04"),
+    ("debian-13", "debs/keepalived.deb", "no node packages for debian-13"),
+])
+def test_refuses_an_incomplete_node_os(tmp_path, run, ids, breakit, want):
+    args, out = node_os_inputs(tmp_path)
+    if breakit:
+        (out / breakit).unlink()
+    r = run("bundle/manifest.py", *args, env={"SK8S_BUILD_COUNTRY": "NL", "NODE_OS": ids})
+    assert r.returncode != 0 and want in r.stderr

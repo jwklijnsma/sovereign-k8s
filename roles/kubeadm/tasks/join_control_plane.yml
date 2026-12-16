@@ -11,13 +11,13 @@
       ansible.builtin.command: >-
         kubeadm init phase upload-certs --upload-certs
         --certificate-key {{ hostvars['localhost'].sk8s_certificate_key }}
-      delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+      delegate_to: "{{ sk8s_kube_delegate }}"
       changed_when: true
       no_log: true
 
     - name: Join token
       ansible.builtin.command: kubeadm token create --ttl 30m --description "sk8s control-plane join {{ inventory_hostname }}"
-      delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+      delegate_to: "{{ sk8s_kube_delegate }}"
       register: _token
       changed_when: true
       no_log: true
@@ -29,7 +29,7 @@
           openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt | openssl pkey -pubin -outform der
           | sha256sum | cut -d' ' -f1
         executable: /bin/bash
-      delegate_to: "{{ groups['sk8s_control_plane'][0] }}"
+      delegate_to: "{{ sk8s_kube_delegate }}"
       register: _hash
       changed_when: false
 
