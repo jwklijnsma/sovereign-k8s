@@ -416,10 +416,11 @@ step_base() {
   # shellcheck disable=SC2016  # $1 is expanded by mmdebstrap's hook, not here
   rootfs "$W/base/base-argocd.tar" "ca-certificates,tzdata,git,tini,gpg,gpg-agent,connect-proxy,openssh-client" \
     'chroot "$1" sh -c "groupadd -g 999 argocd && useradd -r -u 999 -g argocd -d /home/argocd argocd && mkdir -p /home/argocd /app/config/ssh /app/config/tls /app/config/gpg/source /app/config/gpg/keys && chown argocd:0 /home/argocd && chmod g=u /home/argocd && touch /app/config/ssh/ssh_known_hosts && ln -sf /app/config/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts && chown argocd /app/config/gpg/keys && chmod 0700 /app/config/gpg/keys"'
-  # Argo CD's cache: Valkey (Redis protocol) from Debian's own packages.
+  # Argo CD's cache: Valkey (Redis protocol) from Debian's own packages. The
+  # version becomes an image tag, so a "+" in it (8.1.1+dfsg1) turns into "_".
   rootfs "$W/base/base-valkey.tar" "ca-certificates,tzdata,valkey-server"
   tar -xOf "$W/base/base-valkey.tar" ./var/lib/dpkg/status \
-    | awk '$1=="Package:"{x=($2=="valkey-server")} x&&$1=="Version:"{split($2,v,"-");sub(/^[0-9]+:/,"",v[1]);print v[1];exit}' > "$W/base/valkey-version"
+    | awk '$1=="Package:"{x=($2=="valkey-server")} x&&$1=="Version:"{split($2,v,"-");sub(/^[0-9]+:/,"",v[1]);gsub(/[^A-Za-z0-9_.]/,"_",v[1]);print v[1];exit}' > "$W/base/valkey-version"
   [ -s "$W/base/valkey-version" ] || die "cannot read the valkey-server version from the rootfs"
   # Flux's kustomize-controller: git and ssh for remote bases, gnupg for SOPS, tini as init.
   rootfs "$W/base/base-flux.tar" "ca-certificates,tzdata,git,openssh-client,gnupg,tini"
