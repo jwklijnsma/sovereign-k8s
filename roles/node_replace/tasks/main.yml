@@ -110,3 +110,8 @@
   ansible.builtin.command: "{{ _kc }} delete node {{ sk8s_replace_node }} --ignore-not-found --wait=true --timeout=120s"
   register: _deleted
   changed_when: "'deleted' in _deleted.stdout"
+  # The API address (VIP) can sit on the node that was just reset; keepalived
+  # needs a few seconds to hand it to another control plane.
+  until: _deleted.rc == 0
+  retries: 18
+  delay: 10

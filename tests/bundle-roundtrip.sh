@@ -40,7 +40,7 @@ w="$t/repo"; mkdir -p "$w/keys" "$w/group_vars/all"
 mkdir -p "$w/bundle"; cp "$repo/bundle/verify-import.py" "$w/bundle/"
 cp "$repo/sk8s.sh" "$w/"; cp "$repo/group_vars/all/cluster.yml" "$w/group_vars/all/"
 openssl pkey -in "$t/key.pem" -pubout > "$w/keys/sk8s-builder.pub"
-(cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar") | grep -q "built .* in NL" \
+grep -q "built .* in NL" < <(cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar") \
   || { echo "FAIL: good bundle not accepted"; exit 1; }
 echo "ok: signed bundle imported"
 
