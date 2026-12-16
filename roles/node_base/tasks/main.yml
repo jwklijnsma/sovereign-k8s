@@ -6,9 +6,10 @@
   ansible.builtin.command: cloud-init status --wait
   changed_when: false
   failed_when: false
-  when: sk8s_guest == 'vm'
+  when: sk8s_guest == 'vm' and not (sk8s_fcos | bool)
 
 - name: Switch off the online apt sources (air-gapped)
+  when: not (sk8s_fcos | bool)
   ansible.builtin.shell:
     cmd: |
       set -e
@@ -24,15 +25,18 @@
   register: _apt
   changed_when: "'moved' in _apt.stdout"
 
-- name: Copy the Debian packages from the bundle
+# The packages of this node's operating system (node_os).
+- name: Copy the node packages from the bundle
+  when: not (sk8s_fcos | bool)
   ansible.builtin.copy:
-    src: "{{ bundle_dir }}/debs/"
+    src: "{{ bundle_dir }}/{{ sk8s_node_os_entry.debs }}/"
     dest: /opt/sk8s/debs/
     mode: "0644"
 
 # dpkg, not apt: the set is complete (every dependency is in it), and apt
 # without package lists fails on a large set of local files.
 - name: Install the packages offline
+  when: not (sk8s_fcos | bool)
   ansible.builtin.shell:
     cmd: >-
       set -o pipefail &&
@@ -75,7 +79,9 @@
     src: "{{ sk8s_pki }}/ca.crt"
     dest: "{{ item }}"
     mode: "0644"
-  loop: [/etc/sk8s/ca.crt, /usr/local/share/ca-certificates/sk8s-services-ca.crt]
+  loop:
+    - /etc/sk8s/ca.crt
+    - "{{ '/etc/pki/ca-trust/source/anchors' if sk8s_fcos | bool else '/usr/local/share/ca-certificates' }}/sk8s-services-ca.crt"
   notify: Update CA certificates
 
 # In a container the Proxmox host loads them (roles/proxmox_lxc_host).
@@ -153,11 +159,22 @@
       {{ api_vip }} {{ sk8s_api_fqdn }}
       {{ registry.ip }} {{ sk8s_registry_fqdn }}
       {{ apps_vip }} {{ sk8s_oauth_fqdn }} {{ sk8s_console_fqdn }}
-  loop: "{{ ['/etc/hosts'] + (['/etc/cloud/templates/hosts.debian.tmpl'] if sk8s_guest == 'vm' else []) }}"
+  loop: "{{ ['/etc/hosts'] + (['/etc/cloud/templates/hosts.debian.tmpl'] if sk8s_guest == 'vm' and not (sk8s_fcos | bool) else []) }}"
   when: network.manage_etc_hosts | bool
 
+- name: Time servers (chrony, Fedora CoreOS)
+  when: sk8s_fcos | bool and (time | default({})).ntp_servers | default([]) | length > 0
+  ansible.builtin.copy:
+    content: |
+      # {{ ansible_managed }}
+      {% for s in time.ntp_servers %}
+      server {{ s }} iburst
+      {% endfor %}
+    dest: /etc/chrony.d/sk8s.conf
+    mode: "0644"
+
 - name: Time servers (systemd-timesyncd)
-  when: sk8s_guest == 'vm'
+  when: sk8s_guest == 'vm' and not (sk8s_fcos | bool)
   block:
     - name: Directory for the timesyncd setting
       ansible.builtin.file:
@@ -179,6 +196,33 @@
         enabled: true
         state: restarted
 
+# What Proxmox puts on the cloud-init drive of a clone (address, DNS, name):
+# Ignition cannot be run again in a clone, so a small unit applies it.
+- name: Cloud-init drive of the clone (Fedora CoreOS)
+  when: sk8s_fcos | bool
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: sk8s-cloudinit, dest: /usr/local/sbin/sk8s-cloudinit, mode: "0755" }
+    - { src: sk8s-cloudinit.service, dest: /etc/systemd/system/sk8s-cloudinit.service, mode: "0644" }
+
+# The first boot of a clone (empty machine-id) applies the presets: anything
+# not listed is switched off.
+- name: Service presets (Fedora CoreOS)
+  when: sk8s_fcos | bool
+  ansible.builtin.copy:
+    dest: /etc/systemd/system-preset/50-sk8s.preset
+    mode: "0644"
+    content: |
+      enable containerd.service
+      enable kubelet.service
+      enable qemu-guest-agent.service
+      enable sshd.service
+      enable sk8s-cloudinit.service
+      disable keepalived.service
+
 - name: Services
   ansible.builtin.systemd_service:
     name: "{{ item }}"
@@ -198,7 +242,9 @@
     name: "{{ item }}"
     enabled: false
     state: stopped
-  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  # The last ones only exist on Ubuntu: its updates, snaps and news all want the internet.
+  loop: [apt-daily.timer, apt-daily-upgrade.timer, unattended-upgrades.service, snapd.service, snapd.socket,
+         snapd.seeded.service, motd-news.timer, esm-cache.service, apt-news.service, ua-timer.timer, update-notifier-download.timer]
   failed_when: false
 
 - name: Versions in the template
@@ -214,7 +260,35 @@
   ansible.builtin.debug:
     msg: "{{ _ver.results | map(attribute='stdout_lines') | map('first') | list }}"
 
+# SELinux stays permissive: the node software lives outside the image's policy.
+- name: SELinux permissive (Fedora CoreOS)
+  when: sk8s_fcos | bool
+  ansible.builtin.shell:
+    cmd: |
+      setenforce 0 || true
+      sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
+    executable: /bin/bash
+  changed_when: true
+
+- name: Generalize, Fedora CoreOS (new identity per clone) and power off
+  when: sk8s_fcos | bool
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      rm -rf /opt/sk8s/rpms
+      truncate -s 0 /etc/machine-id
+      rm -f /etc/ssh/ssh_host_* /etc/hostname /etc/NetworkManager/system-connections/* /var/lib/sk8s/instance-id
+      # Ignition ran once, in this VM; it must not run in the clones (it would
+      # try to create the user core again).
+      mount -o remount,rw /boot
+      rm -f /boot/ignition.firstboot
+      sync
+      systemd-run --quiet --no-block --on-active=3 systemctl poweroff
+    executable: /bin/bash
+  changed_when: true
+
 - name: Generalize (new machine-id and SSH host keys per clone) and power off
+  when: not (sk8s_fcos | bool)
   ansible.builtin.shell:
     cmd: |
       set -e

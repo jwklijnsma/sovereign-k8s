@@ -25,6 +25,7 @@ SHOTS = [
     ("console-nodes", "/r/nodes", "light"),
     ("console-node-replace", "/r/nodes", "light", "Replace nodes"),
     ("console-node-replacements", "/r/nodereplacements", "light"),
+    ("console-node-template", "/settings", "light", "Build new template"),
 ]
 
 with sync_playwright() as p:

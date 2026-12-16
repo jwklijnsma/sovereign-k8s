@@ -8,6 +8,12 @@ t=$(mktemp -d)
 trap '[ -n "${KEEP:-}" ] || rm -rf "${t:?}"' EXIT
 export SK8S_WORK="$t/build" SK8S_BUNDLE_VERSION=test SK8S_BUILD_COUNTRY=NL
 mkdir -p "$SK8S_WORK/bundle/os" "$SK8S_WORK/bundle/lxc" "$SK8S_WORK/bundle/images" "$SK8S_WORK/bundle/bin"
+# Two node operating systems: the default in debs/ os/ lxc/, the other in node-os/<id>/.
+export NODE_OS="debian-13 ubuntu-24.04"
+mkdir -p "$SK8S_WORK/bundle/debs" "$SK8S_WORK/bundle/node-os/ubuntu-24.04/debs" "$SK8S_WORK/bundle/node-os/ubuntu-24.04/os"
+echo deb > "$SK8S_WORK/bundle/debs/keepalived_1_amd64.deb"
+echo deb > "$SK8S_WORK/bundle/node-os/ubuntu-24.04/debs/keepalived_1_amd64.deb"
+echo vm > "$SK8S_WORK/bundle/node-os/ubuntu-24.04/os/ubuntu-24.04-server-cloudimg-amd64.img"
 echo vm > "$SK8S_WORK/bundle/os/debian-13-genericcloud-amd64.qcow2"
 echo ct > "$SK8S_WORK/bundle/lxc/debian-trixie-sk8s-lxc-amd64.tar.zst"
 echo img > "$SK8S_WORK/bundle/images/pause.tar"
@@ -21,6 +27,9 @@ python3 "$repo/bundle/manifest.py" --versions "$repo/bundle/versions.env" --imag
 python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["lxc_image"]["file"].endswith(".tar.zst"), m' \
   "$SK8S_WORK/bundle/manifest.json" || { echo "FAIL: no lxc_image in the manifest"; exit 1; }
 echo "ok: manifest lists the LXC image"
+python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); n=m["node_os"]; assert n["default"]=="debian-13" and sorted(n["available"])==["debian-13","ubuntu-24.04"], n' \
+  "$SK8S_WORK/bundle/manifest.json" || { echo "FAIL: node_os in the manifest"; exit 1; }
+echo "ok: manifest lists the node operating systems"
 
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$t/key.pem" 2>/dev/null
 SK8S_SIGNING_KEY_FILE="$t/key.pem" "$repo/bundle/build.sh" sign >/dev/null
@@ -31,7 +40,7 @@ w="$t/repo"; mkdir -p "$w/keys" "$w/group_vars/all"
 mkdir -p "$w/bundle"; cp "$repo/bundle/verify-import.py" "$w/bundle/"
 cp "$repo/sk8s.sh" "$w/"; cp "$repo/group_vars/all/cluster.yml" "$w/group_vars/all/"
 openssl pkey -in "$t/key.pem" -pubout > "$w/keys/sk8s-builder.pub"
-(cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar") | grep -q "built .* in NL" \
+grep -q "built .* in NL" < <(cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar") \
   || { echo "FAIL: good bundle not accepted"; exit 1; }
 echo "ok: signed bundle imported"
 
@@ -98,3 +107,25 @@ if guard SK8S_BUILD_COUNTRY=US; then echo "FAIL: US builder allowed"; exit 1; fi
 if guard RUNNER_ENVIRONMENT=github-hosted SK8S_BUILD_COUNTRY=NL; then echo "FAIL: GitHub-hosted runner allowed"; exit 1; fi
 guard SK8S_BUILD_COUNTRY=NL || { echo "FAIL: EU self-hosted builder refused"; exit 1; }
 echo "ok: EU builder guard"
+
+# A manifest that names a node-OS file the builder did not sign (or a path
+# outside the bundle) is refused, also when the signature itself is good.
+openssl pkey -in "$t/key.pem" -pubout > "$w/keys/sk8s-builder.pub"
+cp "$SK8S_WORK/bundle/manifest.json" "$t/manifest.good"
+for bad in 'e["os_image"]["path"]="node-os/ubuntu-24.04/os/other.img"' 'e["os_image"]["path"]="../../etc/passwd"' 'e["debs"]="node-os/ubuntu-24.04/nothing"' 'n["default"]="ubuntu-99"'; do
+  python3 -c 'import json,sys
+m=json.load(open(sys.argv[1])); n=m["node_os"]; e=n["available"]["ubuntu-24.04"]
+exec(sys.argv[2]); json.dump(m, open(sys.argv[1], "w"))' "$SK8S_WORK/bundle/manifest.json" "$bad"
+  SK8S_SIGNING_KEY_FILE="$t/key.pem" "$repo/bundle/build.sh" sign >/dev/null
+  "$repo/bundle/build.sh" pack >/dev/null
+  if (cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar") >/dev/null 2>&1; then
+    echo "FAIL: accepted a manifest with $bad"; exit 1
+  fi
+  cp "$t/manifest.good" "$SK8S_WORK/bundle/manifest.json"
+done
+SK8S_SIGNING_KEY_FILE="$t/key.pem" "$repo/bundle/build.sh" sign >/dev/null
+"$repo/bundle/build.sh" pack >/dev/null
+info=$(cd "$w" && ./sk8s.sh bundle-import "$SK8S_WORK/sk8s-bundle-test.tar" >/dev/null && ./sk8s.sh bundle-info)
+grep -q "node OS: debian-13 (default), ubuntu-24.04" <<< "$info" || { echo "FAIL: bundle-info does not list the node operating systems: $info"; exit 1; }
+echo "ok: node operating systems: unsigned or outside files refused, listed by bundle-info"
+

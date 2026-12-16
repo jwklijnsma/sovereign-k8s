@@ -21,18 +21,87 @@ system you make a new template and then replace the nodes, one at a time:
 
 ## Which operating system
 
-The bundle decides. `bundle/versions.env` on the builder holds the Debian
-release (`DEBIAN_SUITE`, `DEBIAN_VERSION`, `OS_IMAGE_URL`): node packages, the
-cloud image and the LXC root filesystem are all of that release.
+A bundle carries one or more node operating systems; `./sk8s.sh bundle-info`
+lists them. The builder decides which, with `NODE_OS` in
+`bundle/versions.env` (the first one is the default):
+
+```bash
+NODE_OS="ubuntu-26.04 debian-13"     # the default; known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04 fedora-coreos
+```
+
+Each one brings its own node packages, VM image and LXC root filesystem
+(about 0.6 GB per extra one). Debian comes from the Debian mirror in
+`versions.env`, Ubuntu from `UBUNTU_MIRROR` (an EU mirror) and Canonical's
+cloud images; an Ubuntu node OS needs the `ubuntu-keyring` package on the
+builder. Kubernetes, containerd and the other node binaries are the same
+EU-built ones on every operating system.
+
+!!! info "Ubuntu 26.04 LTS is the default"
+    A bundle built with the default `NODE_OS` carries Ubuntu 26.04 LTS (the
+    default) and Debian 13. Ubuntu 24.04 nodes have been built and have run
+    on a test cluster, including replacing every node. Ubuntu 26.04 and
+    Debian 12 use the same build steps but have not run on a real cluster
+    yet: try them on a test cluster first.
+
+### Fedora CoreOS (experimental)
+
+`fedora-coreos` adds Fedora CoreOS as a node OS, for VM nodes only: it is an
+immutable image and cannot run as an LXC container (the installer refuses it
+when a node is an LXC container). It is not the default and not in the default
+`NODE_OS`; add it to build a bundle with it:
+
+```bash
+NODE_OS="ubuntu-26.04 fedora-coreos" bundle/build.sh all
+```
+
+- **Image**: the `proxmoxve` image of Fedora's `stable` stream, pinned to the
+  release in the stream metadata and verified with both checksums.
+- **Packages**: not `apt`. The few packages the nodes need (keepalived,
+  conntrack-tools, ipset, python3, python3-bcrypt, python3-libselinux,
+  qemu-guest-agent) are resolved and downloaded by `bundle/fcos-rpms.sh` from
+  `FEDORA_MIRROR` (an EU mirror) and layered with `rpm-ostree install -C`,
+  offline, when the template is built. The image has no python and no
+  guest agent; the installer adds them over SSH before anything else.
+- **Users**: Proxmox can only give the first user (`core`) its SSH key; the
+  template build creates `sk8s` with the installer key, so every node is
+  reached like on any other OS.
+- **SELinux** is set to permissive on the nodes, automatic updates
+  (`zincati`) are off, and time comes from chrony with your `time.ntp_servers`.
+- **Clones**: Ignition runs only once, in the template build VM, and cannot
+  run again in a clone. A small unit in the template (`sk8s-cloudinit`) reads
+  the address, DNS servers and name Proxmox puts on the clone's cloud-init
+  drive and applies them before the network starts. This is what the
+  autoscaler and node replacement rely on; the autoscaler needs no change.
+
+!!! warning "Experimental"
+    Fedora's packages and image are built by Red Hat/Fedora in the United
+    States (the Kubernetes binaries and every container image stay the
+    EU-built ones). The path has been tried step by step on a test Proxmox
+    cluster; a full cluster on Fedora CoreOS and replacing nodes with it have
+    not run yet. Try it on a test cluster first.
+
+Which one the nodes get, in this order:
+
+1. a choice made in the console or with `./sk8s.sh node-os ID` (kept in the
+   installer state; `./sk8s.sh node-os reset` drops it),
+2. `node_os` in `cluster.yml`,
+3. the bundle's default.
 
 | From | To | How |
 | --- | --- | --- |
-| Debian 12 | Debian 13 | bundle built with `DEBIAN_SUITE=trixie` (the default), then the two commands above |
-| any | the same release, newer packages | a newer bundle, then the two commands above |
-| Debian | Ubuntu 24.04 / 26.04 | not possible yet: the bundle only builds Debian nodes |
+| Debian 12 | Debian 13 | a bundle with `debian-13`, new template, replace the nodes |
+| Debian | Ubuntu 26.04 / 24.04 | a bundle with that Ubuntu, choose it, new template, replace the nodes |
+| any | the same release, newer packages | a newer bundle, new template, replace the nodes |
 
-Replacing the nodes is the part that Ubuntu needs as well; the Ubuntu node
-build in the bundle is a separate change.
+```bash
+./sk8s.sh node-os                   # what the bundle carries, * = chosen
+./sk8s.sh node-os ubuntu-26.04      # choose
+./sk8s.sh rebuild-template
+./sk8s.sh replace-nodes all
+```
+
+A cluster may run mixed for as long as the replacement takes; *Compute →
+Nodes* shows the operating system per node. Nothing is ever changed in place.
 
 ## Two ways
 
@@ -75,9 +144,14 @@ the release the bundle was built from.
 
 ## A new template from the console
 
+![Build a new node template](../assets/console-node-template.png)
+
 *Cluster Settings → Node template → Build new template*. The agent builds the
 template from its bundle (5 to 15 minutes); running nodes are not touched.
-New NodePool machines use it at once, existing nodes when they are replaced.
+When the bundle on the installer host carries more than one operating
+system, the dialog lets you choose; the agent refuses one its bundle does not
+have. New NodePool machines use the template at once, existing nodes when
+they are replaced.
 
 ## Replacing nodes from the console
 

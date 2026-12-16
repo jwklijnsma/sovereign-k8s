@@ -13,6 +13,8 @@ Usage: ./sk8s.sh <command> [args]
   bundle-info          show what is in the unpacked bundle
   deploy [STAGE]       install or update the cluster; STAGE = template|vms|registry|kubernetes|addons
   rebuild-template     build the golden template(s) again (after a new bundle)
+  node-os [ID|reset]   show or choose the operating system of the nodes (one the bundle carries);
+                       then: rebuild-template and replace-nodes
   replace-node NAME    make one control-plane or worker node again from the current template
   replace-nodes WHAT   the same for workers | control-plane | all, one node at a time
   status               nodes, node pools and platform pods
@@ -40,6 +42,34 @@ kc() { kubectl --kubeconfig "$(state)/kubeconfig" "$@"; }
 need() { command -v "$1" >/dev/null || { echo "needs $1" >&2; exit 1; }; }
 # kubectl and friends from the imported bundle
 [ -d .work/bundle/bin ] && PATH="$PWD/.work/bundle/bin:$PATH"
+
+# --- node operating system -----------------------------------------------
+# The bundle carries one or more (manifest node_os). The choice is, in this
+# order: the installer state (./sk8s.sh node-os, the console), node_os in
+# cluster.yml, the bundle's default - the same order group_vars/all/derived.yml uses.
+node_os_list() { # id<TAB>name per line, the default first; a bundle from before node_os has one, "default"
+  [ -f .work/bundle/manifest.json ] || return 0
+  python3 -c 'import json
+m = json.load(open(".work/bundle/manifest.json"))
+n = m.get("node_os") or {"default": "default", "available": {"default": {"name": "the node OS of this bundle"}}}
+for k in sorted(n["available"], key=lambda k: (k != n["default"], k)):
+    print(k + "\t" + str(n["available"][k].get("name", k)))'
+}
+node_os_choice() {
+  local c=""
+  [ -f "$(state)/node-os" ] && c=$(tr -d '[:space:]' < "$(state)/node-os")
+  [ -n "$c" ] || c=$(sed -nE 's/^node_os:[[:space:]]*"?([a-z0-9.-]*)"?.*/\1/p' group_vars/all/cluster.yml | head -1)
+  [ -n "$c" ] || c=$(node_os_list | head -1 | cut -f1)
+  echo "$c"
+}
+node_os_set() { # only one the imported bundle carries; prints why not
+  local id=$1
+  if ! grep -qxF -- "$id" < <(node_os_list | cut -f1); then
+    echo "The bundle on the installer host does not carry node OS $id (it has: $(node_os_list | cut -f1 | paste -sd' ' -))."
+    return 1
+  fi
+  mkdir -p "$(state)" && (umask 077 && printf '%s\n' "$id" > "$(state)/node-os")
+}
 
 # --- update agent -------------------------------------------------------
 # The cluster cannot update itself: that needs the Proxmox API, the bundle and
@@ -177,7 +207,9 @@ ma_publish() {
     --from-literal=heartbeat="$(now)" --from-literal=bundle="$(bundle_meta | cut -f1)" \
     --from-literal=templateState="$(ua_get tpl-state)" --from-literal=templateMessage="$(ua_get tpl-message)" \
     --from-literal=templateRequest="$(ua_get tpl-request)" --from-literal=templateBundle="$(ua_get tpl-bundle)" \
-    --from-literal=templateStartedTime="$(ua_get tpl-started)" --from-literal=templateCompletionTime="$(ua_get tpl-completed)" |
+    --from-literal=templateStartedTime="$(ua_get tpl-started)" --from-literal=templateCompletionTime="$(ua_get tpl-completed)" \
+    --from-literal=templateNodeOS="$(ua_get tpl-os)" --from-literal=nodeOS="$(node_os_choice)" \
+    --from-literal=nodeOSAvailable="$(node_os_list | sed 's/\t/=/' | paste -sd';' -)" |
     kc apply --server-side --force-conflicts --field-manager=sk8s-update-agent -f - >/dev/null
 }
 ma_progress() { grep -E '^(PLAY|TASK) \[' "$1" | tail -1 | sed -E 's/ \*+$//' | cut -c1-200; }
@@ -190,11 +222,13 @@ ma_error() {
 
 # A new node template from the imported bundle.
 ma_template() {
-  local req log pid why
+  local req log pid why os
   req=$(kc get clusterversions.config.sk8s.io version -o jsonpath='{.spec.desiredTemplate.requestedTime}')
   [ -n "$req" ] && [ "$req" != "$(ua_get tpl-request)" ] || return 0
+  os=$(kc get clusterversions.config.sk8s.io version -o jsonpath='{.spec.desiredTemplate.nodeOS}')
   ua_set tpl-request "$req"; ua_set tpl-started "$(now)"; ua_set tpl-completed ""
-  if ! why=$(ma_ready); then
+  # Another operating system for the nodes: only one this host's bundle carries.
+  if ! why=$(ma_ready) || { [ -n "$os" ] && ! why=$(node_os_set "$os"); }; then
     ua_set tpl-state Failed; ua_set tpl-message "$why"; ua_set tpl-completed "$(now)"; ma_publish; return 0
   fi
   log="$(ua_dir)/template-$(date -u +%Y%m%d-%H%M%S).log"
@@ -207,8 +241,8 @@ ma_template() {
     ua_set tpl-message "$(ma_progress "$log")"; ma_publish || true
   done
   if wait "$pid"; then
-    ua_set tpl-state Completed; ua_set tpl-bundle "$(bundle_meta | cut -f1)"
-    ua_set tpl-message "Template built from bundle $(bundle_meta | cut -f1). Replace the nodes to move them to it."
+    ua_set tpl-state Completed; ua_set tpl-bundle "$(bundle_meta | cut -f1)"; ua_set tpl-os "$(node_os_choice)"
+    ua_set tpl-message "Template built from bundle $(bundle_meta | cut -f1) with $(node_os_choice). Replace the nodes to move them to it."
   else
     ua_set tpl-state Failed; ua_set tpl-message "$(ma_error "$log")"
   fi
@@ -334,6 +368,9 @@ print(f"bundle {m['bundle_version']}  built {p['built_at']} in {p['country']} by
 for k, v in sorted(m["versions"].items()):
     print(f"  {k:26} {v}")
 print(f"  {len(m['images'])} images, OS image {m['os_image']['file']}" + (f", LXC image {m['lxc_image']['file']}" if "lxc_image" in m else ", no LXC image"))
+n = m.get("node_os")
+if n:
+    print("  node OS: " + ", ".join(k + (" (default)" if k == n["default"] else "") for k in n["available"]))
 EOF
     ;;
   deploy)
@@ -350,6 +387,22 @@ EOF
     mkdir -p .work && exec 9> .work/deploy.lock
     flock -n 9 || { echo "another deploy is running (.work/deploy.lock)" >&2; exit 1; }
     ansible-playbook site.yml --tags template -e sk8s_rebuild_template=true
+    ;;
+  node-os)
+    need python3
+    [ -f .work/bundle/manifest.json ] || { echo "no bundle yet: ./sk8s.sh bundle-import FILE" >&2; exit 1; }
+    case "${1:-}" in
+      "") ;;
+      reset) rm -f "$(state)/node-os" ;;
+      *) node_os_set "$1" >&2 || exit 1 ;;
+    esac
+    cur=$(node_os_choice)
+    while IFS=$'\t' read -r id name; do
+      [ "$id" = "$cur" ] && mark="*" || mark=" "
+      printf '%s %-14s %s\n' "$mark" "$id" "$name"
+    done < <(node_os_list)
+    grep -qxF -- "$cur" < <(node_os_list | cut -f1) || echo "! the nodes are set to $cur, which this bundle does not carry" >&2
+    [ -z "${1:-}" ] || echo "Now: ./sk8s.sh rebuild-template, then ./sk8s.sh replace-nodes all (or Replace nodes in the console)"
     ;;
   state-pull)
     need kubectl; need python3

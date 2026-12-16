@@ -16,7 +16,8 @@ echo "host key" > "$w/.work/state/demo/ssh/id_ed25519"
 echo "old ca" > "$w/.work/state/demo/pki/ca.crt"
 cat > "$w/.work/bundle/manifest.json" <<'EOF'
 {"bundle_version": "2026.12.20-abc", "versions": {"kubernetes": "v1.37.5", "sovereign-k8s": "v0.3.0"},
- "provenance": {"country": "NL", "built_at": "2026-12-20T10:00:00Z"}}
+ "provenance": {"country": "NL", "built_at": "2026-12-20T10:00:00Z"},
+ "node_os": {"default": "debian-13", "available": {"ubuntu-24.04": {"name": "Ubuntu 24.04 LTS (noble)"}, "debian-13": {"name": "Debian 13 (trixie)"}}}}
 EOF
 # kubectl: answers from files in $t; status patches are applied to the queue.
 cat > "$w/.work/bundle/bin/kubectl" <<EOF
@@ -26,6 +27,7 @@ case "\$a" in
   *"configmap sk8s-release"*) cat "$t/current" ;;
   *"desiredUpdate"*) ;;
   *"desiredTemplate.requestedTime"*) cat "$t/tplreq" ;;
+  *"desiredTemplate.nodeOS"*) cat "$t/tplos" ;;
   *"get deployment sk8s-updater"*) [ -f "$t/incluster" ] ;;
   *"get secret sk8s-installer-state"*) [ ! -f "$t/state.b64" ] || cat "$t/state.b64" ;;
   *"get nodereplacements.sk8s.io -o json"*) cat "$t/reps.json" ;;
@@ -81,7 +83,7 @@ PY
 phase() { python3 -c 'import json,sys; print(next(r for r in json.load(open(sys.argv[1]))["items"] if r["metadata"]["name"]==sys.argv[2]).get("status",{}).get("phase",""))' "$t/reps.json" "$1"; }
 message() { python3 -c 'import json,sys; print(next(r for r in json.load(open(sys.argv[1]))["items"] if r["metadata"]["name"]==sys.argv[2]).get("status",{}).get("message",""))' "$t/reps.json" "$1"; }
 
-echo "2026.12.20-abc" > "$t/current"; : > "$t/tplreq"; : > "$t/ansible"; queue
+echo "2026.12.20-abc" > "$t/current"; : > "$t/tplreq"; : > "$t/tplos"; : > "$t/ansible"; queue
 touch "$t/incluster"   # sk8s-updater does the updates; the machine work is still this agent's
 
 # ---- nothing asked: a heartbeat, nothing runs
@@ -119,6 +121,41 @@ agent
 check templateState Failed
 echo "ok: a failed template build is reported and not retried by itself"
 
+# ---- another operating system for the nodes
+check nodeOS debian-13
+check nodeOSAvailable "debian-13=Debian 13 (trixie);ubuntu-24.04=Ubuntu 24.04 LTS (noble)"
+echo "t3a" > "$t/tplreq"; echo "ubuntu-26.04" > "$t/tplos"; n=$(ran 'tags template')
+agent
+check templateState Failed
+grep -q "does not carry node OS ubuntu-26.04 (it has: debian-13 ubuntu-24.04)" "$t/published" || fail "no reason for refusing the node OS"
+[ "$(ran 'tags template')" = "$n" ] || fail "built a template for a node OS the bundle does not carry"
+[ ! -e "$w/.work/state/demo/node-os" ] || fail "kept a node OS the bundle does not carry"
+check nodeOS debian-13
+echo "t3b" > "$t/tplreq"; echo "ubuntu-24.04" > "$t/tplos"
+agent
+check templateState Completed
+check templateNodeOS ubuntu-24.04
+check nodeOS ubuntu-24.04
+[ "$(cat "$w/.work/state/demo/node-os")" = ubuntu-24.04 ] || fail "the choice is not in the installer state"
+[ "$(stat -c %a "$w/.work/state/demo/node-os")" = 600 ] || fail "the choice is not 0600"
+echo "t3c" > "$t/tplreq"; : > "$t/tplos"   # no OS named: the choice stays
+agent
+check nodeOS ubuntu-24.04
+check templateNodeOS ubuntu-24.04
+echo "ok: the node OS changes only to one the bundle carries, and stays chosen"
+# The same from the command line.
+marked() { local want=$1 out; shift; out=$("$w/sk8s.sh" node-os "$@"); grep -q "^\* $want" <<< "$out"; }
+marked ubuntu-24.04 || fail "node-os does not mark the choice"
+if "$w/sk8s.sh" node-os 'fedora-42; touch /tmp/sk8s-evil' >/dev/null 2>&1; then fail "node-os accepted an unknown OS"; fi
+[ "$(cat "$w/.work/state/demo/node-os")" = ubuntu-24.04 ] || fail "a refused node OS changed the choice"
+marked debian-13 debian-13 || fail "node-os debian-13"
+echo 'node_os: "ubuntu-24.04"' >> "$w/group_vars/all/cluster.yml"
+marked debian-13 || fail "the installer state should win over cluster.yml"
+marked ubuntu-24.04 reset || fail "after reset cluster.yml decides"
+sed -i '/^node_os:/d' "$w/group_vars/all/cluster.yml"
+marked debian-13 || fail "without a choice the bundle's default"
+echo "ok: ./sk8s.sh node-os shows, sets and resets the choice"
+
 # ---- installer state from the cluster
 mkstate() { python3 - "$t/state.b64" "$@" <<'PY'
 import base64, io, sys, tarfile
@@ -139,7 +176,7 @@ open(out, "w").write(base64.b64encode(buf.getvalue()).decode())
 PY
 }
 mkstate file=./pki/ca.crt file=./secrets/encryption.key
-"$w/sk8s.sh" state-pull | grep -q "2 files" || fail "state-pull did not report 2 files"
+grep -q "2 files" < <("$w/sk8s.sh" state-pull) || fail "state-pull did not report 2 files"
 [ "$(cat "$w/.work/state/demo/pki/ca.crt")" = "from the cluster" ] || fail "the state was not updated"
 [ "$(stat -c %a "$w/.work/state/demo/secrets/encryption.key")" = 600 ] || fail "a state file is not 0600"
 [ "$(cat "$w/.work/state/demo/ssh/id_ed25519")" = "host key" ] || fail "the SSH key was touched"
@@ -189,7 +226,7 @@ echo "ok: control-plane nodes are replaced one per step, with progress"
 queue r2:lab-cp-2:installer:Pending; touch "$t/fail"; : > "$t/ansible"
 agent
 [ "$(phase r2)" = Failed ] || fail "r2 is $(phase r2)"
-message r2 | grep -q "etcd member is not healthy.*full log on the installer host" || fail "message: $(message r2)"
+grep -q "etcd member is not healthy.*full log on the installer host" < <(message r2) || fail "message: $(message r2)"
 rm "$t/fail"; n=$(ran sk8s_replace_node)
 agent
 [ "$(ran sk8s_replace_node)" = "$n" ] || fail "a failed replacement was retried by itself"
@@ -201,7 +238,7 @@ echo "ok: a failed replacement waits for Retry"
 queue r2:lab-cp-2:installer:Pending; echo "2026.12.13-old" > "$t/current"; : > "$t/ansible"
 agent
 [ "$(phase r2)" = Failed ] || fail "wrong bundle: r2 is $(phase r2)"
-message r2 | grep -q "bundle-import" || fail "wrong bundle: $(message r2)"
+grep -q "bundle-import" < <(message r2) || fail "wrong bundle: $(message r2)"
 [ ! -s "$t/ansible" ] || fail "replaced a node from a bundle the cluster does not run"
 echo "2026.12.20-abc" > "$t/current"
 echo "ok: no replacement from a bundle that is not what the cluster runs"
@@ -221,7 +258,7 @@ echo "ok: a bad node name is never run"
 queue r2:lab-cp-2:installer:Creating r3:lab-cp-3:installer:Pending r4:lab-worker-1:autoscaler:Draining
 "$w/sk8s.sh" update-agent recover
 [ "$(phase r2)" = Failed ] || fail "recover: r2 is $(phase r2)"
-message r2 | grep -q "stopped during the replacement" || fail "recover: $(message r2)"
+grep -q "stopped during the replacement" < <(message r2) || fail "recover: $(message r2)"
 [ "$(phase r3)$(phase r4)" = PendingDraining ] || fail "recover touched other replacements"
 echo "ok: a replacement the agent was busy with is marked failed when it starts again"
 echo "machine agent: all checks passed"
