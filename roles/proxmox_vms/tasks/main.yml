@@ -13,11 +13,21 @@
     _vm_list: "{{ sk8s_vms | selectattr('type', 'equalto', 'vm') | list }}"
     _lxc_list: "{{ sk8s_vms | selectattr('type', 'equalto', 'lxc') | list }}"
 
+# A guest on a node that does not report (status unknown) has no name in the
+# list. It still counts as ours when it sits in this cluster's pool.
 - name: Refuse to reuse a VMID that belongs to something else
   ansible.builtin.assert:
-    that: >-
-      _res.stdout | from_json | selectattr('vmid', 'equalto', item.vmid)
-      | rejectattr('name', 'equalto', item.name) | list | length == 0
+    that:
+      - >-
+        _res.stdout | from_json | selectattr('vmid', 'equalto', item.vmid)
+        | selectattr('name', 'defined') | rejectattr('name', 'equalto', item.name)
+        | list | length == 0
+      - >-
+        (_res.stdout | from_json | selectattr('vmid', 'equalto', item.vmid)
+        | selectattr('name', 'undefined') | list | length)
+        == (_res.stdout | from_json | selectattr('vmid', 'equalto', item.vmid)
+        | selectattr('name', 'undefined') | selectattr('pool', 'defined')
+        | selectattr('pool', 'equalto', sk8s_pve_pool) | list | length)
     fail_msg: "VMID {{ item.vmid }} is in use by another guest; change proxmox.vmid_base."
     quiet: true
   loop: "{{ sk8s_vms }}"
