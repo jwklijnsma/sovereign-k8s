@@ -48,6 +48,26 @@
           - (sk8s_node_os_entry.lxc_image | default({})).file | default('') | length == 0
       vars: {node_os: ubuntu-24.04}
 
+    - name: Fedora CoreOS - RPMs, the image as it is, the sk8s user reached as core during the build
+      ansible.builtin.assert:
+        that:
+          - sk8s_node_os == 'fedora-coreos'
+          - sk8s_node_os_entry.family == 'fedora'
+          - sk8s_fcos | bool
+          - sk8s_node_os_entry.rpms == 'node-os/fedora-coreos/rpms'
+          - sk8s_template_ssh_user == 'core'
+          - sk8s_ssh_user == 'sk8s'
+          - sk8s_os_image_dest == proxmox.image_dir ~ '/fedora-coreos-45.20261118.3.1-proxmoxve.x86_64.qcow2'
+          - (sk8s_node_os_entry.lxc_image | default({})).file | default('') | length == 0
+      vars: {node_os: fedora-coreos}
+
+    - name: Every other OS is no Fedora CoreOS - the template build logs in as sk8s
+      ansible.builtin.assert:
+        that:
+          - not (sk8s_fcos | bool)
+          - sk8s_template_ssh_user == 'sk8s'
+      vars: {node_os: ubuntu-24.04}
+
     - name: One the bundle does not carry is not in the list (preflight refuses it)
       ansible.builtin.assert:
         that:

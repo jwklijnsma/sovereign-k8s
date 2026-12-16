@@ -27,12 +27,21 @@
 
 - name: Golden VM template - install the node software
   hosts: sk8s_template_builder
-  gather_facts: true
+  gather_facts: false
   become: true
   pre_tasks:
+    # Fedora CoreOS has no python: it gets python and the node packages
+    # first, with ssh and rpm-ostree only.
+    - name: Fedora CoreOS - python and the node packages
+      ansible.builtin.include_role:
+        name: node_base
+        tasks_from: fcos_bootstrap.yml
+      when: sk8s_fcos | bool
     - name: Wait for the template VM
       ansible.builtin.wait_for_connection:
         timeout: 600
+    - name: Facts
+      ansible.builtin.setup:
   roles: [node_base]
   tags: [template]
 

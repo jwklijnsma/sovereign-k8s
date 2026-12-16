@@ -1,0 +1,68 @@
+---
+# Fedora CoreOS: the first connection is as "core", and the image has no python.
+# Everything here is plain ssh (from the installer host) and rpm-ostree, with
+# RPMs from the bundle only: -C (cache only) keeps rpm-ostree from going to
+# the Fedora mirrors, which an air-gapped node cannot reach.
+- name: Wait for SSH on the template VM
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: 22
+    timeout: 600
+  delegate_to: localhost
+  become: false
+
+- name: Does it have python already?
+  ansible.builtin.raw: test -x /usr/bin/python3 && echo have || echo missing
+  register: _py
+  changed_when: false
+  become: false
+
+- name: Install python and the node packages
+  when: "'missing' in _py.stdout"
+  block:
+    - name: Copy the RPMs from the bundle
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail &&
+          tar -C '{{ bundle_dir }}/{{ sk8s_node_os_entry.rpms }}' --exclude=SHA256SUMS -cf - . |
+          ssh -i '{{ sk8s_ssh_key }}' -o StrictHostKeyChecking=accept-new
+          -o UserKnownHostsFile='{{ state_dir }}/ssh/known_hosts_template_vm'
+          {{ ansible_user }}@{{ ansible_host }}
+          'rm -rf /tmp/sk8s-rpms && mkdir -p /tmp/sk8s-rpms && tar -C /tmp/sk8s-rpms -xf -'
+        executable: /bin/bash
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Layer them (offline), create the sk8s user, no automatic updates
+      ansible.builtin.raw: |
+        sudo sh -ec '
+          systemctl mask --now zincati.service rpm-ostreed-automatic.timer 2>/dev/null || true
+          id sk8s >/dev/null 2>&1 || useradd -m -G wheel sk8s
+          install -d -m 0700 -o sk8s -g sk8s /var/home/sk8s/.ssh
+          echo "{{ lookup("ansible.builtin.file", sk8s_ssh_key ~ ".pub") | trim }}" > /var/home/sk8s/.ssh/authorized_keys
+          chown sk8s:sk8s /var/home/sk8s/.ssh/authorized_keys
+          chmod 0600 /var/home/sk8s/.ssh/authorized_keys
+          restorecon -R /var/home/sk8s/.ssh 2>/dev/null || true
+          echo "sk8s ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/sk8s
+          chmod 0440 /etc/sudoers.d/sk8s
+          rpm-ostree install -C --idempotent --allow-inactive /tmp/sk8s-rpms/*.rpm
+          rm -rf /tmp/sk8s-rpms
+          systemd-run --quiet --no-block --on-active=3 systemctl reboot
+        '
+      become: false
+      changed_when: true
+
+    - name: Let it go down
+      ansible.builtin.pause:
+        seconds: 20
+      delegate_to: localhost
+      become: false
+
+    - name: Wait for it to come back
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        timeout: 600
+      delegate_to: localhost
+      become: false

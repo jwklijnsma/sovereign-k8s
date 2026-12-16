@@ -40,6 +40,7 @@ NODE_OS_NAMES = {
     "debian-13": "Debian 13 (trixie)",
     "ubuntu-24.04": "Ubuntu 24.04 LTS (noble)",
     "ubuntu-26.04": "Ubuntu 26.04 LTS (resolute)",
+    "fedora-coreos": "Fedora CoreOS (stable, experimental)",
 }
 
 
@@ -62,12 +63,14 @@ def node_os(out, ids):
             raise SystemExit(f"unknown node OS {osid!r} in NODE_OS")
         base = "" if i == 0 else f"node-os/{osid}/"
         vm = image_entry(out, base + "os")
-        debs = pathlib.Path(out) / (base + "debs")
+        fedora = osid.startswith("fedora")
+        kind, ext = ("rpms", "*.rpm") if fedora else ("debs", "*.deb")
+        pkgs = pathlib.Path(out) / (base + kind)
         if vm is None:
             raise SystemExit(f"no OS image for {osid} in {base}os")
-        if not any(debs.glob("*.deb")):
-            raise SystemExit(f"no node packages for {osid} in {base}debs")
-        entry = {"name": NODE_OS_NAMES[osid], "family": osid.split("-")[0], "debs": base + "debs", "os_image": vm}
+        if not any(pkgs.glob(ext)):
+            raise SystemExit(f"no node packages for {osid} in {base}{kind}")
+        entry = {"name": NODE_OS_NAMES[osid], "family": osid.split("-")[0], kind: base + kind, "os_image": vm}
         lxc = image_entry(out, base + "lxc", "*.tar.*")
         if lxc:
             entry["lxc_image"] = lxc
