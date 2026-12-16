@@ -1,6 +1,6 @@
 """tests/check_renovate.py must pass on the repo and catch a mispaired comment."""
-import re
 import json
+import re
 import shutil
 
 from conftest import REPO
@@ -86,7 +86,7 @@ def test_catches_an_os_template_comment_renovate_misses(tmp_path, run):
 def test_catches_a_readme_version_that_lags_behind(tmp_path, run):
     copy_repo_files(tmp_path)
     readme = tmp_path / "README.md"
-    current = re.search(r"^KUBERNETES_VERSION=(\S+)", (tmp_path / "bundle" / "versions.env").read_text(), re.M).group(1)
+    current = re.search(r"^KUBERNETES_VERSION=(\S+)", (tmp_path / "bundle" / "versions.env").read_text(), re.MULTILINE).group(1)
     readme.write_text(readme.read_text().replace(
         f"{current}<!-- renovate:", "v0.0.1<!-- renovate:", 1))
     r = run("tests/check_renovate.py", cwd=tmp_path)
