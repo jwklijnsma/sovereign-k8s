@@ -10,7 +10,7 @@ Een bundle bevat één of meer node-besturingssystemen; `./sk8s.sh bundle-info` 
 builder bepaalt welke, met `NODE_OS` in `bundle/versions.env` (de eerste is de standaard):
 
 ```bash
-NODE_OS="ubuntu-26.04 debian-13"     # standaard; bekend: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04
+NODE_OS="ubuntu-26.04 debian-13"     # standaard; bekend: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04 fedora-coreos
 ```
 
 Elk besturingssysteem brengt zijn eigen nodepakketten, VM-image en LXC-rootfilesystem mee
@@ -34,6 +34,41 @@ elk besturingssysteem dezelfde in de EU gebouwde versies.
 
     De versies in de tabel in `README.md` volgen `bundle/versions.env`: Renovate past beide in één
     PR aan en `tests/check_renovate.py` (Lint) faalt als ze uit elkaar lopen.
+
+### Fedora CoreOS (experimenteel)
+
+`fedora-coreos` voegt Fedora CoreOS toe als node-OS, alleen voor VM-nodes: het is een
+onveranderbaar image en kan niet als LXC-container draaien (de installer weigert het als een
+node een LXC-container is). Het is niet de standaard en niet in de standaard `NODE_OS`; voeg het
+toe om een bundle ermee te bouwen:
+
+```bash
+NODE_OS="ubuntu-26.04 fedora-coreos" bundle/build.sh all
+```
+
+- **Image**: het `proxmoxve`-image van Fedora's `stable`-stream, vastgezet op de release uit de
+  stream-metadata en gecontroleerd met beide checksums.
+- **Pakketten**: geen `apt`. De paar pakketten die de nodes nodig hebben (keepalived,
+  conntrack-tools, ipset, python3, python3-bcrypt, python3-libselinux, qemu-guest-agent) worden
+  door `bundle/fcos-rpms.sh` opgelost en gedownload van `FEDORA_MIRROR` (een EU-mirror) en bij het
+  bouwen van het template offline op het image gelegd met `rpm-ostree install -C`. Het image heeft
+  geen python en geen guest-agent; de installer zet die eerst via SSH neer.
+- **Gebruikers**: Proxmox kan alleen de eerste gebruiker (`core`) een SSH-sleutel geven; het
+  templateproces maakt `sk8s` aan met de installer-sleutel, zodat elke node net als op elk ander OS
+  bereikt wordt.
+- **SELinux** staat op permissive op de nodes, automatische updates (`zincati`) staan uit en de tijd
+  komt van chrony met je `time.ntp_servers`.
+- **Clones**: Ignition draait maar één keer, in de template-bouw-VM, en kan in een clone niet
+  opnieuw draaien. Een kleine unit in het template (`sk8s-cloudinit`) leest het adres, de
+  DNS-servers en de naam die Proxmox op de cloud-init-drive van de clone zet en past die toe voordat
+  het netwerk start. Daar leunen de autoscaler en het vervangen van nodes op; de autoscaler hoeft
+  niet te veranderen.
+
+!!! warning "Experimenteel"
+    Fedora's pakketten en image worden gebouwd door Red Hat/Fedora in de Verenigde Staten (de
+    Kubernetes-binaries en alle containerimages blijven de in de EU gebouwde versies). Het pad is
+    stap voor stap op een Proxmox-testcluster geprobeerd; een volledig cluster op Fedora CoreOS en
+    het vervangen van nodes ermee hebben nog niet gedraaid. Probeer het eerst op een testcluster.
 
 Welk besturingssysteem de nodes krijgen, in deze volgorde:
 

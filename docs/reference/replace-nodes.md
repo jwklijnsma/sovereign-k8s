@@ -26,7 +26,7 @@ lists them. The builder decides which, with `NODE_OS` in
 `bundle/versions.env` (the first one is the default):
 
 ```bash
-NODE_OS="ubuntu-26.04 debian-13"     # the default; known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04
+NODE_OS="ubuntu-26.04 debian-13"     # the default; known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04 fedora-coreos
 ```
 
 Each one brings its own node packages, VM image and LXC root filesystem
@@ -47,6 +47,43 @@ EU-built ones on every operating system.
     Renovate follows the Alpine LXC template (`ALPINE_LXC_RELEASE` in
     `bundle/os-templates.env`) so a new Alpine release shows up as a PR, but Alpine is not a
     node OS: `NODE_OS` knows only Debian and Ubuntu. See [Releases and updates](releases.md).
+
+### Fedora CoreOS (experimental)
+
+`fedora-coreos` adds Fedora CoreOS as a node OS, for VM nodes only: it is an
+immutable image and cannot run as an LXC container (the installer refuses it
+when a node is an LXC container). It is not the default and not in the default
+`NODE_OS`; add it to build a bundle with it:
+
+```bash
+NODE_OS="ubuntu-26.04 fedora-coreos" bundle/build.sh all
+```
+
+- **Image**: the `proxmoxve` image of Fedora's `stable` stream, pinned to the
+  release in the stream metadata and verified with both checksums.
+- **Packages**: not `apt`. The few packages the nodes need (keepalived,
+  conntrack-tools, ipset, python3, python3-bcrypt, python3-libselinux,
+  qemu-guest-agent) are resolved and downloaded by `bundle/fcos-rpms.sh` from
+  `FEDORA_MIRROR` (an EU mirror) and layered with `rpm-ostree install -C`,
+  offline, when the template is built. The image has no python and no
+  guest agent; the installer adds them over SSH before anything else.
+- **Users**: Proxmox can only give the first user (`core`) its SSH key; the
+  template build creates `sk8s` with the installer key, so every node is
+  reached like on any other OS.
+- **SELinux** is set to permissive on the nodes, automatic updates
+  (`zincati`) are off, and time comes from chrony with your `time.ntp_servers`.
+- **Clones**: Ignition runs only once, in the template build VM, and cannot
+  run again in a clone. A small unit in the template (`sk8s-cloudinit`) reads
+  the address, DNS servers and name Proxmox puts on the clone's cloud-init
+  drive and applies them before the network starts. This is what the
+  autoscaler and node replacement rely on; the autoscaler needs no change.
+
+!!! warning "Experimental"
+    Fedora's packages and image are built by Red Hat/Fedora in the United
+    States (the Kubernetes binaries and every container image stay the
+    EU-built ones). The path has been tried step by step on a test Proxmox
+    cluster; a full cluster on Fedora CoreOS and replacing nodes with it have
+    not run yet. Try it on a test cluster first.
 
 Which one the nodes get, in this order:
 

@@ -63,8 +63,8 @@ air-gapped locatie                                            ▼
   (standaard), of een privileged LXC-container die de Proxmox-kernel deelt voor een fractie van de
   overhead; per rol als je wilt (bijv. een containerregister naast VM-nodes).
   [VM's of LXC-containers](docs/configuration/guests.md)
-- **Node-OS kiezen en vervangen** — Ubuntu 26.04 LTS (standaard), Ubuntu 24.04 LTS, Debian 13 of
-  Debian 12, te kiezen in de console of met `./sk8s.sh node-os`. Nodes worden nooit ter plekke
+- **Node-OS kiezen en vervangen** — Ubuntu 26.04 LTS (standaard), Ubuntu 24.04 LTS, Debian 13,
+  Debian 12 of Fedora CoreOS (experimenteel, alleen VM-nodes), te kiezen in de console of met `./sk8s.sh node-os`. Nodes worden nooit ter plekke
   aangepast: bouw een nieuw template en vervang workers en control planes één voor één (etcd wordt
   bij elke stap gecontroleerd). Renovate let ook op nieuwe Alpine- (LXC-template), Ubuntu- en
   Debian-releases. [Nodes vervangen](docs/nl/nodes-vervangen.md)

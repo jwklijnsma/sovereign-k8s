@@ -627,17 +627,38 @@ node_os_conf() { # sets os_suite, os_mirror, os_extra (more apt sources), os_mmo
       os_sums_url="$UBUNTU_IMAGES/$os_suite/release/SHA256SUMS"
       os_sums=sha256
       ;;
-    *) die "unknown node OS $1 (known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04)" ;;
+    fedora-coreos)
+      # Not apt: an immutable image plus layered RPMs (see fcos_* below).
+      os_suite=fedora-coreos os_mirror=$FEDORA_MIRROR
+      ;;
+    *) die "unknown node OS $1 (known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04 fedora-coreos)" ;;
   esac
 }
 node_os_dir() { # where OS $1 keeps its files of kind $2 (debs|os|lxc)
   if [ "$1" = "${NODE_OS%% *}" ]; then echo "$OUT/$2"; else echo "$OUT/node-os/$1/$2"; fi
 }
 
+# Fedora CoreOS: the stable release the image and the RPM set are pinned to.
+fcos_stream() { # prints "<release> <url> <sha256 of the xz> <sha256 of the qcow2>"
+  curl -fsSL "https://builds.coreos.fedoraproject.org/streams/${FCOS_STREAM:-stable}.json" | python3 -c '
+import json, sys
+a = json.load(sys.stdin)["architectures"]["x86_64"]["artifacts"]["proxmoxve"]
+d = a["formats"]["qcow2.xz"]["disk"]
+print(a["release"], d["location"], d["sha256"], d["uncompressed-sha256"])'
+}
+
 step_debs() {
-  local id d os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
+  local id d os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums rel
   for id in $NODE_OS; do
     node_os_conf "$id"
+    if [ "$id" = fedora-coreos ]; then
+      d=$(node_os_dir "$id" rpms)
+      rel=$(fcos_stream | cut -d' ' -f1)
+      log "Node packages for $id (release $rel) from $os_mirror: $NODE_PACKAGES_FCOS"
+      rm -rf "${d:?}"; mkdir -p "$d"
+      FCOS_RELEASE=$rel FEDORA_MIRROR=$os_mirror "$here/fcos-rpms.sh" "$d" "$NODE_PACKAGES_FCOS"
+      continue
+    fi
     d=$(node_os_dir "$id" debs)
     log "Node packages for $id from $os_mirror: $NODE_PACKAGES"
     rm -rf "${d:?}"; mkdir -p "$d"
@@ -653,12 +674,21 @@ step_debs() {
 }
 
 step_os() {
-  local id d f os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
+  local id d f os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums rel url xsum qsum
   for id in $NODE_OS; do
     node_os_conf "$id"
     d=$(node_os_dir "$id" os)
     log "VM image for $id"
     rm -rf "${d:?}"; mkdir -p "$d"
+    if [ "$id" = fedora-coreos ]; then
+      read -r rel url xsum qsum < <(fcos_stream)
+      f=$(basename "$url")
+      curl -fsSL -o "$d/$f" "$url"
+      echo "$xsum  $d/$f" | sha256sum -c -
+      xz -d "$d/$f"
+      echo "$qsum  $d/${f%.xz}" | sha256sum -c -
+      continue
+    fi
     f=$(basename "$os_image_url")
     curl -fsSL -o "$d/$f" "$os_image_url"
     # The publisher's checksum list names the file with or without a "*".
@@ -686,6 +716,7 @@ WantedBy=multi-user.target
 UNIT
   local id d f pkgs os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
   for id in $NODE_OS; do
+    [ "$id" = fedora-coreos ] && continue  # an immutable VM image: no container nodes
     node_os_conf "$id"
     d=$(node_os_dir "$id" lxc)
     log "LXC image ($id root filesystem for container nodes)"

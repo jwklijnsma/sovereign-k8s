@@ -61,8 +61,8 @@ air-gapped site                                               ▼
   (default), or a privileged LXC container that shares the Proxmox kernel for a fraction of the
   overhead; per role if you like (e.g. a container registry next to VM nodes).
   [VMs or LXC containers](docs/configuration/guests.md)
-- **Choose and replace the node OS** — Ubuntu 26.04 LTS (default), Ubuntu 24.04 LTS, Debian 13 or
-  Debian 12, chosen in the console or with `./sk8s.sh node-os`. Nodes are never changed in place:
+- **Choose and replace the node OS** — Ubuntu 26.04 LTS (default), Ubuntu 24.04 LTS, Debian 13,
+  Debian 12 or Fedora CoreOS (experimental, VM nodes only), chosen in the console or with `./sk8s.sh node-os`. Nodes are never changed in place:
   build a new template and replace workers and control planes one at a time (etcd checked at
   every step). Renovate also watches new Alpine (LXC template), Ubuntu and Debian releases.
   [Replace nodes](docs/reference/replace-nodes.md)
