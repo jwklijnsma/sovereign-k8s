@@ -60,6 +60,7 @@ docker run --rm -v "$work/fedora.repo:/repo/fedora.repo:ro" -v "$work/base.txt:/
       -y download --resolve --alldeps --destdir=/out $pkgs
   cd /out
   for f in *.rpm; do
+    case \"\$f\" in *.i686.rpm|fedora-release*|fedora-repos*|fedora-gpg-keys*) rm -f \"\$f\"; continue;; esac
     n=\$(rpm -qp --qf '%{NAME}' \"\$f\")
     grep -qxF -- \"\$n\" /base.txt && rm -f \"\$f\"
   done
