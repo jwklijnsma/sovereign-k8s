@@ -196,8 +196,20 @@
         enabled: true
         state: restarted
 
-# Ignition runs again in every clone (that is how it gets its network and
-# hostname) and then applies the presets: anything not listed is switched off.
+# What Proxmox puts on the cloud-init drive of a clone (address, DNS, name):
+# Ignition cannot be run again in a clone, so a small unit applies it.
+- name: Cloud-init drive of the clone (Fedora CoreOS)
+  when: sk8s_fcos | bool
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: sk8s-cloudinit, dest: /usr/local/sbin/sk8s-cloudinit, mode: "0755" }
+    - { src: sk8s-cloudinit.service, dest: /etc/systemd/system/sk8s-cloudinit.service, mode: "0644" }
+
+# The first boot of a clone (empty machine-id) applies the presets: anything
+# not listed is switched off.
 - name: Service presets (Fedora CoreOS)
   when: sk8s_fcos | bool
   ansible.builtin.copy:
@@ -208,6 +220,7 @@
       enable kubelet.service
       enable qemu-guest-agent.service
       enable sshd.service
+      enable sk8s-cloudinit.service
       disable keepalived.service
 
 - name: Services
@@ -257,18 +270,18 @@
     executable: /bin/bash
   changed_when: true
 
-- name: Generalize, Fedora CoreOS (new identity per clone, Ignition and Afterburn run again) and power off
+- name: Generalize, Fedora CoreOS (new identity per clone) and power off
   when: sk8s_fcos | bool
   ansible.builtin.shell:
     cmd: |
       set -e
       rm -rf /opt/sk8s/rpms
       truncate -s 0 /etc/machine-id
-      rm -f /etc/ssh/ssh_host_* /etc/hostname /etc/NetworkManager/system-connections/*
+      rm -f /etc/ssh/ssh_host_* /etc/hostname /etc/NetworkManager/system-connections/* /var/lib/sk8s/instance-id
+      # Ignition ran once, in this VM; it must not run in the clones (it would
+      # try to create the user core again).
       mount -o remount,rw /boot
-      # Emptied, not touched: the first boot of the template left its own ip= and
-      # nameserver= in this file, and every clone would start with that address.
-      : > /boot/ignition.firstboot
+      rm -f /boot/ignition.firstboot
       sync
       systemd-run --quiet --no-block --on-active=3 systemctl poweroff
     executable: /bin/bash

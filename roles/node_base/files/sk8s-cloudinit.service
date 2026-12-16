@@ -1,0 +1,14 @@
+[Unit]
+Description=sovereign-k8s: address, DNS and name from the Proxmox cloud-init drive
+DefaultDependencies=no
+After=local-fs.target systemd-udevd.service
+Before=NetworkManager.service network-pre.target sshd.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sk8s-cloudinit
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
