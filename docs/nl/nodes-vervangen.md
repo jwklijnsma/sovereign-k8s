@@ -48,9 +48,11 @@ NODE_OS="ubuntu-26.04 fedora-coreos" bundle/build.sh all
   bereikt wordt.
 - **SELinux** staat op permissive op de nodes, automatische updates (`zincati`) staan uit en de tijd
   komt van chrony met je `time.ntp_servers`.
-- **Clones**: het template wordt zo verzegeld dat Ignition en Afterburn in elke clone opnieuw
-  draaien en het adres en de naam oppakken die Proxmox meegeeft. Daar leunen de autoscaler en het
-  vervangen van nodes op; de autoscaler hoeft niet te veranderen.
+- **Clones**: Ignition draait maar één keer, in de template-bouw-VM, en kan in een clone niet
+  opnieuw draaien. Een kleine unit in het template (`sk8s-cloudinit`) leest het adres, de
+  DNS-servers en de naam die Proxmox op de cloud-init-drive van de clone zet en past die toe voordat
+  het netwerk start. Daar leunen de autoscaler en het vervangen van nodes op; de autoscaler hoeft
+  niet te veranderen.
 
 !!! warning "Experimenteel"
     Fedora's pakketten en image worden gebouwd door Red Hat/Fedora in de Verenigde Staten (de

@@ -67,10 +67,11 @@ NODE_OS="ubuntu-26.04 fedora-coreos" bundle/build.sh all
   reached like on any other OS.
 - **SELinux** is set to permissive on the nodes, automatic updates
   (`zincati`) are off, and time comes from chrony with your `time.ntp_servers`.
-- **Clones**: the template is sealed so that Ignition and Afterburn run again
-  in every clone and pick up the address and name Proxmox gives it. This is
-  what the autoscaler and node replacement rely on; the autoscaler needs no
-  change.
+- **Clones**: Ignition runs only once, in the template build VM, and cannot
+  run again in a clone. A small unit in the template (`sk8s-cloudinit`) reads
+  the address, DNS servers and name Proxmox puts on the clone's cloud-init
+  drive and applies them before the network starts. This is what the
+  autoscaler and node replacement rely on; the autoscaler needs no change.
 
 !!! warning "Experimental"
     Fedora's packages and image are built by Red Hat/Fedora in the United
