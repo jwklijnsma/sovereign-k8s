@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  age, applyTheme, asTheme, clean, isControlPlane, isDark, machineAgentView, nodeRoles, replaceBatch, replacePlan, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
+  age, applyTheme, asTheme, clean, isControlPlane, isDark, machineAgentView, nodeOSName, nodeRoles, replaceBatch, replacePlan, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
 } from "./util";
 
 describe("age", () => {
@@ -217,7 +217,17 @@ describe("the agent on the installer host", () => {
     const v = machineAgentView({ data: { heartbeat: "2026-12-15T11:59:30Z", bundle: "2026.12.15-3f9a1c2", templateState: "Completed",
       templateBundle: "2026.12.15-3f9a1c2", templateMessage: "ok", templateCompletionTime: "2026-12-15T09:00:00Z" } }, now);
     expect(v.bundle).toBe("2026.12.15-3f9a1c2");
-    expect(v.template).toEqual({ state: "Completed", message: "ok", bundle: "2026.12.15-3f9a1c2", completed: "2026-12-15T09:00:00Z" });
+    expect(v.template).toEqual({ state: "Completed", message: "ok", bundle: "2026.12.15-3f9a1c2", completed: "2026-12-15T09:00:00Z", os: "" });
     expect(machineAgentView(null, now).template.state).toBe("");
+  });
+  it("lists the node operating systems the bundle carries", () => {
+    const v = machineAgentView({ data: { heartbeat: "2026-12-15T11:59:30Z", nodeOS: "debian-13", templateNodeOS: "debian-13",
+      nodeOSAvailable: "debian-13=Debian 13 (trixie);ubuntu-24.04=Ubuntu 24.04 LTS (noble);;<b>=x;bad" } }, now);
+    expect(v.nodeOS).toBe("debian-13");
+    expect(v.available).toEqual([{ id: "debian-13", name: "Debian 13 (trixie)" }, { id: "ubuntu-24.04", name: "Ubuntu 24.04 LTS (noble)" }]);
+    expect(v.template.os).toBe("debian-13");
+    expect(nodeOSName(v, "ubuntu-24.04")).toBe("Ubuntu 24.04 LTS (noble)");
+    expect(nodeOSName(v, "something-else")).toBe("something-else");
+    expect(machineAgentView(null, now).available).toEqual([]);
   });
 });

@@ -35,6 +35,46 @@ def file_hash(path, algo):
     return h.hexdigest()
 
 
+NODE_OS_NAMES = {
+    "debian-12": "Debian 12 (bookworm)",
+    "debian-13": "Debian 13 (trixie)",
+    "ubuntu-24.04": "Ubuntu 24.04 LTS (noble)",
+    "ubuntu-26.04": "Ubuntu 26.04 LTS (resolute)",
+}
+
+
+def image_entry(out, rel_dir, pattern="*"):
+    """The one image file in out/rel_dir, with its path in the bundle and its hashes."""
+    d = pathlib.Path(out) / rel_dir
+    files = sorted(p for p in d.glob(pattern) if p.is_file()) if d.is_dir() else []
+    if not files:
+        return None
+    f = files[0]
+    return {"file": f.name, "path": f"{rel_dir}/{f.name}", "sha1": file_hash(f, "sha1"), "sha256": file_hash(f, "sha256")}
+
+
+def node_os(out, ids):
+    """What the bundle carries per node operating system. The first id is the
+    default and lives in debs/, os/ and lxc/; the others in node-os/<id>/."""
+    available = {}
+    for i, osid in enumerate(ids):
+        if osid not in NODE_OS_NAMES:
+            raise SystemExit(f"unknown node OS {osid!r} in NODE_OS")
+        base = "" if i == 0 else f"node-os/{osid}/"
+        vm = image_entry(out, base + "os")
+        debs = pathlib.Path(out) / (base + "debs")
+        if vm is None:
+            raise SystemExit(f"no OS image for {osid} in {base}os")
+        if not any(debs.glob("*.deb")):
+            raise SystemExit(f"no node packages for {osid} in {base}debs")
+        entry = {"name": NODE_OS_NAMES[osid], "family": osid.split("-")[0], "debs": base + "debs", "os_image": vm}
+        lxc = image_entry(out, base + "lxc", "*.tar.*")
+        if lxc:
+            entry["lxc_image"] = lxc
+        available[osid] = entry
+    return {"default": ids[0], "available": available}
+
+
 def main():
     ap = argparse.ArgumentParser()
     for a in ("versions", "images", "digests", "sources", "out", "bundle-version", "sk8s-version", "source-commit"):
@@ -93,6 +133,12 @@ def main():
     }
     if lxc_image:
         manifest["lxc_image"] = lxc_image
+    # Node operating systems (NODE_OS from versions.env or the environment).
+    # os_image and lxc_image above stay: they are the default one's, and what
+    # an installer from before this field reads.
+    ids = (os.environ.get("NODE_OS") or env.get("NODE_OS") or "").split()
+    if ids:
+        manifest["node_os"] = node_os(args.out, ids)
     pathlib.Path(args.out, "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"manifest.json: {len(images)} images, {len(sources)} sources, built in {manifest['provenance']['country']}")
 

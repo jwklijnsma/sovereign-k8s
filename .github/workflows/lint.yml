@@ -92,6 +92,7 @@ jobs:
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           ansible-playbook tests/replace-logic.yml
+          ansible-playbook tests/node-os-logic.yml
       - name: Render again with Calico (eBPF, BGP peers, WireGuard, Typha, every option)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
