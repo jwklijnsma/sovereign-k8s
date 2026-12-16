@@ -41,10 +41,10 @@ Be precise when you explain this to others:
   it in the EU; it does not rewrite it.
 - **Build tools** — the Go toolchain (from go.dev, checksum-verified), `gcc`, Docker on the
   builder — are not themselves rebuilt.
-- **The VM image** is Debian's official `genericcloud` image by default (`OS_IMAGE_URL`).
+- **The VM image** is Canonical's official Ubuntu 26.04 LTS cloud image by default (`NODE_OS`); Debian's `genericcloud` image is the other choice.
   Point it at an image you build yourself if you need that link covered too.
-- **Debian packages** come signed from an EU Debian mirror; they are built by Debian.
-- **Ubuntu nodes** (optional, `NODE_OS`): the packages come signed from an EU Ubuntu mirror
+- **Debian packages** (Debian nodes) come signed from an EU Debian mirror; they are built by Debian.
+- **Ubuntu nodes** (the default, `NODE_OS`): the packages come signed from an EU Ubuntu mirror
   and the VM image from Canonical's cloud images; both are built by Canonical (United Kingdom).
   The Kubernetes binaries and every container image are the EU-built ones on any node OS.
 

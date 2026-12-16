@@ -26,7 +26,7 @@ lists them. The builder decides which, with `NODE_OS` in
 `bundle/versions.env` (the first one is the default):
 
 ```bash
-NODE_OS="debian-13 ubuntu-24.04"     # known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04
+NODE_OS="ubuntu-26.04 debian-13"     # the default; known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04
 ```
 
 Each one brings its own node packages, VM image and LXC root filesystem
@@ -36,12 +36,12 @@ cloud images; an Ubuntu node OS needs the `ubuntu-keyring` package on the
 builder. Kubernetes, containerd and the other node binaries are the same
 EU-built ones on every operating system.
 
-!!! warning "Ubuntu and Debian 12 nodes are new"
-    Only Debian 13 nodes have run. The build steps for Debian 12 and Ubuntu
-    24.04 / 26.04 and the installer's handling of them are written and
-    covered by tests of the logic, but no bundle with them has been built and
-    no such node has booted yet. Expect to fix things on the first try, and
-    try it on a test cluster.
+!!! info "Ubuntu 26.04 LTS is the default"
+    A bundle built with the default `NODE_OS` carries Ubuntu 26.04 LTS (the
+    default) and Debian 13. Ubuntu 24.04 nodes have been built and have run
+    on a test cluster, including replacing every node. Ubuntu 26.04 and
+    Debian 12 use the same build steps but have not run on a real cluster
+    yet: try them on a test cluster first.
 
 Which one the nodes get, in this order:
 
@@ -53,12 +53,12 @@ Which one the nodes get, in this order:
 | From | To | How |
 | --- | --- | --- |
 | Debian 12 | Debian 13 | a bundle with `debian-13`, new template, replace the nodes |
-| Debian | Ubuntu 24.04 / 26.04 | a bundle with that Ubuntu, choose it, new template, replace the nodes |
+| Debian | Ubuntu 26.04 / 24.04 | a bundle with that Ubuntu, choose it, new template, replace the nodes |
 | any | the same release, newer packages | a newer bundle, new template, replace the nodes |
 
 ```bash
 ./sk8s.sh node-os                   # what the bundle carries, * = chosen
-./sk8s.sh node-os ubuntu-24.04      # choose
+./sk8s.sh node-os ubuntu-26.04      # choose
 ./sk8s.sh rebuild-template
 ./sk8s.sh replace-nodes all
 ```
