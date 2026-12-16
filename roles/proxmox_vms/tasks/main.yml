@@ -140,7 +140,10 @@
   when: >-
     item.vmid not in _existing or
     (_res.stdout | from_json | selectattr('vmid', 'equalto', item.vmid) | map(attribute='status') | first) != 'running'
-  changed_when: true
+  register: _start
+  # The list can be out of date (a node that does not report shows "unknown").
+  failed_when: _start.rc != 0 and 'already running' not in _start.stderr
+  changed_when: _start.rc == 0
 
 # The start call returns once Proxmox has queued it: check that each machine
 # really runs (a container with a bad mount entry stops again at once).
