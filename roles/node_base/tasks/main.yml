@@ -266,7 +266,9 @@
       truncate -s 0 /etc/machine-id
       rm -f /etc/ssh/ssh_host_* /etc/hostname /etc/NetworkManager/system-connections/*
       mount -o remount,rw /boot
-      touch /boot/ignition.firstboot
+      # Emptied, not touched: the first boot of the template left its own ip= and
+      # nameserver= in this file, and every clone would start with that address.
+      : > /boot/ignition.firstboot
       sync
       systemd-run --quiet --no-block --on-active=3 systemctl poweroff
     executable: /bin/bash
