@@ -64,7 +64,8 @@ air-gapped site                                               ▼
 - **Choose and replace the node OS** — Ubuntu 26.04 LTS (default), Ubuntu 24.04 LTS, Debian 13,
   Debian 12 or Fedora CoreOS (experimental, VM nodes only), chosen in the console or with `./sk8s.sh node-os`. Nodes are never changed in place:
   build a new template and replace workers and control planes one at a time (etcd checked at
-  every step). [Replace nodes](docs/reference/replace-nodes.md)
+  every step). Renovate also watches new Alpine (LXC template), Ubuntu and Debian releases.
+  [Replace nodes](docs/reference/replace-nodes.md)
 - **Autoscaling workers** — `NodePool` = MachineSet + ClusterAutoscaler: pending pods clone a
   worker VM from the golden template and join it through the QEMU guest agent (no SSH, no state
   file); idle workers are drained and deleted.
@@ -97,21 +98,24 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 
 | Component | Version (bundle/versions.env) |
 |---|---|
-| Kubernetes (kubeadm, no kube-proxy) | v1.37.4 |
-| etcd / CoreDNS | v3.7.4 / v1.15.0 |
-| containerd / runc / CNI plugins | v2.4.3 / v1.6.0 / v1.10.0 |
-| kube-router (network, NetworkPolicy, service proxy) — default CNI | v2.12.1 |
-| Calico (optional CNI: eBPF/nftables/iptables, BGP, VXLAN/IPIP, WireGuard, LB IPAM) | v3.33.1 |
-| Cilium (optional CNI: eBPF, kube-proxy replacement, WireGuard, Hubble, BGP, L2, LB IPAM) | v1.20.5 |
-| Flux (optional GitOps: source, kustomize, helm, notification controllers) | v2.10.2 |
-| MetalLB (optional LoadBalancer addresses: layer 2 and BGP, native mode) | v0.16.2 |
-| Argo CD (optional GitOps: server with UI, repo-server, controllers; Valkey from Debian) | v3.6.6 |
+| Kubernetes (kubeadm, no kube-proxy) | v1.37.4<!-- renovate: datasource=github-tags depName=kubernetes/kubernetes --> |
+| etcd / CoreDNS | v3.7.4<!-- renovate: datasource=github-tags depName=etcd-io/etcd --> / v1.15.0<!-- renovate: datasource=github-tags depName=coredns/coredns --> |
+| containerd / runc / CNI plugins | v2.4.3<!-- renovate: datasource=github-tags depName=containerd/containerd --> / v1.6.0<!-- renovate: datasource=github-tags depName=opencontainers/runc --> / v1.10.0<!-- renovate: datasource=github-tags depName=containernetworking/plugins --> |
+| kube-router (network, NetworkPolicy, service proxy) — default CNI | v2.12.1<!-- renovate: datasource=github-tags depName=cloudnativelabs/kube-router --> |
+| Calico (optional CNI: eBPF/nftables/iptables, BGP, VXLAN/IPIP, WireGuard, LB IPAM) | v3.33.1<!-- renovate: datasource=github-tags depName=projectcalico/calico --> |
+| Cilium (optional CNI: eBPF, kube-proxy replacement, WireGuard, Hubble, BGP, L2, LB IPAM) | v1.20.5<!-- renovate: datasource=github-tags depName=cilium/cilium --> |
+| Flux (optional GitOps: source, kustomize, helm, notification controllers) | v2.10.2<!-- renovate: datasource=github-tags depName=fluxcd/flux2 --> |
+| MetalLB (optional LoadBalancer addresses: layer 2 and BGP, native mode) | v0.16.2<!-- renovate: datasource=github-tags depName=metallb/metallb --> |
+| Argo CD (optional GitOps: server with UI, repo-server, controllers; Valkey from Debian) | v3.6.7<!-- renovate: datasource=github-tags depName=argoproj/argo-cd --> |
 | keepalived (API and apps VIPs, default) | Debian 13 package |
-| kube-vip (alternative VIP provider, LoadBalancer) | v1.3.2 |
-| Traefik (routes) | v3.8.2 |
-| Dex (SSO) | v2.46.1 |
-| metrics-server / local-path-provisioner | v0.9.1 / v0.0.38 |
-| registry (CNCF distribution) / regctl | v3.1.4 / v0.12.0 |
+| kube-vip (alternative VIP provider, LoadBalancer) | v1.3.2<!-- renovate: datasource=github-tags depName=kube-vip/kube-vip --> |
+| Traefik (routes) | v3.8.2<!-- renovate: datasource=github-tags depName=traefik/traefik --> |
+| Dex (SSO) | v2.46.1<!-- renovate: datasource=github-tags depName=dexidp/dex --> |
+| metrics-server / local-path-provisioner | v0.9.1<!-- renovate: datasource=github-tags depName=kubernetes-sigs/metrics-server --> / v0.0.39<!-- renovate: datasource=github-tags depName=rancher/local-path-provisioner --> |
+| registry (CNCF distribution) / regctl | v3.1.4<!-- renovate: datasource=github-tags depName=distribution/distribution --> / v0.12.0<!-- renovate: datasource=github-tags depName=regclient/regclient --> |
+
+The versions in this table follow `bundle/versions.env`: when Renovate bumps a component it
+changes both in one PR (`tests/check_renovate.py` fails if they drift apart).
 
 ## Development
 

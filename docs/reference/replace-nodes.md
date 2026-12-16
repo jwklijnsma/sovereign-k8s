@@ -43,6 +43,11 @@ EU-built ones on every operating system.
     Debian 12 use the same build steps but have not run on a real cluster
     yet: try them on a test cluster first.
 
+!!! note "Alpine LXC"
+    Renovate follows the Alpine LXC template (`ALPINE_LXC_RELEASE` in
+    `bundle/os-templates.env`) so a new Alpine release shows up as a PR, but Alpine is not a
+    node OS: `NODE_OS` knows only Debian and Ubuntu. See [Releases and updates](releases.md).
+
 ### Fedora CoreOS (experimental)
 
 `fedora-coreos` adds Fedora CoreOS as a node OS, for VM nodes only: it is an
