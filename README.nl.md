@@ -66,7 +66,8 @@ air-gapped locatie                                            ▼
 - **Node-OS kiezen en vervangen** — Ubuntu 26.04 LTS (standaard), Ubuntu 24.04 LTS, Debian 13 of
   Debian 12, te kiezen in de console of met `./sk8s.sh node-os`. Nodes worden nooit ter plekke
   aangepast: bouw een nieuw template en vervang workers en control planes één voor één (etcd wordt
-  bij elke stap gecontroleerd). [Nodes vervangen](docs/nl/nodes-vervangen.md)
+  bij elke stap gecontroleerd). Renovate let ook op nieuwe Alpine- (LXC-template), Ubuntu- en
+  Debian-releases. [Nodes vervangen](docs/nl/nodes-vervangen.md)
 - **Autoscaling workers** — `NodePool` = MachineSet + ClusterAutoscaler: pending pods klonen een
   worker-VM van het gouden template en voegen die toe via de QEMU guest agent (geen SSH, geen
   statusbestand); inactieve workers worden gedraind en verwijderd.

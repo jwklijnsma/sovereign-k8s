@@ -9,7 +9,7 @@ roles/                      preflight pki proxmox_access proxmox_template proxmo
 templates/vms.json.j2       machine list (VM or LXC each) from cluster.yml
 deploy/crds/                CRDs: NodePool, ClusterVersion, ClusterOperator, CatalogSource, PackageManifest, Subscription, ClusterServiceVersion
 deploy/catalog/              OperatorHub packages (filled in by bundle/build.sh)
-bundle/                     the EU builder: build.sh, versions.env, manifest.py, assert-eu-builder.sh
+bundle/                     the EU builder: build.sh, versions.env, os-templates.env (Renovate only), manifest.py, assert-eu-builder.sh
 keys/                       your builder's public key
 cmd/ internal/ web/         Go: sk8s-console, sk8s-autoscaler, sk8s-operator (standard library only)
 console-ui/                 the console UI (React + PatternFly), built into web/static

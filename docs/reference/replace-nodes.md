@@ -43,6 +43,11 @@ EU-built ones on every operating system.
     Debian 12 use the same build steps but have not run on a real cluster
     yet: try them on a test cluster first.
 
+!!! note "Alpine LXC"
+    Renovate follows the Alpine LXC template (`ALPINE_LXC_RELEASE` in
+    `bundle/os-templates.env`) so a new Alpine release shows up as a PR, but Alpine is not a
+    node OS: `NODE_OS` knows only Debian and Ubuntu. See [Releases and updates](releases.md).
+
 Which one the nodes get, in this order:
 
 1. a choice made in the console or with `./sk8s.sh node-os ID` (kept in the
