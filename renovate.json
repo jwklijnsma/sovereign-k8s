@@ -21,13 +21,35 @@
         "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)",
         "[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)[ \\t]+# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)"
       ]
+    },
+    {
+      "description": "OS templates: release lines of Alpine (LXC template), Ubuntu and Debian (bundle/os-templates.env)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^bundle/os-templates\\.env$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z0-9_]+_RELEASE=(?<currentValue>\\S+)"
+      ],
+      "versioningTemplate": "loose"
+    },
+    {
+      "description": "Versions in the README table: <value><!-- renovate: datasource=... depName=... -->, kept in step with bundle/versions.env",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^README\\.md$/"
+      ],
+      "matchStrings": [
+        "(?<currentValue>v?\\d+\\.\\d+\\.\\d+)<!-- renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+) -->"
+      ]
     }
   ],
   "packageRules": [
     {
       "description": "Bundle components: one PR per component; Kubernetes minors need a person",
       "matchFileNames": [
-        "bundle/versions.env"
+        "bundle/versions.env",
+        "README.md"
       ],
       "commitMessageTopic": "bundle component {{depName}}",
       "labels": [
@@ -38,7 +60,8 @@
     {
       "description": "Kubernetes: patch releases automerge, minors wait for review (upgrade path)",
       "matchFileNames": [
-        "bundle/versions.env"
+        "bundle/versions.env",
+        "README.md"
       ],
       "matchPackageNames": [
         "kubernetes/kubernetes",
@@ -53,6 +76,30 @@
         "bundle",
         "no-automerge"
       ]
+    },
+    {
+      "description": "OS templates: a new Alpine, Ubuntu or Debian line only tells a person; it never automerges (a node OS also needs build.sh, tests and docs)",
+      "matchFileNames": [
+        "bundle/os-templates.env"
+      ],
+      "commitMessageTopic": "OS template {{depName}}",
+      "labels": [
+        "dependencies",
+        "os-template",
+        "no-automerge"
+      ],
+      "automerge": false,
+      "separateMajorMinor": true
+    },
+    {
+      "description": "Ubuntu: only LTS lines (xx.04), not the interim releases",
+      "matchPackageNames": [
+        "ubuntu"
+      ],
+      "matchDatasources": [
+        "endoflife-date"
+      ],
+      "allowedVersions": "/^\\d{2}\\.04$/"
     },
     {
       "description": "The docs site (requirements-docs.txt)",

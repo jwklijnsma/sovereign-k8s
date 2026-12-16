@@ -25,6 +25,16 @@ elk besturingssysteem dezelfde in de EU gebouwde versies.
     het vervangen van alle nodes. Ubuntu 26.04 en Debian 12 gebruiken dezelfde bouwstappen maar
     hebben nog niet op een echt cluster gedraaid: probeer ze eerst op een testcluster.
 
+!!! note "Alpine LXC"
+    Renovate volgt het Alpine LXC-template (`ALPINE_LXC_RELEASE` in `bundle/os-templates.env`),
+    zodat een nieuwe Alpine-release als PR verschijnt. Alpine is geen node-OS: `NODE_OS` kent
+    alleen Debian en Ubuntu. Een nieuwe release-lijn van Alpine, Ubuntu of Debian is een seintje
+    voor een mens (label `os-template`, nooit automerge), want een nieuw node-OS vraagt ook om
+    `bundle/build.sh`, tests en docs. Ubuntu volgt alleen de LTS-lijnen (`xx.04`).
+
+    De versies in de tabel in `README.md` volgen `bundle/versions.env`: Renovate past beide in één
+    PR aan en `tests/check_renovate.py` (Lint) faalt als ze uit elkaar lopen.
+
 ### Fedora CoreOS (experimenteel)
 
 `fedora-coreos` voegt Fedora CoreOS toe als node-OS, alleen voor VM-nodes: het is een
