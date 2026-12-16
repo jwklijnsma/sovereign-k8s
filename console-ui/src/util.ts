@@ -62,12 +62,18 @@ export function replaceBatch(all: any[], picked: any[], now = new Date()) {
 // What the agent on the installer host reports (ConfigMap sk8s-installer-agent):
 // it builds the node template and replaces control-plane nodes.
 export type MachineAgent = { agent: "none" | "stale" | "ok"; heartbeat: string; bundle: string;
-  template: { state: string; message: string; bundle: string; completed: string } };
+  // nodeOS: what the next template is built with; available: what the bundle on the installer host carries.
+  nodeOS: string; available: { id: string; name: string }[];
+  template: { state: string; message: string; bundle: string; completed: string; os: string } };
+export const nodeOSName = (a: MachineAgent, id: string): string => a.available.find((o) => o.id === id)?.name || id;
 export function machineAgentView(cm: any, now = Date.now()): MachineAgent {
   const d = cm?.data || {};
   const hb = d.heartbeat ? Date.parse(d.heartbeat) : NaN;
+  const available = String(d.nodeOSAvailable || "").split(";").filter((s) => /^[a-z0-9][a-z0-9.-]*=/.test(s))
+    .map((s) => ({ id: s.slice(0, s.indexOf("=")), name: s.slice(s.indexOf("=") + 1) }));
   return { agent: isNaN(hb) ? "none" : now - hb > 3 * 60_000 ? "stale" : "ok", heartbeat: d.heartbeat || "", bundle: d.bundle || "",
-    template: { state: d.templateState || "", message: d.templateMessage || "", bundle: d.templateBundle || "", completed: d.templateCompletionTime || "" } };
+    nodeOS: d.nodeOS || "", available,
+    template: { state: d.templateState || "", message: d.templateMessage || "", bundle: d.templateBundle || "", completed: d.templateCompletionTime || "", os: d.templateNodeOS || "" } };
 }
 export const subjectList = (b: any): string[] =>
   (b.subjects || []).map((s: any) => `${s.kind}: ${s.namespace ? s.namespace + "/" : ""}${s.name}`);

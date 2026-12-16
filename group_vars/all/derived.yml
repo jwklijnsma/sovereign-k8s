@@ -48,6 +48,25 @@ sk8s_secrets: "{{ state_dir }}/secrets"
 
 # The bundle's manifest.json (read on the Ansible machine).
 sk8s_manifest: "{{ lookup('ansible.builtin.file', bundle_dir + '/manifest.json') | from_json }}"
+# Node operating system: what the template is built from, and so what every
+# new or replaced node runs. The choice: one made from the console or with
+# ./sk8s.sh node-os (kept in the installer state), else node_os in
+# cluster.yml, else the bundle's default. A bundle from before node_os has one
+# operating system, called "default" here.
+sk8s_node_os_legacy:
+  default:
+    name: the bundle's node OS
+    family: debian
+    debs: debs
+    os_image: "{{ (sk8s_manifest.os_image | default({})) | combine({'path': 'os/' ~ (sk8s_manifest.os_image | default({})).file | default('')}) }}"
+    lxc_image: "{{ (sk8s_manifest.lxc_image | default({})) | combine({'path': 'lxc/' ~ (sk8s_manifest.lxc_image | default({})).file | default('')}) }}"
+sk8s_node_os_available: "{{ sk8s_manifest.node_os.available if sk8s_manifest.node_os is defined else sk8s_node_os_legacy }}"
+sk8s_node_os_default: "{{ sk8s_manifest.node_os.default if sk8s_manifest.node_os is defined else 'default' }}"
+sk8s_node_os_state: "{{ lookup('ansible.builtin.file', state_dir + '/node-os', errors='ignore') | default('', true) | trim }}"
+sk8s_node_os: "{{ sk8s_node_os_state or (node_os | default('', true) | string | trim) or sk8s_node_os_default }}"
+sk8s_node_os_entry: "{{ sk8s_node_os_available[sk8s_node_os] }}"
+# Ubuntu's cloud image is a qcow2 file called .img; Proxmox goes by the name.
+sk8s_os_image_dest: "{{ proxmox.image_dir }}/{{ sk8s_node_os_entry.os_image.file | regex_replace('\\.img$', '.qcow2') }}"
 # Repository root (also right when a playbook lives in a subdirectory).
 sk8s_repo_dir: "{{ (playbook_dir ~ '/..') | realpath if (playbook_dir | basename) == 'tests' else playbook_dir }}"
 

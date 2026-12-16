@@ -12,9 +12,13 @@ sk8s-bundle-<version>/
 ├── cni/                 CNI plugins
 ├── debs/                node packages and their dependencies (qemu-guest-agent, conntrack, ...)
 ├── images/              every container image (docker archive), built from source
-└── os/                  the VM image (Debian genericcloud)
-└── lxc/                 the root filesystem for LXC nodes (guest.type: lxc)
+├── os/                  the VM image (Debian genericcloud)
+├── lxc/                 the root filesystem for LXC nodes (guest.type: lxc)
+└── node-os/<id>/        debs/ os/ lxc/ of every further node operating system (NODE_OS)
 ```
+
+`debs/`, `os/` and `lxc/` are those of the default node operating system. See
+[Replace nodes](../reference/replace-nodes.md#which-operating-system) for more than one.
 
 ## One-time: the signing key
 

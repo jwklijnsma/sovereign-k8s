@@ -7,7 +7,7 @@ import { api, k8s, mergePatch, type Project } from "../api";
 import { useApp } from "../state";
 import { go } from "../router";
 import { useLoad } from "../hooks";
-import { machineAgentView, replaceBatch } from "../util";
+import { machineAgentView, nodeOSName, replaceBatch, type MachineAgent } from "../util";
 
 const DNS = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 
@@ -227,11 +227,14 @@ export function ReplaceNodesModal({ all, nodes, onDone }: { all: any[]; nodes: a
   );
 }
 
-// Build the node template again from the bundle on the installer host. Only
-// writes the request (ClusterVersion spec.desiredTemplate); the agent on the
-// installer host does the work.
-export function RebuildTemplateModal({ onDone }: { onDone?: () => void }) {
+// Build the node template again from the bundle on the installer host,
+// optionally with another operating system that bundle carries. Only writes
+// the request (ClusterVersion spec.desiredTemplate); the agent on the
+// installer host does the work, and refuses an OS its bundle does not have.
+export function RebuildTemplateModal({ agent, onDone }: { agent: MachineAgent; onDone?: () => void }) {
   const { toast } = useApp();
+  const [os, setOs] = useState(agent.nodeOS);
+  const choice = agent.available.length > 1;
   return (
     <FormModal title="Build a new node template?" submitLabel="Build template"
       description={<>
@@ -240,10 +243,18 @@ export function RebuildTemplateModal({ onDone }: { onDone?: () => void }) {
         <p className="pf-v6-u-mt-sm">New NodePool machines use the new template at once. Existing nodes move to it when you replace them (Compute, Nodes, Replace nodes).</p>
       </>}
       onSubmit={async () => {
-        await k8s("/apis/config.sk8s.io/v1/clusterversions/version", mergePatch({ spec: { desiredTemplate: { requestedTime: new Date().toISOString() } } }));
-        toast("New node template requested", "info");
+        const want: Record<string, string> = { requestedTime: new Date().toISOString(), nodeOS: choice ? os : "" };
+        await k8s("/apis/config.sk8s.io/v1/clusterversions/version", mergePatch({ spec: { desiredTemplate: want } }));
+        toast(choice && os !== agent.nodeOS ? `New node template with ${nodeOSName(agent, os)} requested` : "New node template requested", "info");
         onDone?.();
-      }} />
+      }}>
+      {choice && <FormGroup label="Operating system of the nodes" fieldId="t-os">
+        <FormSelect id="t-os" value={os} onChange={(_e, v) => setOs(v)} aria-label="Operating system of the nodes">
+          {agent.available.map((o) => <FormSelectOption key={o.id} value={o.id} label={o.id === agent.nodeOS ? `${o.name} (now)` : o.name} />)}
+        </FormSelect>
+        <FormHelperText><HelperText><HelperTextItem>The ones the bundle on the installer host carries. Nodes get it when they are replaced; nothing changes in place.</HelperTextItem></HelperText></FormHelperText>
+      </FormGroup>}
+    </FormModal>
   );
 }
 export { AgentHint };

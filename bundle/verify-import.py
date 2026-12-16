@@ -138,6 +138,23 @@ def check_manifest(root, signed):
     for key in ("os_image", "lxc_image"):
         if key in m:
             need(isinstance(m[key], dict) and isinstance(m[key].get("file"), str), f"{key} needs a file")
+    # Node operating systems: every file they name is one the builder signed.
+    if "node_os" in m:
+        nos = m["node_os"]
+        need(isinstance(nos, dict) and isinstance(nos.get("available"), dict) and nos["available"], "node_os needs available")
+        need(nos.get("default") in nos["available"], "node_os.default is not one of node_os.available")
+        for osid, e in nos["available"].items():
+            need(re.match(r"^[a-z0-9][a-z0-9.-]{0,31}$", osid or ""), f"node OS id {osid!r}")
+            need(isinstance(e, dict) and isinstance(e.get("name"), str) and e["name"], f"node OS {osid!r} needs a name")
+            debs = e.get("debs")
+            need(isinstance(debs, str) and debs and safe_rel(debs) == debs, f"node OS {osid!r} needs a debs directory")
+            need(any(s.startswith(debs + "/") and s.endswith(".deb") for s in signed), f"node OS {osid!r}: no signed packages in {debs}")
+            for key in ("os_image", "lxc_image"):
+                if key == "lxc_image" and key not in e:
+                    continue
+                img = e.get(key)
+                need(isinstance(img, dict) and isinstance(img.get("path"), str) and isinstance(img.get("file"), str), f"node OS {osid!r} needs {key}")
+                need(safe_rel(img["path"]) == img["path"] and img["path"] in signed, f"node OS {osid!r}: {key} {img['path']!r} is not in the signed SHA256SUMS")
     return m
 
 
