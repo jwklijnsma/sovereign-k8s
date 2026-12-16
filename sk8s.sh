@@ -64,7 +64,7 @@ node_os_choice() {
 }
 node_os_set() { # only one the imported bundle carries; prints why not
   local id=$1
-  if ! node_os_list | cut -f1 | grep -qxF -- "$id"; then
+  if ! grep -qxF -- "$id" < <(node_os_list | cut -f1); then
     echo "The bundle on the installer host does not carry node OS $id (it has: $(node_os_list | cut -f1 | paste -sd' ' -))."
     return 1
   fi
@@ -401,7 +401,7 @@ EOF
       [ "$id" = "$cur" ] && mark="*" || mark=" "
       printf '%s %-14s %s\n' "$mark" "$id" "$name"
     done < <(node_os_list)
-    node_os_list | cut -f1 | grep -qxF -- "$cur" || echo "! the nodes are set to $cur, which this bundle does not carry" >&2
+    grep -qxF -- "$cur" < <(node_os_list | cut -f1) || echo "! the nodes are set to $cur, which this bundle does not carry" >&2
     [ -z "${1:-}" ] || echo "Now: ./sk8s.sh rebuild-template, then ./sk8s.sh replace-nodes all (or Replace nodes in the console)"
     ;;
   state-pull)
