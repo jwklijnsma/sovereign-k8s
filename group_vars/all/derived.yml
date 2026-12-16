@@ -131,8 +131,16 @@ sk8s_router_chain: >-
 
 # MetalLB (metallb in cluster.yml; absent in cluster.yml files from before it existed).
 sk8s_metallb: "{{ (metallb | default({})).enabled | default(false) | bool }}"
-sk8s_metallb_l2_pools: "{{ (metallb | default({})).pools | default([]) | selectattr('protocols', 'defined') | selectattr('protocols', 'contains', 'layer2') | map(attribute='name') | list }}"
-sk8s_metallb_bgp_pools: "{{ (metallb | default({})).pools | default([]) | selectattr('protocols', 'defined') | selectattr('protocols', 'contains', 'bgp') | map(attribute='name') | list }}"
+sk8s_metallb_l2_pools: >-
+  {{ (metallb | default({})).pools | default([])
+  | selectattr('protocols', 'defined')
+  | selectattr('protocols', 'contains', 'layer2')
+  | map(attribute='name') | list }}
+sk8s_metallb_bgp_pools: >-
+  {{ (metallb | default({})).pools | default([])
+  | selectattr('protocols', 'defined')
+  | selectattr('protocols', 'contains', 'bgp')
+  | map(attribute='name') | list }}
 
 # Replacing nodes (./sk8s.sh replace-node / replace-nodes): one machine at a
 # time is taken out of the cluster, destroyed and made again from the current
