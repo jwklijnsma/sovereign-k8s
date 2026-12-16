@@ -12,9 +12,9 @@ sk8s-bundle-<version>/
 ├── cni/                 CNI plugins
 ├── debs/                node packages and their dependencies (qemu-guest-agent, conntrack, ...)
 ├── images/              every container image (docker archive), built from source
-├── os/                  the VM image (Debian genericcloud)
+├── os/                  the VM image of the default node OS (Ubuntu 26.04 cloud image; others in node-os/)
 ├── lxc/                 the root filesystem for LXC nodes (guest.type: lxc)
-└── node-os/<id>/        debs/ os/ lxc/ of every further node operating system (NODE_OS)
+└── node-os/<id>/        debs/ os/ lxc/ of every further node operating system (NODE_OS); rpms/ instead of debs/ and no lxc/ for fedora-coreos
 ```
 
 `debs/`, `os/` and `lxc/` are those of the default node operating system. See

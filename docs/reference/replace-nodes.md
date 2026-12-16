@@ -26,7 +26,7 @@ lists them. The builder decides which, with `NODE_OS` in
 `bundle/versions.env` (the first one is the default):
 
 ```bash
-NODE_OS="debian-13 ubuntu-24.04"     # known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04
+NODE_OS="ubuntu-26.04 debian-13"     # the default; known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04 fedora-coreos
 ```
 
 Each one brings its own node packages, VM image and LXC root filesystem
@@ -36,12 +36,49 @@ cloud images; an Ubuntu node OS needs the `ubuntu-keyring` package on the
 builder. Kubernetes, containerd and the other node binaries are the same
 EU-built ones on every operating system.
 
-!!! warning "Ubuntu and Debian 12 nodes are new"
-    Only Debian 13 nodes have run. The build steps for Debian 12 and Ubuntu
-    24.04 / 26.04 and the installer's handling of them are written and
-    covered by tests of the logic, but no bundle with them has been built and
-    no such node has booted yet. Expect to fix things on the first try, and
-    try it on a test cluster.
+!!! info "Ubuntu 26.04 LTS is the default"
+    A bundle built with the default `NODE_OS` carries Ubuntu 26.04 LTS (the
+    default) and Debian 13. Ubuntu 24.04 nodes have been built and have run
+    on a test cluster, including replacing every node. Ubuntu 26.04 and
+    Debian 12 use the same build steps but have not run on a real cluster
+    yet: try them on a test cluster first.
+
+### Fedora CoreOS (experimental)
+
+`fedora-coreos` adds Fedora CoreOS as a node OS, for VM nodes only: it is an
+immutable image and cannot run as an LXC container (the installer refuses it
+when a node is an LXC container). It is not the default and not in the default
+`NODE_OS`; add it to build a bundle with it:
+
+```bash
+NODE_OS="ubuntu-26.04 fedora-coreos" bundle/build.sh all
+```
+
+- **Image**: the `proxmoxve` image of Fedora's `stable` stream, pinned to the
+  release in the stream metadata and verified with both checksums.
+- **Packages**: not `apt`. The few packages the nodes need (keepalived,
+  conntrack-tools, ipset, python3, python3-bcrypt, python3-libselinux,
+  qemu-guest-agent) are resolved and downloaded by `bundle/fcos-rpms.sh` from
+  `FEDORA_MIRROR` (an EU mirror) and layered with `rpm-ostree install -C`,
+  offline, when the template is built. The image has no python and no
+  guest agent; the installer adds them over SSH before anything else.
+- **Users**: Proxmox can only give the first user (`core`) its SSH key; the
+  template build creates `sk8s` with the installer key, so every node is
+  reached like on any other OS.
+- **SELinux** is set to permissive on the nodes, automatic updates
+  (`zincati`) are off, and time comes from chrony with your `time.ntp_servers`.
+- **Clones**: Ignition runs only once, in the template build VM, and cannot
+  run again in a clone. A small unit in the template (`sk8s-cloudinit`) reads
+  the address, DNS servers and name Proxmox puts on the clone's cloud-init
+  drive and applies them before the network starts. This is what the
+  autoscaler and node replacement rely on; the autoscaler needs no change.
+
+!!! warning "Experimental"
+    Fedora's packages and image are built by Red Hat/Fedora in the United
+    States (the Kubernetes binaries and every container image stay the
+    EU-built ones). The path has been tried step by step on a test Proxmox
+    cluster; a full cluster on Fedora CoreOS and replacing nodes with it have
+    not run yet. Try it on a test cluster first.
 
 Which one the nodes get, in this order:
 
@@ -53,12 +90,12 @@ Which one the nodes get, in this order:
 | From | To | How |
 | --- | --- | --- |
 | Debian 12 | Debian 13 | a bundle with `debian-13`, new template, replace the nodes |
-| Debian | Ubuntu 24.04 / 26.04 | a bundle with that Ubuntu, choose it, new template, replace the nodes |
+| Debian | Ubuntu 26.04 / 24.04 | a bundle with that Ubuntu, choose it, new template, replace the nodes |
 | any | the same release, newer packages | a newer bundle, new template, replace the nodes |
 
 ```bash
 ./sk8s.sh node-os                   # what the bundle carries, * = chosen
-./sk8s.sh node-os ubuntu-24.04      # choose
+./sk8s.sh node-os ubuntu-26.04      # choose
 ./sk8s.sh rebuild-template
 ./sk8s.sh replace-nodes all
 ```

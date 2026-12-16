@@ -35,7 +35,7 @@ die() { echo "error: $*" >&2; exit 1; }
 
 step_toolchain() {
   "$here/assert-eu-builder.sh"
-  if [ -x "$GOROOT_DIR/bin/go" ] && "$GOROOT_DIR/bin/go" version | grep -q "go$GO_VERSION "; then
+  if [ -x "$GOROOT_DIR/bin/go" ] && grep -q "go$GO_VERSION " < <("$GOROOT_DIR/bin/go" version); then
     echo "Go $GO_VERSION present"; return
   fi
   log "Go $GO_VERSION (checksum from go.dev's release list)"
@@ -64,7 +64,7 @@ fetch() { # fetch NAME REPO TAG - shallow clone of one tag
 
 fetch_commit() { # fetch_commit NAME REPO COMMIT - one commit (for versions given as git describe)
   local name=$1 url=$2 commit=$3 d="$SRC/$1"
-  if [ -d "$d/.git" ] && git -C "$d" rev-parse HEAD | grep -q "^$commit"; then
+  if [ -d "$d/.git" ] && grep -q "^$commit" < <(git -C "$d" rev-parse HEAD); then
     echo "$name $commit $(git -C "$d" rev-parse HEAD)" >> "$W/sources.txt"
     return
   fi
@@ -201,7 +201,7 @@ build_flux() {
   local B=$1 FB="$W/flux" c v
   rm -rf "${FB:?}"
   mkdir -p "$FB/bin" "$OUT/manifests/flux"
-  cp -r "$SRC/flux2/manifests" "$FB/manifests"
+  cp -R "$SRC/flux2/manifests" "$FB/manifests"
   for c in $FLUX_CONTROLLERS; do
     v=$(flux_controller_version "$c")
     (cd "$SRC/flux-$c" && go build -ldflags "-s -w -buildid=" -o "$FB/bin/$c" main.go)
@@ -340,7 +340,7 @@ build_cilium() {
   (cd "$SRC/helm" && go build -ldflags "-s -w -buildid= -X helm.sh/helm/v4/internal/version.version=$HELM_VERSION" -o "$B/helm" ./cmd/helm)
   rm -rf "${OUT:?}/manifests/cilium"
   mkdir -p "$OUT/manifests/cilium"
-  cp -rL "$C/install/kubernetes/cilium" "$OUT/manifests/cilium/chart"
+  cp -RL "$C/install/kubernetes/cilium" "$OUT/manifests/cilium/chart"
   HELM_CACHE_HOME="$W/helm/cache" HELM_CONFIG_HOME="$W/helm/config" HELM_DATA_HOME="$W/helm/data" \
     "$B/helm" template cilium "$OUT/manifests/cilium/chart" --namespace kube-system --kube-version "$KUBERNETES_VERSION" \
       --values "$here/cilium-values-check.yaml" > "$CB/rendered.yaml" \
@@ -627,17 +627,38 @@ node_os_conf() { # sets os_suite, os_mirror, os_extra (more apt sources), os_mmo
       os_sums_url="$UBUNTU_IMAGES/$os_suite/release/SHA256SUMS"
       os_sums=sha256
       ;;
-    *) die "unknown node OS $1 (known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04)" ;;
+    fedora-coreos)
+      # Not apt: an immutable image plus layered RPMs (see fcos_* below).
+      os_suite=fedora-coreos os_mirror=$FEDORA_MIRROR
+      ;;
+    *) die "unknown node OS $1 (known: debian-12 debian-13 ubuntu-24.04 ubuntu-26.04 fedora-coreos)" ;;
   esac
 }
 node_os_dir() { # where OS $1 keeps its files of kind $2 (debs|os|lxc)
   if [ "$1" = "${NODE_OS%% *}" ]; then echo "$OUT/$2"; else echo "$OUT/node-os/$1/$2"; fi
 }
 
+# Fedora CoreOS: the stable release the image and the RPM set are pinned to.
+fcos_stream() { # prints "<release> <url> <sha256 of the xz> <sha256 of the qcow2>"
+  curl -fsSL "https://builds.coreos.fedoraproject.org/streams/${FCOS_STREAM:-stable}.json" | python3 -c '
+import json, sys
+a = json.load(sys.stdin)["architectures"]["x86_64"]["artifacts"]["proxmoxve"]
+d = a["formats"]["qcow2.xz"]["disk"]
+print(a["release"], d["location"], d["sha256"], d["uncompressed-sha256"])'
+}
+
 step_debs() {
-  local id d os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
+  local id d os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums rel
   for id in $NODE_OS; do
     node_os_conf "$id"
+    if [ "$id" = fedora-coreos ]; then
+      d=$(node_os_dir "$id" rpms)
+      rel=$(fcos_stream | cut -d' ' -f1)
+      log "Node packages for $id (release $rel) from $os_mirror: $NODE_PACKAGES_FCOS"
+      rm -rf "${d:?}"; mkdir -p "$d"
+      FCOS_RELEASE=$rel FEDORA_MIRROR=$os_mirror "$here/fcos-rpms.sh" "$d" "$NODE_PACKAGES_FCOS"
+      continue
+    fi
     d=$(node_os_dir "$id" debs)
     log "Node packages for $id from $os_mirror: $NODE_PACKAGES"
     rm -rf "${d:?}"; mkdir -p "$d"
@@ -653,12 +674,21 @@ step_debs() {
 }
 
 step_os() {
-  local id d f os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
+  local id d f os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums rel url xsum qsum
   for id in $NODE_OS; do
     node_os_conf "$id"
     d=$(node_os_dir "$id" os)
     log "VM image for $id"
     rm -rf "${d:?}"; mkdir -p "$d"
+    if [ "$id" = fedora-coreos ]; then
+      read -r rel url xsum qsum < <(fcos_stream)
+      f=$(basename "$url")
+      curl -fsSL -o "$d/$f" "$url"
+      echo "$xsum  $d/$f" | sha256sum -c -
+      xz -d "$d/$f"
+      echo "$qsum  $d/${f%.xz}" | sha256sum -c -
+      continue
+    fi
     f=$(basename "$os_image_url")
     curl -fsSL -o "$d/$f" "$os_image_url"
     # The publisher's checksum list names the file with or without a "*".
@@ -686,6 +716,7 @@ WantedBy=multi-user.target
 UNIT
   local id d f pkgs os_suite os_mirror os_extra os_mmopts os_image_url os_sums_url os_sums
   for id in $NODE_OS; do
+    [ "$id" = fedora-coreos ] && continue  # an immutable VM image: no container nodes
     node_os_conf "$id"
     d=$(node_os_dir "$id" lxc)
     log "LXC image ($id root filesystem for container nodes)"

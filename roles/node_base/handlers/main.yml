@@ -1,4 +1,4 @@
 ---
 - name: Update CA certificates
-  ansible.builtin.command: update-ca-certificates
+  ansible.builtin.shell: if command -v update-ca-trust >/dev/null; then update-ca-trust; else update-ca-certificates; fi
   changed_when: true

@@ -46,6 +46,15 @@
           "file": "ubuntu-24.04-server-cloudimg-amd64.img",
           "path": "node-os/ubuntu-24.04/os/ubuntu-24.04-server-cloudimg-amd64.img"
         }
+      },
+      "fedora-coreos": {
+        "name": "Fedora CoreOS (stable, experimental)",
+        "family": "fedora",
+        "rpms": "node-os/fedora-coreos/rpms",
+        "os_image": {
+          "file": "fedora-coreos-45.20261118.3.1-proxmoxve.x86_64.qcow2",
+          "path": "node-os/fedora-coreos/os/fedora-coreos-45.20261118.3.1-proxmoxve.x86_64.qcow2"
+        }
       }
     }
   },
