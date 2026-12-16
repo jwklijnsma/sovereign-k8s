@@ -16,6 +16,19 @@
   changed_when: false
   when: (sk8s_vms | selectattr('name', 'equalto', sk8s_replace_node) | map(attribute='role') | first) == 'control-plane'
 
+# A new Node object starts without the labels the old one had. The router
+# (Traefik) only runs on nodes with this label, so without it the web console
+# and everything behind the ingress would go down once every ingress node
+# had been replaced.
+- name: Give it the ingress label again when it is a router node
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf label node
+    {{ sk8s_replace_node }} sk8s.io/ingress= --overwrite
+  changed_when: false
+  when:
+    - sk8s_router_hostnet | bool
+    - sk8s_replace_node in sk8s_ingress_nodes
+
 - name: Make sure it takes pods again
   ansible.builtin.command: kubectl --kubeconfig /etc/kubernetes/admin.conf uncordon {{ sk8s_replace_node }}
   register: _unc

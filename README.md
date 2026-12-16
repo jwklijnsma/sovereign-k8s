@@ -9,7 +9,7 @@ compiled on your own EU builder**, and gives you an **OpenShift-style web consol
 and RBAC** and **workers that scale themselves** — like [Shiftmox](https://github.com/jwklijnsma/shift-mox),
 without OpenShift.
 
-📖 **Documentation: <https://jwklijnsma.github.io/sovereign-k8s/>**
+📖 **Documentation: <https://jwklijnsma.github.io/sovereign-k8s/>** · 🇳🇱 [Nederlandse README](README.nl.md)
 
 ```text
 EU builder (self-hosted runner, SK8S_BUILD_COUNTRY=NL)
@@ -26,7 +26,7 @@ air-gapped site                                               ▼
 
 ## Features
 
-- **Fully offline** — OS image, Debian packages, Kubernetes, every container image and the
+- **Fully offline** — OS image, OS packages (Ubuntu 26.04 LTS by default, Debian 13 optional), Kubernetes, every container image and the
   deploy code come in one signed bundle. Only `ansible.builtin` is used; nothing is downloaded on site.
 - **EU-built only** — the bundle build refuses to run on GitHub-hosted runners or on a builder
   that doesn't declare an EU/EEA country; every binary and image is compiled from pinned
@@ -61,6 +61,10 @@ air-gapped site                                               ▼
   (default), or a privileged LXC container that shares the Proxmox kernel for a fraction of the
   overhead; per role if you like (e.g. a container registry next to VM nodes).
   [VMs or LXC containers](docs/configuration/guests.md)
+- **Choose and replace the node OS** — Ubuntu 26.04 LTS (default), Ubuntu 24.04 LTS, Debian 13,
+  Debian 12 or Fedora CoreOS (experimental, VM nodes only), chosen in the console or with `./sk8s.sh node-os`. Nodes are never changed in place:
+  build a new template and replace workers and control planes one at a time (etcd checked at
+  every step). [Replace nodes](docs/reference/replace-nodes.md)
 - **Autoscaling workers** — `NodePool` = MachineSet + ClusterAutoscaler: pending pods clone a
   worker VM from the golden template and join it through the QEMU guest agent (no SSH, no state
   file); idle workers are drained and deleted.
@@ -81,6 +85,7 @@ $EDITOR inventory/hosts.yml group_vars/all/cluster.yml
 ./sk8s.sh bundle-import sk8s-bundle-<version>.tar
 ./sk8s.sh deploy
 ./sk8s.sh status
+./sk8s.sh node-os ubuntu-26.04     # optional: the default of a new bundle
 ./sk8s.sh replace-nodes all        # later: every node again from a newer template (new OS version)
 ```
 
