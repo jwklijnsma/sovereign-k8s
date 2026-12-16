@@ -35,7 +35,7 @@ die() { echo "error: $*" >&2; exit 1; }
 
 step_toolchain() {
   "$here/assert-eu-builder.sh"
-  if [ -x "$GOROOT_DIR/bin/go" ] && "$GOROOT_DIR/bin/go" version | grep -q "go$GO_VERSION "; then
+  if [ -x "$GOROOT_DIR/bin/go" ] && grep -q "go$GO_VERSION " < <("$GOROOT_DIR/bin/go" version); then
     echo "Go $GO_VERSION present"; return
   fi
   log "Go $GO_VERSION (checksum from go.dev's release list)"
@@ -64,7 +64,7 @@ fetch() { # fetch NAME REPO TAG - shallow clone of one tag
 
 fetch_commit() { # fetch_commit NAME REPO COMMIT - one commit (for versions given as git describe)
   local name=$1 url=$2 commit=$3 d="$SRC/$1"
-  if [ -d "$d/.git" ] && git -C "$d" rev-parse HEAD | grep -q "^$commit"; then
+  if [ -d "$d/.git" ] && grep -q "^$commit" < <(git -C "$d" rev-parse HEAD); then
     echo "$name $commit $(git -C "$d" rev-parse HEAD)" >> "$W/sources.txt"
     return
   fi
@@ -201,7 +201,7 @@ build_flux() {
   local B=$1 FB="$W/flux" c v
   rm -rf "${FB:?}"
   mkdir -p "$FB/bin" "$OUT/manifests/flux"
-  cp -r "$SRC/flux2/manifests" "$FB/manifests"
+  cp -R "$SRC/flux2/manifests" "$FB/manifests"
   for c in $FLUX_CONTROLLERS; do
     v=$(flux_controller_version "$c")
     (cd "$SRC/flux-$c" && go build -ldflags "-s -w -buildid=" -o "$FB/bin/$c" main.go)
@@ -340,7 +340,7 @@ build_cilium() {
   (cd "$SRC/helm" && go build -ldflags "-s -w -buildid= -X helm.sh/helm/v4/internal/version.version=$HELM_VERSION" -o "$B/helm" ./cmd/helm)
   rm -rf "${OUT:?}/manifests/cilium"
   mkdir -p "$OUT/manifests/cilium"
-  cp -rL "$C/install/kubernetes/cilium" "$OUT/manifests/cilium/chart"
+  cp -RL "$C/install/kubernetes/cilium" "$OUT/manifests/cilium/chart"
   HELM_CACHE_HOME="$W/helm/cache" HELM_CONFIG_HOME="$W/helm/config" HELM_DATA_HOME="$W/helm/data" \
     "$B/helm" template cilium "$OUT/manifests/cilium/chart" --namespace kube-system --kube-version "$KUBERNETES_VERSION" \
       --values "$here/cilium-values-check.yaml" > "$CB/rendered.yaml" \
