@@ -1,2 +1,2 @@
 [lint.isort]
-known-standard-library = ["tomllib"]
+extra-standard-library = ["tomllib"]
