@@ -112,7 +112,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 | kube-vip (alternative VIP provider, LoadBalancer) | v1.3.2<!-- renovate: datasource=github-tags depName=kube-vip/kube-vip --> |
 | Traefik (routes) | v3.8.3<!-- renovate: datasource=github-tags depName=traefik/traefik --> |
 | Dex (SSO) | v2.46.1<!-- renovate: datasource=github-tags depName=dexidp/dex --> |
-| metrics-server / local-path-provisioner | v0.9.1<!-- renovate: datasource=github-tags depName=kubernetes-sigs/metrics-server --> / v0.0.39<!-- renovate: datasource=github-tags depName=rancher/local-path-provisioner --> |
+| metrics-server / local-path-provisioner | v0.9.2<!-- renovate: datasource=github-tags depName=kubernetes-sigs/metrics-server --> / v0.0.39<!-- renovate: datasource=github-tags depName=rancher/local-path-provisioner --> |
 | registry (CNCF distribution) / regctl | v3.1.4<!-- renovate: datasource=github-tags depName=distribution/distribution --> / v0.12.0<!-- renovate: datasource=github-tags depName=regclient/regclient --> |
 
 The versions in this table follow `bundle/versions.env`: when Renovate bumps a component it
