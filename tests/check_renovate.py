@@ -1,14 +1,15 @@
 """Checks that Renovate's regex managers pair each `# renovate:` comment with its
 own variable (and only that one), in bundle/versions.env and
-bundle/os-templates.env, and that the versions in the README table follow
-bundle/versions.env."""
+bundle/os-templates.env and the Kubernetes lines in bundle/k8s-lines/, and that
+the versions in the README table follow bundle/versions.env."""
 import json
 import re
 import sys
 from pathlib import Path
 
 cfg = json.loads(Path("renovate.json").read_text())
-ENV_FILES = ("bundle/versions.env", "bundle/os-templates.env")
+ENV_FILES = ("bundle/versions.env", "bundle/os-templates.env",
+             *sorted(str(p).replace("\\", "/") for p in Path("bundle/k8s-lines").glob("*.env")))
 README = "README.md"
 VARIABLE = r"([A-Z0-9_]+_(?:VERSION|RELEASE))=(\S+)"
 
@@ -102,6 +103,8 @@ if readme:
     if failed:
         sys.exit(1)
 
-total = sum(len(g) for g in bundle.values())
-print(f"ok   {len(bundle.get('bundle/versions.env', {}))} bundle components pair with their own version"
-      f"; {total - len(bundle.get('bundle/versions.env', {}))} OS templates; README follows versions.env")
+n_bundle = len(bundle.get("bundle/versions.env", {}))
+n_lines = sum(len(g) for path, g in bundle.items() if path.startswith("bundle/k8s-lines/"))
+n_os = len(bundle.get("bundle/os-templates.env", {}))
+print(f"ok   {n_bundle} bundle components pair with their own version"
+      f"; {n_os} OS templates; {n_lines} pins in the Kubernetes lines; README follows versions.env")

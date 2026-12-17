@@ -81,6 +81,7 @@ air-gapped locatie                                            ▼
 ```bash
 # op de EU-builder (of: Actions → bundle → Run workflow op je self-hosted runner)
 SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
+# een oudere Kubernetes-lijn in plaats van de standaard 1.38: K8S_MINOR=1.37 (of 1.36) bundle/build.sh all
 
 # op locatie
 git clone https://github.com/jwklijnsma/sovereign-k8s && cd sovereign-k8s
