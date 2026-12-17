@@ -104,7 +104,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 | containerd / runc / CNI plugins | v2.4.3<!-- renovate: datasource=github-tags depName=containerd/containerd --> / v1.6.0<!-- renovate: datasource=github-tags depName=opencontainers/runc --> / v1.10.0<!-- renovate: datasource=github-tags depName=containernetworking/plugins --> |
 | kube-router (network, NetworkPolicy, service proxy) — default CNI | v2.12.1<!-- renovate: datasource=github-tags depName=cloudnativelabs/kube-router --> |
 | Calico (optional CNI: eBPF/nftables/iptables, BGP, VXLAN/IPIP, WireGuard, LB IPAM) | v3.33.1<!-- renovate: datasource=github-tags depName=projectcalico/calico --> |
-| Cilium (optional CNI: eBPF, kube-proxy replacement, WireGuard, Hubble, BGP, L2, LB IPAM) | v1.20.5<!-- renovate: datasource=github-tags depName=cilium/cilium --> |
+| Cilium (optional CNI: eBPF, kube-proxy replacement, WireGuard, Hubble, BGP, L2, LB IPAM) | v1.20.6<!-- renovate: datasource=github-tags depName=cilium/cilium --> |
 | Flux (optional GitOps: source, kustomize, helm, notification controllers) | v2.10.2<!-- renovate: datasource=github-tags depName=fluxcd/flux2 --> |
 | MetalLB (optional LoadBalancer addresses: layer 2 and BGP, native mode) | v0.16.2<!-- renovate: datasource=github-tags depName=metallb/metallb --> |
 | Argo CD (optional GitOps: server with UI, repo-server, controllers; Valkey from Debian) | v3.6.7<!-- renovate: datasource=github-tags depName=argoproj/argo-cd --> |
