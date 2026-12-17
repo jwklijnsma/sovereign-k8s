@@ -26,6 +26,10 @@ on:
         description: Steps to run (all, or e.g. "images manifest sign pack")
         type: string
         default: all
+      k8s_minor:
+        description: Kubernetes line to build, e.g. 1.37 or 1.36 (empty = the default in bundle/versions.env)
+        type: string
+        default: ""
 
 concurrency:
   group: bundle
@@ -69,6 +73,7 @@ jobs:
       - name: Build
         env:
           STEPS: ${{ inputs.steps || 'all' }}
+          K8S_MINOR: ${{ inputs.k8s_minor }}
         run: |
           set -euo pipefail
           for s in $STEPS; do bundle/build.sh "$s"; done

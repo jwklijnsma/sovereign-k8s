@@ -22,7 +22,11 @@ W=${SK8S_WORK:-$repo/.work/build}
 OUT=$W/bundle
 SRC=$W/src
 GOROOT_DIR=$W/go
-BUNDLE_VERSION=${SK8S_BUNDLE_VERSION:-$(date -u +%Y.%m.%d)-$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo local)}
+# K8S_MINOR=1.36 (or 1.37) builds that Kubernetes line instead of the default
+# one in versions.env; its pins are in k8s-lines/<minor>.env.
+K8S_MINOR=${K8S_MINOR:-}
+[ -z "$K8S_MINOR" ] || [[ "$KUBERNETES_VERSION" != "v$K8S_MINOR."* ]] || K8S_MINOR=   # the default line itself: nothing to override
+BUNDLE_VERSION=${SK8S_BUNDLE_VERSION:-$(date -u +%Y.%m.%d)-$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo local)${K8S_MINOR:+-k8s$K8S_MINOR}}
 SK8S_VERSION=${SK8S_VERSION:-$(git -C "$repo" describe --tags --always 2>/dev/null || echo dev)}
 IMG_PREFIX=sk8s-build
 BASE_TAG="$DEBIAN_SUITE-$(date -u +%Y%m%d)"
@@ -32,6 +36,21 @@ export SOURCE_DATE_EPOCH
 
 log() { printf '\n\033[1;34m== %s\033[0m\n' "$*"; }
 die() { echo "error: $*" >&2; exit 1; }
+
+# The pins that make the chosen line: versions.env, then the line's own file
+# on top (KUBERNETES_VERSION, ETCD_VERSION, COREDNS_VERSION, CRI_TOOLS_VERSION).
+VERSIONS_FILE=$here/versions.env
+if [ -n "$K8S_MINOR" ]; then
+  [[ "$K8S_MINOR" =~ ^1\.[0-9]+$ ]] || die "K8S_MINOR=$K8S_MINOR: write it like 1.37"
+  line=$here/k8s-lines/$K8S_MINOR.env
+  [ -f "$line" ] || die "no Kubernetes $K8S_MINOR line: $line is missing (known: $(cd "$here/k8s-lines" && ls ./*.env | sed 's|^\./||; s|\.env$||' | tr '\n' ' '))"
+  # shellcheck source=bundle/k8s-lines/1.37.env
+  . "$line"
+  mkdir -p "$W"
+  VERSIONS_FILE=$W/versions.effective.env
+  cat "$here/versions.env" "$line" > "$VERSIONS_FILE"
+  [[ "$KUBERNETES_VERSION" == "v$K8S_MINOR."* ]] || die "$line: KUBERNETES_VERSION=$KUBERNETES_VERSION is not in the $K8S_MINOR line"
+fi
 
 step_toolchain() {
   "$here/assert-eu-builder.sh"
@@ -767,7 +786,7 @@ step_manifest() {
     "$W/bin/regctl" image import "127.0.0.1:5999/$repo:$tag" "$OUT/images/$key.tar"
     echo "$key $("$W/bin/regctl" image digest "127.0.0.1:5999/$repo:$tag")" >> "$W/digests.txt"
   done < "$W/images.txt"
-  NODE_OS="$NODE_OS" python3 "$here/manifest.py" --versions "$here/versions.env" --images "$W/images.txt" --digests "$W/digests.txt" \
+  NODE_OS="$NODE_OS" python3 "$here/manifest.py" --versions "$VERSIONS_FILE" --images "$W/images.txt" --digests "$W/digests.txt" \
     --sources "$W/sources.txt" --out "$OUT" --bundle-version "$BUNDLE_VERSION" --sk8s-version "$SK8S_VERSION" \
     --source-commit "$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
 }
