@@ -35,6 +35,7 @@ nav = [
   { "Nederlands" = [
     { "Overzicht" = "nl/index.md" },
     { "Nodes vervangen" = "nl/nodes-vervangen.md" },
+    { "Automatisch updaten" = "nl/updates.md" },
   ] },
   { "Console" = [
     { "Overview" = "console/overview.md" },
