@@ -9,6 +9,8 @@ compiled on your own EU builder**, and gives you an **OpenShift-style web consol
 and RBAC** and **workers that scale themselves** — like [Shiftmox](https://github.com/jwklijnsma/shift-mox),
 without OpenShift.
 
+> sovereign-k8s is an independent project, not affiliated with or endorsed by Red Hat, Inc. "Red Hat" and "OpenShift" are trademarks of their owner and are used only to describe what the console resembles. See [NOTICE](NOTICE) and the [legal page](docs/legal.md).
+
 📖 **Documentation: <https://jwklijnsma.github.io/sovereign-k8s/>** · 🇳🇱 [Nederlandse README](README.nl.md)
 
 ```text

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  age, applyTheme, asTheme, clean, isControlPlane, isDark, machineAgentView, nodeOSName, nodeRoles, replaceBatch, replacePlan, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
+  age, applyTheme, asTheme, clean, isControlPlane, isDark, machineAgentView, nodeOSName, nodeRoles, ongoingActivities, replaceBatch, replacePlan, nodeStatus, podStatus, ready, restarts, store, subjectList, toggledTheme, tone, updateView,
 } from "./util";
 
 describe("age", () => {
@@ -229,5 +229,19 @@ describe("the agent on the installer host", () => {
     expect(nodeOSName(v, "ubuntu-24.04")).toBe("Ubuntu 24.04 LTS (noble)");
     expect(nodeOSName(v, "something-else")).toBe("something-else");
     expect(machineAgentView(null, now).available).toEqual([]);
+  });
+});
+
+describe("ongoingActivities", () => {
+  it("is empty when nothing is happening", () => {
+    expect(ongoingActivities(null)).toEqual([]);
+    expect(ongoingActivities({ status: { conditions: [{ type: "Progressing", status: "False" }] } }, [{ spec: { replicas: 2 }, status: { readyReplicas: 2 } }], [{ status: { phase: "Completed" } }])).toEqual([]);
+  });
+  it("lists an update, a scaling pool and a node replacement", () => {
+    const cv = { status: { conditions: [{ type: "Progressing", status: "True" }], update: { message: "Rolling node 2 of 5" } } };
+    const pools = [{ metadata: { name: "workers" }, spec: { replicas: 3 }, status: { readyReplicas: 1 } }];
+    const repl = [{ spec: { nodeName: "w-1" }, status: { phase: "Draining" } }, { spec: { nodeName: "w-2" }, status: { phase: "Failed" } }];
+    expect(ongoingActivities(cv, pools, repl).map((o) => [o.title, o.detail])).toEqual([
+      ["Cluster update", "Rolling node 2 of 5"], ["NodePool workers", "1 of 3 machines ready"], ["Replacing node w-1", "Draining"]]);
   });
 });

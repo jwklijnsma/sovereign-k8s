@@ -1,0 +1,21 @@
+sovereign-k8s
+Copyright the sovereign-k8s authors. Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Independence
+  sovereign-k8s is an independent project. It is not affiliated with, endorsed by or sponsored by
+  Red Hat, Inc. or the OpenShift project. "Red Hat" and "OpenShift" are trademarks of Red Hat, Inc.;
+  they are used here only to say what this console is similar to. The console has its own name,
+  its own logo and its own code.
+
+Original work
+  The console's layout (menu on the left, overview with details, status and activity) follows
+  common cluster-console conventions. All code, text, icons and styles in this repository were
+  written for this project. No source code, logo, icon, screenshot or text of the OpenShift web
+  console was copied. tools/check_ip.py runs in CI and fails on third-party branding.
+
+Third-party components (built into the console, listed in web/static/licenses.md)
+  PatternFly (@patternfly/*)  MIT License
+  React                       MIT License
+  js-yaml                     MIT License
+  Red Hat Display, Text and Mono fonts, shipped unmodified with PatternFly
+                              SIL Open Font License 1.1

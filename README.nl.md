@@ -11,6 +11,8 @@ op je eigen EU-builder is gecompileerd**, en geeft je een **webconsole in OpenSh
 projecten en RBAC** en **workers die zichzelf schalen** — zoals [Shiftmox](https://github.com/jwklijnsma/shift-mox),
 maar zonder OpenShift.
 
+> sovereign-k8s is een onafhankelijk project, niet verbonden aan of goedgekeurd door Red Hat, Inc. "Red Hat" en "OpenShift" zijn handelsmerken van hun eigenaar en worden alleen gebruikt om te beschrijven waar de console op lijkt. Zie [NOTICE](NOTICE) en de [juridische pagina](docs/nl/legal.md).
+
 📖 **Documentatie: <https://jwklijnsma.github.io/sovereign-k8s/>** (Nederlandse pagina's: [nl/](docs/nl/index.md))
 
 ```text
