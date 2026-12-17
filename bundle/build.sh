@@ -43,7 +43,11 @@ VERSIONS_FILE=$here/versions.env
 if [ -n "$K8S_MINOR" ]; then
   [[ "$K8S_MINOR" =~ ^1\.[0-9]+$ ]] || die "K8S_MINOR=$K8S_MINOR: write it like 1.37"
   line=$here/k8s-lines/$K8S_MINOR.env
-  [ -f "$line" ] || die "no Kubernetes $K8S_MINOR line: $line is missing (known: $(cd "$here/k8s-lines" && ls ./*.env | sed 's|^\./||; s|\.env$||' | tr '\n' ' '))"
+  if [ ! -f "$line" ]; then
+    known=
+    for f in "$here"/k8s-lines/*.env; do f=${f##*/}; known="$known ${f%.env}"; done
+    die "no Kubernetes $K8S_MINOR line: $line is missing (known:$known)"
+  fi
   # shellcheck source=bundle/k8s-lines/1.37.env
   . "$line"
   mkdir -p "$W"
