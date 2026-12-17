@@ -48,6 +48,14 @@ spec:
                   properties:
                     version: {type: string, maxLength: 64, pattern: '^[0-9A-Za-z][0-9A-Za-z._+-]*$'}
                     requestedTime: {type: string, description: When it was asked for; asking again retries a failed update.}
+                autoUpdate:
+                  type: object
+                  description: >-
+                    Install a new bundle as soon as the in-cluster updater (sk8s-updater) has imported and
+                    verified it, without anyone clicking Update. Each bundle is tried once; a failed one waits
+                    for the Update button. A bundle older than the running release is never installed this way.
+                  properties:
+                    enabled: {type: boolean, description: Turn automatic updates on or off (set in Cluster Settings).}
                 desiredTemplate:
                   type: object
                   description: >-

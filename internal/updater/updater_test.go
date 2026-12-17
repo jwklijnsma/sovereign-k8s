@@ -460,3 +460,83 @@ func TestAnsibleEnvHasAUser(t *testing.T) {
 		t.Fatalf("an existing USER must stay: %s", env)
 	}
 }
+
+func cvAuto(f *fake, enabled bool) {
+	f.put("apis/config.sk8s.io/v1/clusterversions/version", kube.Object{"apiVersion": "config.sk8s.io/v1", "kind": "ClusterVersion",
+		"metadata": map[string]any{"name": "version"},
+		"spec":     map[string]any{"autoUpdate": map[string]any{"enabled": enabled}}})
+}
+
+func TestAutoNewer(t *testing.T) {
+	for _, c := range []struct {
+		bundle, current string
+		want            bool
+	}{
+		{"2026.12.17-abc", "2026.12.14-old", true},
+		{"2026.12.14-new", "2026.12.14-old", true}, // same day, other build
+		{"2026.12.14-same", "2026.12.14-same", false},
+		{"2026.12.10-abc", "2026.12.14-old", false}, // older: never by itself
+		{"2027.01.02-abc", "2026.12.31-old", true},
+		{"latest", "2026.12.14-old", false},
+		{"2026.12.17-abc", "", false},
+		{"", "2026.12.14-old", false},
+		{"2026.12-abc", "2026.12.14-old", false},
+	} {
+		if got := autoNewer(c.bundle, c.current); got != c.want {
+			t.Errorf("autoNewer(%q, %q) = %v, want %v", c.bundle, c.current, got, c.want)
+		}
+	}
+}
+
+func TestStepAutoUpdate(t *testing.T) {
+	f, u, run, k := setup(t)
+	ctx := context.Background()
+	f.put(cmPath+"sk8s-release", kube.Object{"data": map[string]any{"version": "2026.12.13-old"}})
+	upload(t, u, "admin-token", mkBundle(t, k, "2026.12.14-abc"))
+
+	// Off: a waiting bundle is only offered in the console.
+	cvAuto(f, false)
+	_ = u.Step(ctx)
+	if len(run.calls) != 0 {
+		t.Fatalf("auto update is off, yet it ran: %v", run.calls)
+	}
+	// On: the bundle is installed without anyone clicking Update, and only once.
+	cvAuto(f, true)
+	_ = u.Step(ctx)
+	if cm := f.get(cmPath + UpdateConfigMap); len(run.calls) != 1 || kube.Str(cm, "data.state") != "Completed" {
+		t.Fatalf("auto update: %v %v", run.calls, cm["data"])
+	}
+	_ = u.Step(ctx)
+	if len(run.calls) != 1 {
+		t.Fatalf("ran the same bundle twice: %v", run.calls)
+	}
+	// A bundle that fails is reported and not retried by itself; the Update button retries.
+	upload(t, u, "admin-token", mkBundle(t, k, "2026.12.15-def"))
+	run.err = errors.New("kubeadm upgrade failed")
+	_ = u.Step(ctx)
+	if cm := f.get(cmPath + UpdateConfigMap); len(run.calls) != 2 || kube.Str(cm, "data.state") != "Failed" {
+		t.Fatalf("failing auto update: %v %v", run.calls, cm["data"])
+	}
+	_ = u.Step(ctx)
+	if len(run.calls) != 2 {
+		t.Fatalf("retried a failed automatic update: %v", run.calls)
+	}
+	run.err = nil
+	cv(f, "2026.12.15-def", "t-retry")
+	f.put("apis/config.sk8s.io/v1/clusterversions/version", kube.Object{"apiVersion": "config.sk8s.io/v1", "kind": "ClusterVersion",
+		"metadata": map[string]any{"name": "version"},
+		"spec": map[string]any{"autoUpdate": map[string]any{"enabled": true},
+			"desiredUpdate": map[string]any{"version": "2026.12.15-def", "requestedTime": "t-retry"}}})
+	_ = u.Step(ctx)
+	if len(run.calls) != 3 || kube.Str(f.get(cmPath+UpdateConfigMap), "data.state") != "Completed" {
+		t.Fatalf("manual retry: %v", run.calls)
+	}
+	// A bundle older than the running release is never installed by itself.
+	f.put(cmPath+"sk8s-release", kube.Object{"data": map[string]any{"version": "2026.12.20-newer"}})
+	cvAuto(f, true)
+	upload(t, u, "admin-token", mkBundle(t, k, "2026.12.16-old-build"))
+	_ = u.Step(ctx)
+	if len(run.calls) != 3 {
+		t.Fatalf("installed an older bundle: %v", run.calls)
+	}
+}
