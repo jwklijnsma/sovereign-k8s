@@ -1,4 +1,4 @@
-/* sovereign-k8s: a thin layer over PatternFly 6 — tokens only, no new look. */
+/* sovereign-k8s: a thin layer over PatternFly 6 (MIT) — tokens only. All code and assets here are original; see NOTICE. */
 :root {
   --sk8s-eu-blue: #003399;
   --sk8s-eu-gold: #ffcc00;
@@ -96,3 +96,13 @@
 .sk8s-bad { color: var(--pf-t--global--icon--color--status--danger--default); }
 .sk8s-warn { color: var(--pf-t--global--icon--color--status--warning--default); }
 .sk8s-cv-status { display: inline-flex; align-items: center; gap: var(--pf-t--global--spacer--xs); font-size: var(--pf-t--global--font--size--lg); }
+
+/* Overview: three columns like the OpenShift console (details | status | activity) */
+.sk8s-getting-started .sk8s-gs-title { display: flex; align-items: center; gap: var(--pf-t--global--spacer--sm); color: var(--pf-t--global--text--color--brand--default); }
+.sk8s-gs-links { list-style: none; padding: 0; margin: var(--pf-t--global--spacer--sm) 0 0; display: flex; flex-direction: column; gap: var(--pf-t--global--spacer--xs); }
+.sk8s-alerts { max-height: 22rem; overflow-y: auto; border-block-start: var(--pf-t--global--border--width--divider--default) solid var(--pf-t--global--border--color--default); }
+.sk8s-alert-link { margin-inline-start: auto; font-size: var(--pf-t--global--font--size--sm); }
+.sk8s-activity-section { margin-block: var(--pf-t--global--spacer--md) var(--pf-t--global--spacer--sm); }
+.sk8s-event { display: grid; grid-template-columns: 3.5rem 2rem 1fr; align-items: center; gap: var(--pf-t--global--spacer--xs); padding-block: var(--pf-t--global--spacer--xs); color: inherit; text-decoration: none; border-block-end: var(--pf-t--global--border--width--divider--default) solid var(--pf-t--global--border--color--default); }
+.sk8s-event:hover .sk8s-event-text { text-decoration: underline; }
+.sk8s-event-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

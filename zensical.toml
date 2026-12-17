@@ -56,6 +56,10 @@ nav = [
     { "Remediation log" = "security/remediation-log.md" },
   ] },
   { "Troubleshooting" = "troubleshooting.md" },
+  { "Licences and trademarks" = [
+    { "Legal" = "legal.md" },
+    { "Juridisch (NL)" = "nl/legal.md" },
+  ] },
   { "Reference" = [
     { "How it works" = "reference/how-it-works.md" },
     { "Repository layout" = "reference/layout.md" },

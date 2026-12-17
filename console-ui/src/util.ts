@@ -128,3 +128,22 @@ export const systemIsDark = systemDark;
 export const applyTheme = (t: Theme): void => {
   document.documentElement.classList.toggle("pf-v6-theme-dark", isDark(t, systemDark()));
 };
+
+// What the cluster is busy with right now, for the overview's Activity card:
+// an update in progress, node pools still scaling, node replacements under way.
+export type Ongoing = { title: string; detail: string; href: string };
+export function ongoingActivities(cv: any, pools: any[] = [], replacements: any[] = []): Ongoing[] {
+  const out: Ongoing[] = [];
+  const progressing = (cv?.status?.conditions || []).some((c: any) => c.type === "Progressing" && c.status === "True");
+  if (progressing) out.push({ title: "Cluster update", detail: cv.status?.update?.message || cv.status?.desired?.version || "In progress", href: "#/settings" });
+  for (const p of pools) {
+    const want = p.spec?.replicas ?? 0, have = p.status?.readyReplicas || 0;
+    if (want !== have) out.push({ title: `NodePool ${p.metadata?.name}`, detail: `${have} of ${want} machines ready`, href: "#/r/nodepools" });
+  }
+  for (const r of replacements) {
+    if (!["Completed", "Failed"].includes(r.status?.phase || "")) {
+      out.push({ title: `Replacing node ${r.spec?.nodeName || ""}`, detail: r.status?.message || r.status?.phase || "Waiting for its turn", href: "#/r/nodereplacements" });
+    }
+  }
+  return out;
+}
