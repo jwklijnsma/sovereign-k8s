@@ -97,7 +97,31 @@ function UpdatePanel({ cv, reload }: { cv: any; reload: () => void }) {
       </div>
     )}
     {upload}
+    {u.inCluster && <AutoUpdate cv={cv} admin={admin} reload={reload} />}
   </>;
+}
+
+// Install a bundle as soon as the cluster's updater has verified it (ClusterVersion
+// spec.autoUpdate.enabled). A failed update is not retried by itself.
+function AutoUpdate({ cv, admin, reload }: { cv: any; admin: boolean; reload: () => void }) {
+  const { toast } = useApp();
+  const on = cv?.spec?.autoUpdate?.enabled === true;
+  return (
+    <div className="pf-v6-u-mt-md">
+      <Switch id="sk8s-auto-update" label="Update automatically" isChecked={on} isDisabled={!admin}
+        onChange={async (_e, v) => {
+          try {
+            await k8s(`${CFG}/clusterversions/version`, mergePatch({ spec: { autoUpdate: { enabled: v } } }));
+            toast(v ? "Automatic updates are on" : "Automatic updates are off", "info");
+            reload();
+          } catch (e: any) { toast(e.message, "danger"); }
+        }} />
+      <div className="sk8s-small sk8s-muted pf-v6-u-mt-sm">
+        A new bundle that the cluster has verified is installed right away, one node at a time, without anyone clicking Update.
+        A bundle older than the running release is never installed this way. If an update fails it is reported here and not retried by itself.
+      </div>
+    </div>
+  );
 }
 
 // Node template: built on the installer host (it has the Proxmox host and

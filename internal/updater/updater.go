@@ -10,7 +10,8 @@
 //     sk8s-operator turns it into ClusterVersion status.availableUpdates and
 //     the console shows the Update button.
 //   - When a cluster-admin sets ClusterVersion spec.desiredUpdate to that
-//     bundle, the Runner installs it (see runner.go).
+//     bundle, the Runner installs it (see runner.go). With
+//     spec.autoUpdate.enabled the agent asks itself, once per bundle.
 //
 // The registry stays read-only for the cluster: the registry VM pulls the
 // signed image archives from here and verifies them itself.
@@ -26,6 +27,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -177,6 +179,15 @@ func (u *Updater) Step(ctx context.Context) error {
 	}
 	want := kube.Str(cv, "spec.desiredUpdate.version")
 	key := want + "@" + kube.Str(cv, "spec.desiredUpdate.requestedTime")
+	// Automatic updates: nobody asked, but the cluster-admin turned them on
+	// (spec.autoUpdate.enabled) and a verified bundle that is not older than
+	// the running release is waiting. Each bundle is tried once; after a
+	// failure a person asks again with the Update button.
+	if want == "" && kube.Lookup(cv, "spec.autoUpdate.enabled") == true {
+		if m := u.Manifest(); m != nil && autoNewer(m.BundleVersion, current) {
+			want, key = m.BundleVersion, "auto:"+m.BundleVersion
+		}
+	}
 	u.mu.Lock()
 	// A failure is about the release the cluster had then: once the cluster
 	// runs another one (installed from the installer host, say), it is old news.
@@ -216,7 +227,7 @@ func (u *Updater) run(ctx context.Context, want, key, current string, m *bundle.
 	u.mu.Unlock()
 	defer func() { u.mu.Lock(); u.busy = false; u.mu.Unlock() }()
 	_ = u.Publish(ctx)
-	u.Log.Info("update started", "version", want)
+	u.Log.Info("update started", "version", want, "automatic", strings.HasPrefix(key, "auto:"))
 
 	err := u.Runner.Update(ctx, u.BundleDir(), m, func(msg string) {
 		u.set(func(s *Status) { s.Message = msg })
@@ -446,6 +457,45 @@ func relink(link, target string) error {
 		return err
 	}
 	return os.Rename(tmp, link)
+}
+
+// autoNewer reports whether bundle may be installed by itself on a cluster
+// running current: it is a different release whose build date (the
+// YYYY.MM.DD in front of the version) is not before the running one's.
+// A version it cannot read is never installed automatically.
+func autoNewer(bundleVer, current string) bool {
+	if bundleVer == "" || current == "" || bundleVer == current {
+		return false
+	}
+	b, ok1 := versionDate(bundleVer)
+	c, ok2 := versionDate(current)
+	if !ok1 || !ok2 {
+		return false
+	}
+	for i := range b {
+		if b[i] != c[i] {
+			return b[i] > c[i]
+		}
+	}
+	return true
+}
+
+// versionDate reads the YYYY.MM.DD at the start of a bundle version.
+func versionDate(v string) ([3]int, bool) {
+	var d [3]int
+	head, _, _ := strings.Cut(v, "-")
+	parts := strings.Split(head, ".")
+	if len(parts) != 3 {
+		return d, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return d, false
+		}
+		d[i] = n
+	}
+	return d, true
 }
 
 // Loop publishes and steps until ctx ends.

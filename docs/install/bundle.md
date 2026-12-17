@@ -139,6 +139,25 @@ flowchart LR
 5. Then it re-encrypts the Secrets, saves the installer state (PKI, generated secrets; never the
    SSH key) in `sk8s-system/sk8s-installer-state`, and updates itself.
 
+### Automatic updates
+
+Turn on **Update automatically** in *Cluster Settings → Details* (ClusterVersion
+`spec.autoUpdate.enabled: true`) and step 4 happens by itself: as soon as the updater has
+verified a bundle, it installs it, one node at a time, at any hour.
+
+- Every bundle is tried **once**. If it fails, the console shows why and nothing retries until a
+  cluster-admin clicks **Update** (**Try again**).
+- A bundle whose build date is **older than the running release** is never installed
+  automatically. A version the updater cannot read is not installed either.
+- Clicking **Update** yourself always wins over the automatic path.
+- Together with the EU builder pushing every new bundle (`bundle/push.sh`, a CI job that you run
+  on your own runner), a release goes from merged pull request to running cluster without a
+  person. Keep that job and its token with your site configuration, not in this repository.
+
+```bash
+kubectl patch clusterversion version --type merge -p '{"spec":{"autoUpdate":{"enabled":true}}}'
+```
+
 The updater and the registry VM reach each other by address, not only by name: the updater
 pod gets the registry's IP as a host alias, the registry VM gets the apps VIP with
 `curl --resolve`. A DNS wildcard for your domain (one record for `*.<domain>` pointing at a
