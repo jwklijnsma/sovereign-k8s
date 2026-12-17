@@ -4,8 +4,9 @@ import {
   MastheadMain, MastheadToggle, MenuToggle, Nav, NavExpandable, NavItem, NavList, Page, PageSidebar, PageSidebarBody,
   PageToggleButton, Select, SelectList, SelectOption, Toolbar, ToolbarContent, ToolbarGroup, ToolbarItem,
 } from "@patternfly/react-core";
-import { CheckIcon, CodeIcon, CogIcon, CopyIcon, MoonIcon, SignOutAltIcon, SunIcon, UserIcon } from "@patternfly/react-icons";
-import { api } from "../api";
+import { BellIcon, CheckIcon, CodeIcon, CogIcon, CopyIcon, MoonIcon, PlusCircleIcon, SignOutAltIcon, SunIcon, UserIcon } from "@patternfly/react-icons";
+import { api, k8s } from "../api";
+import { useLoad } from "../hooks";
 import { go } from "../router";
 import { useApp, type Perspective, type Theme } from "../state";
 import { systemIsDark, toggledTheme } from "../util";
@@ -91,7 +92,7 @@ function Sidebar({ path }: { path: string }) {
               const items = g.items.map(([t, h]) => <NavItem key={h} itemId={h} to={"#" + h} isActive={isActive(h, path)}>{t}</NavItem>);
               if (!g.title) return items;
               const here = g.items.some(([, h]) => isActive(h, path));
-              return <NavExpandable key={g.title} title={g.title} groupId={g.title} isActive={here} isExpanded={here || g.title === "Home" || g.title === "Workloads"}>{items}</NavExpandable>;
+              return <NavExpandable key={g.title} title={g.title} groupId={g.title} isActive={here} isExpanded={here}>{items}</NavExpandable>;
             })}
           </NavList>
         </Nav>
@@ -139,6 +140,28 @@ function UserMenu() {
   );
 }
 
+// Warning events as a number next to a bell, like the console's notifications;
+// it opens the event list.
+function NotificationBell() {
+  const { data } = useLoad(() => k8s("/api/v1/events").catch(() => null), [], 30000);
+  const n = ((data?.items || []) as any[]).filter((e) => e.type === "Warning").length;
+  return <Button variant="plain" aria-label={`${n} warning events`} title="Warning events" component="a" href="#/r/events" icon={<BellIcon />}>{n > 0 ? n : null}</Button>;
+}
+
+function CreateMenu() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dropdown isOpen={open} onOpenChange={setOpen} popperProps={{ position: "right" }}
+      toggle={(ref) => <MenuToggle ref={ref} variant="plain" aria-label="Create" isExpanded={open} onClick={() => setOpen(!open)}><PlusCircleIcon /></MenuToggle>}>
+      <DropdownList>
+        <DropdownItem key="yaml" to="#/import" onClick={() => setOpen(false)}>Import YAML</DropdownItem>
+        <DropdownItem key="add" to="#/add" onClick={() => setOpen(false)}>Add to project</DropdownItem>
+        <DropdownItem key="hub" to="#/operatorhub" onClick={() => setOpen(false)}>Install an operator</DropdownItem>
+      </DropdownList>
+    </Dropdown>
+  );
+}
+
 export function EuBadge() {
   return <Label className="sk8s-eu" isCompact icon={<img src="./favicon.svg" alt="" width={14} height={14} />}>EU-built images only</Label>;
 }
@@ -162,6 +185,8 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
             <ToolbarGroup align={{ default: "alignEnd" }} alignItems="center">
               <ToolbarItem alignSelf="center" visibility={{ default: "hidden", md: "visible" }}><span className="sk8s-cluster">{config.clusterName}</span></ToolbarItem>
               <ToolbarItem visibility={{ default: "hidden", lg: "visible" }}><EuBadge /></ToolbarItem>
+              <ToolbarItem><NotificationBell /></ToolbarItem>
+              <ToolbarItem><CreateMenu /></ToolbarItem>
               <ToolbarItem><ThemeToggle /></ToolbarItem>
               <ToolbarItem><UserMenu /></ToolbarItem>
             </ToolbarGroup>
