@@ -79,6 +79,7 @@ air-gapped site                                               ▼
 ```bash
 # on the EU builder (or: Actions → bundle → Run workflow on your self-hosted runner)
 SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
+# an older Kubernetes line instead of the default 1.38: K8S_MINOR=1.37 (or 1.36) bundle/build.sh all
 
 # on site
 git clone https://github.com/jwklijnsma/sovereign-k8s && cd sovereign-k8s

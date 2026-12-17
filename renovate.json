@@ -12,10 +12,11 @@
   "prConcurrentLimit": 10,
   "customManagers": [
     {
-      "description": "Component versions of the air-gap bundle (bundle/versions.env)",
+      "description": "Component versions of the air-gap bundle (bundle/versions.env, and the pins of the older Kubernetes lines in bundle/k8s-lines/)",
       "customType": "regex",
       "managerFilePatterns": [
-        "/^bundle/versions\\.env$/"
+        "/^bundle/versions\\.env$/",
+        "/^bundle/k8s-lines/[0-9.]+\\.env$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\n[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)",
@@ -49,6 +50,7 @@
       "description": "Bundle components: one PR per component; Kubernetes minors need a person",
       "matchFileNames": [
         "bundle/versions.env",
+        "bundle/k8s-lines/*.env",
         "README.md"
       ],
       "commitMessageTopic": "bundle component {{depName}}",
@@ -61,6 +63,7 @@
       "description": "Kubernetes: patch releases automerge, minors wait for review (upgrade path)",
       "matchFileNames": [
         "bundle/versions.env",
+        "bundle/k8s-lines/*.env",
         "README.md"
       ],
       "matchPackageNames": [
@@ -144,6 +147,86 @@
         "coredns/coredns"
       ],
       "allowedVersions": "/^v1\\.\\d+\\.\\d+$/"
+    },
+    {
+      "description": "Kubernetes 1.36: patch releases only, the line stays on its minor",
+      "matchFileNames": [
+        "bundle/k8s-lines/1.36.env"
+      ],
+      "matchPackageNames": [
+        "kubernetes/kubernetes"
+      ],
+      "allowedVersions": "/^v1\\.36\\.\\d+$/"
+    },
+    {
+      "description": "cri-tools of the Kubernetes 1.36 line: patch releases only, the line stays on its minor",
+      "matchFileNames": [
+        "bundle/k8s-lines/1.36.env"
+      ],
+      "matchPackageNames": [
+        "kubernetes-sigs/cri-tools"
+      ],
+      "allowedVersions": "/^v1\\.36\\.\\d+$/"
+    },
+    {
+      "description": "etcd of the Kubernetes 1.36 line: patch releases only, the line stays on its minor",
+      "matchFileNames": [
+        "bundle/k8s-lines/1.36.env"
+      ],
+      "matchPackageNames": [
+        "etcd-io/etcd"
+      ],
+      "allowedVersions": "/^v3\\.6\\.\\d+$/"
+    },
+    {
+      "description": "CoreDNS of the Kubernetes 1.36 line: patch releases only, the line stays on its minor",
+      "matchFileNames": [
+        "bundle/k8s-lines/1.36.env"
+      ],
+      "matchPackageNames": [
+        "coredns/coredns"
+      ],
+      "allowedVersions": "/^v1\\.14\\.\\d+$/"
+    },
+    {
+      "description": "Kubernetes 1.37: patch releases only, the line stays on its minor",
+      "matchFileNames": [
+        "bundle/k8s-lines/1.37.env"
+      ],
+      "matchPackageNames": [
+        "kubernetes/kubernetes"
+      ],
+      "allowedVersions": "/^v1\\.37\\.\\d+$/"
+    },
+    {
+      "description": "cri-tools of the Kubernetes 1.37 line: patch releases only, the line stays on its minor",
+      "matchFileNames": [
+        "bundle/k8s-lines/1.37.env"
+      ],
+      "matchPackageNames": [
+        "kubernetes-sigs/cri-tools"
+      ],
+      "allowedVersions": "/^v1\\.37\\.\\d+$/"
+    },
+    {
+      "description": "etcd of the Kubernetes 1.37 line: patch releases only, the line stays on its minor",
+      "matchFileNames": [
+        "bundle/k8s-lines/1.37.env"
+      ],
+      "matchPackageNames": [
+        "etcd-io/etcd"
+      ],
+      "allowedVersions": "/^v3\\.7\\.\\d+$/"
+    },
+    {
+      "description": "CoreDNS of the Kubernetes 1.37 line: patch releases only, the line stays on its minor",
+      "matchFileNames": [
+        "bundle/k8s-lines/1.37.env"
+      ],
+      "matchPackageNames": [
+        "coredns/coredns"
+      ],
+      "allowedVersions": "/^v1\\.14\\.\\d+$/"
     }
   ]
 }

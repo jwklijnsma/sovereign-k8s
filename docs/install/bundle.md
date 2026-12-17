@@ -51,6 +51,28 @@ bundle/build.sh manifest && bundle/build.sh sign && bundle/build.sh pack
 Versions are in `bundle/versions.env`; Renovate opens a PR when an upstream project releases.
 Kubernetes and etcd minor upgrades are never merged automatically.
 
+### Older Kubernetes lines (1.37 and 1.36)
+
+`bundle/versions.env` is the default line (Kubernetes 1.38). To build a bundle with an older
+Kubernetes minor, set `K8S_MINOR`:
+
+```bash
+K8S_MINOR=1.37 bundle/build.sh all     # Kubernetes v1.37.x
+K8S_MINOR=1.36 bundle/build.sh all     # Kubernetes v1.36.x
+```
+
+The pins of a line (Kubernetes, etcd, CoreDNS and cri-tools: the minors kubeadm of that line is
+released with) are in `bundle/k8s-lines/<minor>.env`; they are laid over `versions.env`, and the
+manifest of the bundle records the result. The bundle is called
+`sk8s-bundle-<date>-<commit>-k8s<minor>` so lines never overwrite each other. Renovate only
+follows patch releases inside a line (`renovate.json`). In the GitHub workflow **bundle**, fill in
+`k8s_minor` when you start it by hand. Everything else (CNI, addons, node OS) is the same for
+every line. A new line is one more `bundle/k8s-lines/<minor>.env`.
+
+A cluster moves between lines like between any two bundle versions, one minor at a time and
+through `kubeadm upgrade` (see below); importing a bundle of an older line does not downgrade a
+running cluster.
+
 ## Import on site
 
 ```bash
