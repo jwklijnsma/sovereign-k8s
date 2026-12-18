@@ -103,7 +103,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 |---|---|
 | Kubernetes (kubeadm, no kube-proxy) | v1.38.0<!-- renovate: datasource=github-tags depName=kubernetes/kubernetes --> |
 | etcd / CoreDNS | v3.7.5<!-- renovate: datasource=github-tags depName=etcd-io/etcd --> / v1.15.0<!-- renovate: datasource=github-tags depName=coredns/coredns --> |
-| containerd / runc / CNI plugins | v2.4.3<!-- renovate: datasource=github-tags depName=containerd/containerd --> / v1.6.0<!-- renovate: datasource=github-tags depName=opencontainers/runc --> / v1.10.0<!-- renovate: datasource=github-tags depName=containernetworking/plugins --> |
+| containerd / runc / CNI plugins | v2.4.3<!-- renovate: datasource=github-tags depName=containerd/containerd --> / v1.6.1<!-- renovate: datasource=github-tags depName=opencontainers/runc --> / v1.10.0<!-- renovate: datasource=github-tags depName=containernetworking/plugins --> |
 | kube-router (network, NetworkPolicy, service proxy) — default CNI | v2.12.1<!-- renovate: datasource=github-tags depName=cloudnativelabs/kube-router --> |
 | Calico (optional CNI: eBPF/nftables/iptables, BGP, VXLAN/IPIP, WireGuard, LB IPAM) | v3.33.1<!-- renovate: datasource=github-tags depName=projectcalico/calico --> |
 | Cilium (optional CNI: eBPF, kube-proxy replacement, WireGuard, Hubble, BGP, L2, LB IPAM) | v1.20.6<!-- renovate: datasource=github-tags depName=cilium/cilium --> |
