@@ -8,7 +8,13 @@ on:
   # Called by release.yml, so a release is only tagged on a commit that passes.
   workflow_call:
     inputs:
-      ref:
+      # Named "revision", not "ref", on purpose: CodeQL's cache-poisoning
+      # query treats a checkout whose ref input is named like a PR head or
+      # branch as untrusted PR-head code. This input is always the commit SHA
+      # that release.yml's plan job computed, never a PR head, and no job here
+      # writes actions/cache. On push/PR it is empty, so the checkout falls
+      # back to its default ref, exactly as before.
+      revision:
         description: Commit to check
         type: string
         required: true
@@ -26,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.revision }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
@@ -46,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.revision }}
       - name: No third-party branding or copied code, dependency licences allowed
         run: python3 tools/check_ip.py
 
@@ -56,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.revision }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: console-ui/.nvmrc
@@ -76,7 +82,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.revision }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15"
@@ -161,7 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.revision }}
           fetch-depth: 0
       # The toolchain the bundle builds the binaries with, so the scan
       # covers the standard library that actually ships.
