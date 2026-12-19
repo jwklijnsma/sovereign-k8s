@@ -106,14 +106,14 @@ jobs:
     if: needs.plan.outputs.skip != 'true'
     uses: ./.github/workflows/lint.yml
     with:
-      ref: ${{ needs.plan.outputs.sha }}
+      revision: ${{ needs.plan.outputs.sha }}
 
   unit-tests:
     needs: plan
     if: needs.plan.outputs.skip != 'true'
     uses: ./.github/workflows/unit-tests.yml
     with:
-      ref: ${{ needs.plan.outputs.sha }}
+      revision: ${{ needs.plan.outputs.sha }}
 
   github:
     needs: [plan, lint, unit-tests]

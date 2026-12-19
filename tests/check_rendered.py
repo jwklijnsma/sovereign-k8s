@@ -342,7 +342,7 @@ if os.path.exists(auto):
     with open(auto) as f:
         adocs = [d for d in yaml.safe_load_all(f.read()) if d]
     role = next(d for d in adocs if d["kind"] == "ClusterRole" and d["metadata"]["name"] == "sk8s-autoscaler")
-    verbs = {res: set(r["verbs"]) for r in role["rules"] if "sk8s.io" in r["apiGroups"] for res in r["resources"]}
+    verbs = {res: set(r["verbs"]) for r in role["rules"] if any(g == "sk8s.io" for g in r["apiGroups"]) for res in r["resources"]}
     if not ({"get", "list"} <= verbs.get("nodereplacements", set()) and "patch" in verbs.get("nodereplacements/status", set())):
         bad += 1
         print(f"FAIL autoscaler: cannot run NodeReplacements ({verbs})")

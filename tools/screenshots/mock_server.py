@@ -151,6 +151,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, code, body, ctype="application/json"):
         b = body if isinstance(body, bytes) else json.dumps(body).encode()
+        ctype = ctype.replace("\r", "").replace("\n", "")  # the type can come from the request path; keep it out of the header line
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         p = urlparse(self.path).path
@@ -166,7 +167,9 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, {"kind": "List", "items": [], "metadata": {}})
                 return self.send(404, {"kind": "Status", "code": 404, "message": "not found"})
             return self.send(200, v)
-        f = os.path.join(STATIC, p.lstrip("/") or "index.html")
+        root = os.path.realpath(STATIC)
+        f = os.path.realpath(os.path.join(STATIC, p.lstrip("/") or "index.html"))
+        if not f.startswith(root + os.sep): f = os.path.join(root, "index.html")  # normalise first, then keep the request inside STATIC
         if not os.path.isfile(f): f = os.path.join(STATIC, "index.html")
         with open(f, "rb") as fh: self.send(200, fh.read(), mimetypes.guess_type(f)[0] or "application/octet-stream")
     do_POST = do_PUT = lambda self: self.send(200, {})
