@@ -111,7 +111,7 @@ sovereign-k8s write `/etc/hosts`), and an EU builder with Docker and `mmdebstrap
 | MetalLB (optional LoadBalancer addresses: layer 2 and BGP, native mode) | v0.16.2<!-- renovate: datasource=github-tags depName=metallb/metallb --> |
 | Argo CD (optional GitOps: server with UI, repo-server, controllers; Valkey from Debian) | v3.6.7<!-- renovate: datasource=github-tags depName=argoproj/argo-cd --> |
 | keepalived (API and apps VIPs, default) | Debian 13 package |
-| kube-vip (alternative VIP provider, LoadBalancer) | v1.3.2<!-- renovate: datasource=github-tags depName=kube-vip/kube-vip --> |
+| kube-vip (alternative VIP provider, LoadBalancer) | v1.3.3<!-- renovate: datasource=github-tags depName=kube-vip/kube-vip --> |
 | Traefik (routes) | v3.8.3<!-- renovate: datasource=github-tags depName=traefik/traefik --> |
 | Dex (SSO) | v2.46.1<!-- renovate: datasource=github-tags depName=dexidp/dex --> |
 | metrics-server / local-path-provisioner | v0.9.2<!-- renovate: datasource=github-tags depName=kubernetes-sigs/metrics-server --> / v0.0.39<!-- renovate: datasource=github-tags depName=rancher/local-path-provisioner --> |
