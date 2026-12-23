@@ -52,7 +52,7 @@ def query_of(c, debian_release):
 def fetch(url, body=None):
     req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310 (fixed https URL)
+    with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)
 
 
@@ -101,7 +101,7 @@ def report(found):
         return "\n".join([*lines, "No known vulnerabilities with a fix available."])
     lines += [f"{len(found)} known vulnerabilities with a fix available (report only).", "",
               "| Package | Version | Advisory | Fixed in | In |", "|---|---|---|---|---|"]
-    safe = lambda s: re.sub(r"[|\r\n]", " ", s)  # noqa: E731 - text from the API, inside a table
+    safe = lambda s: re.sub(r"[|\r\n]", " ", s)
     for _, name, version, vid, fixes, places in found:
         lines.append("| " + " | ".join(safe(x) for x in (name, version, vid, ", ".join(fixes), ", ".join(places))) + " |")
     return "\n".join(lines)
