@@ -95,6 +95,17 @@
       Calico's eBPF dataplane loads its programs into the kernel of every node; LXC nodes share the
       Proxmox host's kernel. Use VMs for the Kubernetes nodes, or cni.calico.dataplane iptables or nftables.
 
+- name: Check security.txt
+  ansible.builtin.assert:
+    that:
+      - (security_txt.expires | default('') | string) is match('^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
+      - security_txt.contacts | reject('match', '^(mailto:|https://|tel:)\S+$') | list | length == 0
+      - (security_txt.policy | default('')) == '' or security_txt.policy is match('^https://\S+$')
+    fail_msg: >-
+      security_txt needs contacts that are mailto:, https:// or tel: URIs, "expires" like "2027-12-31T00:00:00Z"
+      (in quotes) and, if set, an https:// policy.
+  when: security_txt.contacts | default([]) | length > 0
+
 - name: Check the pod network
   ansible.builtin.assert:
     that: cni.plugin in ['kube-router', 'calico', 'cilium']
