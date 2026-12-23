@@ -1,0 +1,28 @@
+name: bundle-scan
+
+# Advisories appear after a bundle is built, so look at the newest bundle on the
+# builder every week. Report only. Needs the variables SK8S_RUNNER and
+# SK8S_OSV_SCAN=true: it sends component names and versions to api.osv.dev.
+on:
+  schedule:
+    - cron: "41 4 * * 2"   # Tuesdays 04:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    if: ${{ !github.event.repository.fork && vars.SK8S_RUNNER != '' && vars.SK8S_OSV_SCAN == 'true' }}
+    runs-on: ${{ fromJSON(vars.SK8S_RUNNER || '["self-hosted"]') }}
+    timeout-minutes: 30
+    env:
+      BUNDLE_DIR: ${{ vars.SK8S_BUNDLE_DIR || '/srv/sk8s-bundles' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Scan the newest bundle
+        run: |
+          set -euo pipefail
+          newest=$(find "$BUNDLE_DIR" -maxdepth 1 -name 'sk8s-bundle-*.tar' -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)
+          [ -n "$newest" ] || { echo "No bundle in $BUNDLE_DIR." >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          python3 tools/osv_scan.py "$newest" >> "$GITHUB_STEP_SUMMARY"

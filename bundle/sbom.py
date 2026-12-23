@@ -66,7 +66,13 @@ def deb_status(text):
     for block in text.split("\n\n"):
         f = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line and not line.startswith(" "))
         if f.get("Status", "").endswith(" installed") and "Package" in f and "Version" in f:
-            out.append(component("deb/debian", f["Package"], f["Version"], arch=f.get("Architecture", "")))
+            c = component("deb/debian", f["Package"], f["Version"], arch=f.get("Architecture", ""))
+            if "Source" in f:  # "name" or "name (version)": what advisories are about
+                name, _, version = f["Source"].partition(" ")
+                c["properties"] = [{"name": "sk8s:source", "value": name}]
+                if version:
+                    c["properties"].append({"name": "sk8s:source-version", "value": version.strip("()")})
+            out.append(c)
     return out
 
 
