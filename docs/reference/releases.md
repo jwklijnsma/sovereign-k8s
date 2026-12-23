@@ -11,6 +11,13 @@ Same flow as Shiftmox and kubemox:
   docs dependency; **automerge** merges patch/minor updates once every check is green.
   Kubernetes and etcd minor versions, and every OS template, always wait for a person.
 
+## Waiting period for new releases
+
+Renovate only proposes a version that is at least **7 days old** (`minimumReleaseAge` in
+`renovate.json`). A compromised or broken upstream release is usually noticed and withdrawn within
+that time, so it is not automerged, released and built into a bundle first. Updates that fix a known
+vulnerability (GitHub security alerts) do not wait.
+
 ## What Renovate keeps current
 
 | What | Where | Renovate PR |

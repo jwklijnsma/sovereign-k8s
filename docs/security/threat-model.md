@@ -34,7 +34,7 @@ flowchart LR
 
 | # | Threat actor and path | Mitigations | Residual risk |
 |---|---|---|---|
-| T1 | Malicious upstream change or dependency | Pinned tags and commits, Go module checksums, Debian signatures, Renovate PRs with human review for Kubernetes minor versions, govulncheck, npm audit | A compromised upstream release that is reviewed and accepted |
+| T1 | Malicious upstream change or dependency | Pinned tags and commits, Go module checksums, Debian signatures, Renovate PRs with human review for Kubernetes minor versions, govulncheck, npm audit, Renovate waits 7 days before proposing a new release | A compromised upstream release that is reviewed and accepted |
 | T2 | Malicious pull request reaching the signing key | Signing only on tags or by hand, never for forks; actions pinned to commit SHAs; `pull_request_target` checks out `main` only | The repository secret is not environment-protected (SEC-018) |
 | T3 | Compromised builder or stolen signing key | Key on the builder only; [rotation and revocation runbook](runbook.md#bundle-signing-key-compromise) | Bundles signed before detection; mitigated by re-keying and rebuilding |
 | T4 | Crafted or tampered bundle on transport media | Verify before extract (SEC-001), signed checksums of every file, manifest schema, image digests checked on import, quarantine tag (SEC-002) | None known |

@@ -8,6 +8,11 @@
   "labels": [
     "dependencies"
   ],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "vulnerabilityAlerts": {
+    "minimumReleaseAge": null
+  },
   "prHourlyLimit": 4,
   "prConcurrentLimit": 10,
   "customManagers": [
