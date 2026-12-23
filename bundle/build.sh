@@ -10,7 +10,7 @@
 #   SK8S_BUILD_COUNTRY=NL SK8S_SIGNING_KEY_FILE=~/sk8s-builder.key bundle/build.sh all
 #
 # Steps (run some with: bundle/build.sh <step>...): toolchain sources binaries
-# base images catalog debs os lxc installer manifest sign pack.  Needs: git make gcc (with static
+# base images catalog debs os lxc installer manifest sbom sign pack.  Needs: git make gcc (with static
 # libc and libseccomp-dev) docker mmdebstrap zstd openssl python3 curl.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -795,6 +795,15 @@ step_manifest() {
     --source-commit "$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
 }
 
+step_sbom() {
+  log "SBOM (CycloneDX)"
+  rm -rf "${OUT:?}/sbom"
+  local default_os
+  default_os=$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m.get("node_os", {}).get("default", "debian"))' "$OUT/manifest.json")
+  python3 "$here/sbom.py" --out "$OUT" --go "$GOROOT_DIR/bin/go" --sources "$W/sources.txt" \
+    --version "$BUNDLE_VERSION" --node-os "$default_os"
+}
+
 step_sign() {
   log "SHA256SUMS and signature"
   local key=${SK8S_SIGNING_KEY_FILE:?set SK8S_SIGNING_KEY_FILE to the builder private key (openssl EC P-384)}
@@ -817,10 +826,10 @@ step_pack() {
 
 mkdir -p "$W"
 [ $# -gt 0 ] || set -- all
-[ "$*" = all ] && set -- toolchain sources binaries base images catalog debs os lxc installer manifest sign pack
+[ "$*" = all ] && set -- toolchain sources binaries base images catalog debs os lxc installer manifest sbom sign pack
 for step in "$@"; do
   case "$step" in
-    toolchain|sources|binaries|base|images|catalog|debs|os|lxc|installer|manifest|sign|pack) "step_$step" ;;
+    toolchain|sources|binaries|base|images|catalog|debs|os|lxc|installer|manifest|sbom|sign|pack) "step_$step" ;;
     *) die "unknown step $step" ;;
   esac
 done
