@@ -32,7 +32,7 @@ Legend:
 | 8.4 Access to source code | Supports | Public repository, signed bundles, CODEOWNERS/branch protection are up to you | GitHub settings |
 | 8.5 Secure authentication | Provided | OIDC via Dex (your IdP, MFA there). API server requires `email_verified`. Console cookies `HttpOnly`, `Secure`, `SameSite`, and a CSRF header | `authn.yaml.j2`, `internal/console/session.go` |
 | 8.7 Protection against malware | Provided | Only images from signed, EU-built bundles can run: fail-closed admission (including `kubectl debug`) and containerd redirects every registry to the cluster registry | `05-image-policy.yaml.j2`, `hosts-default.toml.j2`, SEC-003 |
-| 8.8 Management of technical vulnerabilities | Supports | Renovate for every component, govulncheck and npm audit in CI. Patching means a new bundle and `./sk8s.sh deploy` | `renovate.json`, `lint.yml` |
+| 8.8 Management of technical vulnerabilities | Supports | Renovate for every component, govulncheck and npm audit in CI, and govulncheck every day on `main`. Patching means a new bundle and `./sk8s.sh deploy` | `renovate.json`, `lint.yml` |
 | 8.9 Configuration management | Provided | Everything as code (Ansible, templates), rendered and tested in CI. Template render checks and the security baseline test | `tests/check_security.py` |
 | 8.12 Data leakage prevention | Supports | Air gap: no internet egress by design. Projects isolate ingress (egress inside the cluster is open, SEC-015) | project template |
 | 8.13 Information backup | Provided (on-node) / Supports (off-site) | Daily etcd snapshots with checksums on every control plane (14 days). Off-site copies, the encrypted state directory backup and restore tests are yours | `roles/kubeadm/tasks/backup.yml`, [runbook](runbook.md) |
