@@ -76,13 +76,20 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
 
-          cur=${last#v}; cur=${cur:-0.0.0}
+          # The version continues from the highest release tag, also when that tag is not
+          # an ancestor of HEAD (after a history rewrite `git describe` finds none, and
+          # starting again at 0.1.0 would collide with the tag that already exists).
+          highest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          if [ -z "$last" ] && [ -n "$highest" ]; then
+            echo "No release tag is reachable from HEAD; continuing from $highest" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          cur=${highest#v}; cur=${cur:-0.0.0}
           IFS=. read -r ma mi pa <<< "$cur"
           exact=${EXACT#v}
           if [ -n "$exact" ]; then
             [[ $exact =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3, got '$exact'"; exit 1; }
             next=$exact
-          elif [ -z "$last" ]; then
+          elif [ -z "$highest" ]; then
             next=0.1.0                       # first release
           else
             case $BUMP in
