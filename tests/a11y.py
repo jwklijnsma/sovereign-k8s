@@ -13,6 +13,7 @@ import os
 import pathlib
 import sys
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 AXE = pathlib.Path(__file__).resolve().parents[1] / "console-ui/node_modules/axe-core/axe.min.js"
@@ -37,7 +38,7 @@ def main():
                 page.wait_for_load_state("networkidle")
                 try:
                     page.wait_for_selector("main h1, main h2", timeout=15000)
-                except Exception:
+                except PlaywrightTimeout:
                     sys.exit(f"{route} ({theme}): the page shows no heading")
                 page.wait_for_timeout(1000)  # let lists render and transitions end
                 page.add_script_tag(path=str(AXE))
