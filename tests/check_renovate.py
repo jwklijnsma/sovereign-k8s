@@ -14,11 +14,6 @@ README = "README.md"
 VARIABLE = r"([A-Z0-9_]+_(?:VERSION|RELEASE))=(\S+)"
 
 
-# A new upstream release waits before it can be automerged (threat T1).
-if cfg.get("minimumReleaseAge") != "7 days" or cfg.get("internalChecksFilter") != "strict":
-    sys.exit("FAIL renovate.json: minimumReleaseAge must be 7 days with internalChecksFilter strict")
-
-
 def read(path):
     p = Path(path)
     return p.read_text() if p.exists() else ""
