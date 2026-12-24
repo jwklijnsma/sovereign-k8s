@@ -54,6 +54,17 @@ follow the operating system again. The choice is kept in your browser.
 
 ![The console in the dark theme](../assets/console-overview-dark.png)
 
+## Accessibility
+
+CI checks the console with [axe-core](https://github.com/dequelabs/axe-core) against the WCAG 2.2
+level A and AA rules, in the light and the dark theme. Automated rules only find part of the
+problems, so this prevents regressions; it is not a conformance statement.
+
+```bash
+python3 tools/screenshots/mock_server.py web/static &
+python3 tests/a11y.py
+```
+
 ## Screenshots in these docs
 
 The screenshots are taken from the real console with a small mock backend that serves example

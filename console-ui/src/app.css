@@ -23,7 +23,8 @@
 .sk8s-tabs { background: var(--pf-t--global--background--color--primary--default); }
 .sk8s-loading { min-height: 12rem; }
 
-/* Kind badge in front of names (P, D, S …), as in the OpenShift console. */
+/* Badge colours in ResourceIcon need 4.5:1 with white text (tests/a11y.py).
+   Kind badge in front of names (P, D, S …), as in the OpenShift console. */
 .sk8s-kind {
   display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; padding: 0 .3rem;
   border-radius: 999px; color: #fff; font-size: .65rem; font-weight: 700; margin-inline-end: var(--pf-t--global--spacer--sm);

@@ -255,7 +255,7 @@ export function ResourceDetail({ rkey, ns: nsPart, name, tab }: { rkey: string; 
           toggle={(ref) => <MenuToggle ref={ref} onClick={() => setOpen(!open)} isExpanded={open}>Actions</MenuToggle>}>
           <DropdownList>{actions}</DropdownList></Dropdown>} />
       <Tabs activeKey={active} onSelect={(_e, k) => go(`${base}/${k}`)} className="sk8s-tabs" usePageInsets mountOnEnter unmountOnExit>
-        {tabs.map((t) => <Tab key={t} eventKey={t} title={<TabTitleText>{t === "yaml" ? "YAML" : t[0].toUpperCase() + t.slice(1)}</TabTitleText>} />)}
+        {tabs.map((t) => <Tab key={t} eventKey={t} aria-controls={undefined} title={<TabTitleText>{t === "yaml" ? "YAML" : t[0].toUpperCase() + t.slice(1)}</TabTitleText>} />)}
       </Tabs>
       <Section fill>
         {active === "details" && <Details rkey={rkey} o={o} reload={reload} />}
