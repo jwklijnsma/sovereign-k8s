@@ -56,6 +56,14 @@ nav = [
     { "Runbook" = "security/runbook.md" },
     { "Remediation log" = "security/remediation-log.md" },
   ] },
+  { "Decision records" = [
+    { "Overview" = "adr/README.md" },
+    { "1. Offline signed bundle" = "adr/0001-offline-signed-bundle.md" },
+    { "2. Built in the EU from source" = "adr/0002-eu-built-from-source.md" },
+    { "3. VMs by default" = "adr/0003-vms-by-default.md" },
+    { "4. Go standard library only" = "adr/0004-go-standard-library-only.md" },
+    { "Template" = "adr/template.md" },
+  ] },
   { "Troubleshooting" = "troubleshooting.md" },
   { "Licences and trademarks" = [
     { "Legal" = "legal.md" },
