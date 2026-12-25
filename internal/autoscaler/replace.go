@@ -160,38 +160,44 @@ func nextReplacement(items []NodeReplacement, now time.Time, retryAfter time.Dur
 }
 
 // reconcileReplacements starts the next replacement, if none is running.
+//
+// The slot is claimed before the list is read. Reading first and checking
+// afterwards would let a pass act on a list from before the running
+// replacement finished, and replace that node a second time.
 func (c *Controller) reconcileReplacements(ctx context.Context) error {
+	c.mu.Lock()
+	if c.replacing {
+		c.mu.Unlock()
+		return nil
+	}
+	c.replacing = true
+	c.mu.Unlock()
+	release := func() {
+		c.mu.Lock()
+		c.replacing = false
+		c.mu.Unlock()
+	}
 	var list NodeReplacementList
 	if err := c.Kube.Get(ctx, replacementsPath, &list); err != nil {
+		release()
 		if kube.IsNotFound(err) { // a cluster from before this CRD
 			return nil
 		}
 		return fmt.Errorf("list nodereplacements: %w", err)
 	}
-	c.mu.Lock()
-	busy := c.replacing
-	c.mu.Unlock()
-	if busy {
-		return nil
-	}
 	r := nextReplacement(list.Items, c.now(), c.ReplaceRetry)
 	if r == nil || r.Status.Executor == ExecutorInstaller {
+		release()
 		return nil // nothing to do, or the installer host's turn: wait for it
 	}
 	if c.DryRun {
+		release()
 		c.Log.Info("dry run: would replace a node", "node", r.Spec.NodeName)
 		return nil
 	}
-	c.mu.Lock()
-	c.replacing = true
-	c.mu.Unlock()
 	rep := *r
 	go func() {
-		defer func() {
-			c.mu.Lock()
-			c.replacing = false
-			c.mu.Unlock()
-		}()
+		defer release()
 		c.runReplacement(ctx, &rep)
 	}()
 	return nil
