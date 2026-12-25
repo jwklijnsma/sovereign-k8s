@@ -175,10 +175,16 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) provision(ctx context.Context, req ProjectRequest, user string) error {
+	// The name becomes part of API server paths. Checked here as well as in
+	// Validate, so the paths below can never be built from an unchecked name.
+	name := req.Name
+	if !dns1123.MatchString(name) {
+		return fmt.Errorf("invalid project name")
+	}
 	ns := map[string]any{
 		"apiVersion": "v1", "kind": "Namespace",
 		"metadata": map[string]any{
-			"name":   req.Name,
+			"name":   name,
 			"labels": map[string]string{ProjectLabel: "true", "pod-security.kubernetes.io/enforce": "restricted", "pod-security.kubernetes.io/warn": "restricted"},
 			"annotations": map[string]string{
 				AnnotationDisplayName: req.DisplayName, AnnotationDescription: req.Description, AnnotationRequester: user,
@@ -189,17 +195,17 @@ func (s *Server) provision(ctx context.Context, req ProjectRequest, user string)
 		return err
 	}
 	rollback := func(err error) error {
-		s.Log.Warn("project rollback", "project", req.Name, "err", err)
-		_ = s.API.Delete(context.WithoutCancel(ctx), "/api/v1/namespaces/"+req.Name)
+		s.Log.Warn("project rollback", "project", name, "err", err)
+		_ = s.API.Delete(context.WithoutCancel(ctx), "/api/v1/namespaces/"+name)
 		return err
 	}
 	rb := map[string]any{
 		"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
-		"metadata": map[string]any{"name": "admin", "namespace": req.Name},
+		"metadata": map[string]any{"name": "admin", "namespace": name},
 		"roleRef":  map[string]string{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "admin"},
 		"subjects": []map[string]string{{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": user}},
 	}
-	if err := s.API.Create(ctx, "/apis/rbac.authorization.k8s.io/v1/namespaces/"+req.Name+"/rolebindings", rb, nil); err != nil {
+	if err := s.API.Create(ctx, "/apis/rbac.authorization.k8s.io/v1/namespaces/"+name+"/rolebindings", rb, nil); err != nil {
 		return rollback(err)
 	}
 	objs, err := s.template(ctx, req, user)
@@ -207,7 +213,7 @@ func (s *Server) provision(ctx context.Context, req ProjectRequest, user string)
 		return rollback(err)
 	}
 	for _, o := range objs {
-		path, err := collectionPath(o, req.Name)
+		path, err := collectionPath(o, name)
 		if err != nil {
 			return rollback(err)
 		}

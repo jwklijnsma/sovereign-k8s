@@ -167,10 +167,14 @@ class H(BaseHTTPRequestHandler):
                     return self.send(200, {"kind": "List", "items": [], "metadata": {}})
                 return self.send(404, {"kind": "Status", "code": 404, "message": "not found"})
             return self.send(200, v)
-        root = os.path.realpath(STATIC)
-        f = os.path.realpath(os.path.join(STATIC, p.lstrip("/") or "index.html"))
-        if not f.startswith(root + os.sep): f = os.path.join(root, "index.html")  # normalise first, then keep the request inside STATIC
-        if not os.path.isfile(f): f = os.path.join(STATIC, "index.html")
+        # Only files found by walking STATIC are served: the request path picks
+        # one from that list and is never used as a file name itself.
+        files = {}
+        for d, _, names in os.walk(STATIC):
+            for n in names:
+                full = os.path.join(d, n)
+                files["/" + os.path.relpath(full, STATIC).replace(os.sep, "/")] = full
+        f = files.get(p) or files["/index.html"]
         with open(f, "rb") as fh: self.send(200, fh.read(), mimetypes.guess_type(f)[0] or "application/octet-stream")
     do_POST = do_PUT = lambda self: self.send(200, {})
 

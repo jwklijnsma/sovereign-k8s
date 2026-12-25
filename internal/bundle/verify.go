@@ -263,6 +263,10 @@ func Verify(archive string, pubPEM []byte, stageParent string) (string, *Manifes
 		}
 	}()
 	root := filepath.Join(stage, top)
+	// top already matched topRe; this keeps the guarantee next to the use.
+	if !strings.HasPrefix(root, stage+string(os.PathSeparator)) {
+		return "", nil, refuse("%q escapes the staging directory", top)
+	}
 	if err := os.Mkdir(root, 0o755); err != nil {
 		return "", nil, err
 	}
