@@ -3,7 +3,9 @@ package autoscaler
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -320,8 +322,10 @@ func TestReplaceRetriesAfterFailedJoin(t *testing.T) {
 	clock.add(6 * time.Minute)
 	runUntil(t, api, ctl, "r1", ReplaceDone)
 	clones, destroyed, _, _ := cloud.snapshot()
-	// old VM, then the VM of the failed try; cloned twice, always as 201
-	if len(clones) != 2 || len(destroyed) != 2 || destroyed[1] != 201 || clones[1].NewID != 201 {
+	// old VM, then the VM of the failed try; cloned twice, always as 201.
+	// The second replacement may already have started by now, so only the
+	// first two entries are about this one.
+	if len(clones) < 2 || len(destroyed) < 2 || destroyed[0] != 201 || destroyed[1] != 201 || clones[0].NewID != 201 || clones[1].NewID != 201 {
 		t.Fatalf("clones %+v destroyed %v", clones, destroyed)
 	}
 	if cfg, _ := cloud.Config(context.Background(), "pve2", 201); cfg["ipconfig0"] != "ip=192.168.1.71/24,gw=192.168.1.1" {
@@ -441,5 +445,67 @@ func TestReplaceWithoutCRD(t *testing.T) {
 	api.mu.Unlock()
 	if err := ctl.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// staleLists holds back a list of replacements that was read while one was
+// running until that one has finished, the way a slow network can: by the
+// time the caller has the list, it is out of date.
+type staleLists struct {
+	next http.RoundTripper
+	api  *fakeAPI
+	held *atomic.Int32
+}
+
+func (s staleLists) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := s.next.RoundTrip(r)
+	if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/nodereplacements") {
+		return resp, err
+	}
+	if st := s.api.replacement("r1").Status; st.Machine != nil && !terminal(st.Phase) {
+		s.held.Add(1)
+		for i := 0; i < 400 && !terminal(s.api.replacement("r1").Status.Phase); i++ {
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(30 * time.Millisecond) // let the running replacement let go
+	}
+	return resp, err
+}
+
+// slowDestroy makes a replacement last long enough for another pass to read
+// the list while it runs.
+type slowDestroy struct{ Cloud }
+
+func (s slowDestroy) Destroy(ctx context.Context, node string, vmid int) error {
+	time.Sleep(60 * time.Millisecond)
+	return s.Cloud.Destroy(ctx, node, vmid)
+}
+
+// A pass that read the list while a replacement was still running must not
+// start that replacement again once it has finished.
+func TestReplacementNeverRunsTwice(t *testing.T) {
+	api, cloud, ctl, _ := replaceSetup(t)
+	hc := *ctl.Kube.HTTP
+	next := hc.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	var held atomic.Int32
+	hc.Transport = staleLists{next: next, api: api, held: &held}
+	ctl.Kube.HTTP = &hc
+	ctl.Cloud = slowDestroy{ctl.Cloud}
+	api.addReplacement("r1", "lab-worker-1", t0)
+	runUntil(t, api, ctl, "r1", ReplaceDone)
+	// runUntil makes a pass every 10 ms and the destroy takes 60 ms, so
+	// several passes ran while the replacement did.
+	for i := 0; i < 5; i++ {
+		_ = ctl.RunOnce(context.Background())
+	}
+	time.Sleep(50 * time.Millisecond)
+	if c, d, _, _ := cloud.snapshot(); len(c) != 1 || len(d) != 1 {
+		t.Fatalf("%d clones and %d destroys for one replacement, want 1 and 1 (%d stale lists)", len(c), len(d), held.Load())
+	}
+	if r := api.replacement("r1"); r.Status.Phase != ReplaceDone {
+		t.Errorf("phase %q after another pass, want %s to be final", r.Status.Phase, ReplaceDone)
 	}
 }
