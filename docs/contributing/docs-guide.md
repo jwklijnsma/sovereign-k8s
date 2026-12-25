@@ -102,7 +102,8 @@ page shows both.
 
 ## Dutch pages
 
-The Dutch pages in `docs/nl/` are written, not machine-translated. Translate a page when you can
+The Dutch pages in `docs/nl/` are written, not machine-translated; their own rules are in
+[Documentatiegids](../nl/documentatiegids.md). Translate a page when you can
 check the result; otherwise leave it and say so in the pull request. Keep commands, setting names
 and console labels in English, as the reader sees them on screen.
 

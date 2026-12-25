@@ -49,7 +49,7 @@ identity:
 
 ### Authentik
 
-An Authentik OAuth2/OpenID provider for Dex needs three things that are easy to miss:
+An Authentik OAuth2/OpenID provider for Dex needs three things that are often missed:
 
 - **Grant types** `authorization_code` and `refresh_token`. Since Authentik 2026 a provider made
   by a blueprint without `grant_types` allows none, and every login ends in
