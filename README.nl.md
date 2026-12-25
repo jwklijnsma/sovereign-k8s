@@ -116,4 +116,7 @@ make unit                           # unittests: Go (dekkingsgrenzen), console-U
 zensical serve                      # docs-preview (pip install -r requirements-docs.txt)
 ```
 
+Wil je bijdragen? Begin bij [CONTRIBUTING.md](CONTRIBUTING.md) (Engels): hoe je test, wat CI
+draait en hoe de documentatie wordt geschreven.
+
 Licentie: Apache-2.0

@@ -14,12 +14,12 @@ MODULE = "github.com/jwklijnsma/sovereign-k8s/"
 
 # Floors in percent of statements. Keep them a little under the current value.
 FLOORS = {
-    "internal/autoscaler": 70,
-    "internal/bundle": 70,
-    "internal/console": 50,
+    "internal/autoscaler": 75,
+    "internal/bundle": 73,
+    "internal/console": 75,
     "internal/kube": 85,
     "internal/operator": 75,
-    "internal/pve": 60,
+    "internal/pve": 80,
     "internal/updater": 70,
 }
 # main packages and the embed package have no logic worth a unit test.
