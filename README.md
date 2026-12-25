@@ -49,6 +49,8 @@ air-gapped site                                               ▼
   [HA addresses](docs/configuration/ha.md)
 - **LoadBalancer addresses** — optional **MetalLB**, built from source: address pools announced
   with layer 2 (ARP), BGP to your routers, or both. [MetalLB](docs/configuration/loadbalancer.md)
+- **security.txt** — optional [RFC 9116](docs/console/overview.md#securitytxt) contact file for your
+  installation, served by the console.
 - **Router protection** — rate and open-request limits per client address and HSTS on everything
   under `*.apps`, on by default. [Router protection](docs/configuration/router.md)
 - **Choice of pod network** — kube-router (small, default), **Calico** with every option

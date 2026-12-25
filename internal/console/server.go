@@ -39,6 +39,7 @@ type Server struct {
 	Secure          bool   // cookies only over HTTPS
 	Namespace       string // where the project template ConfigMap lives
 	Static          fs.FS
+	SecurityTxt     *SecurityTxt // nil: no /.well-known/security.txt
 	Log             *slog.Logger
 	// SessionTTL bounds a session that has no refresh token (token login).
 	SessionTTL time.Duration
@@ -54,6 +55,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /.well-known/security.txt", s.securityTxt)
 	mux.HandleFunc("GET /api/config", s.config)
 	mux.HandleFunc("GET /auth/login", s.login)
 	mux.HandleFunc("GET /auth/callback", s.callback)

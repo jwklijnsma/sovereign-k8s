@@ -52,6 +52,8 @@ air-gapped locatie                                            ▼
   [HA-adressen](docs/configuration/ha.md)
 - **LoadBalancer-adressen** — optioneel **MetalLB**, uit broncode gebouwd: adrespools via
   layer 2 (ARP), BGP naar je routers, of beide. [MetalLB](docs/configuration/loadbalancer.md)
+- **security.txt** — optioneel [RFC 9116](docs/console/overview.md#securitytxt)-contactbestand voor je
+  installatie, geserveerd door de console.
 - **Routerbescherming** — limieten op aantal verzoeken per clientadres en HSTS op alles onder
   `*.apps`, standaard aan. [Routerbescherming](docs/configuration/router.md)
 - **Keuze van podnetwerk** — kube-router (klein, standaard), **Calico** met alle opties

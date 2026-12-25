@@ -16,5 +16,5 @@ console-ui/                 the console UI (React + PatternFly), built into web/
 tests/                      template rendering (default, Calico, Cilium, Flux, Argo CD, MetalLB, LXC), bundle signature round trip (Go tests live next to the code)
 docs/ zensical.toml         this site
 tools/screenshots/          mock console backend and script for the screenshots in these docs
-.github/workflows/          lint, unit-tests, docs, bundle (EU builder), release, renovate, automerge, reviewdog
+.github/workflows/          lint, unit-tests, docs, bundle (EU builder), release, renovate, automerge, reviewdog, govulncheck
 ```

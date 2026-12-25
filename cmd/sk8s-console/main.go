@@ -59,6 +59,10 @@ func main() {
 		redirect   = flag.String("oidc-redirect-url", env("SK8S_OIDC_REDIRECT_URL", ""), "https://console.apps.<domain>/auth/callback")
 		oidcCA     = flag.String("oidc-ca-file", env("SK8S_OIDC_CA_FILE", ""), "CA of the issuer's certificate")
 		tokenLogin = flag.Bool("allow-token-login", env("SK8S_ALLOW_TOKEN_LOGIN", "true") == "true", "allow logging in with a bearer token")
+		secContact = flag.String("security-contact", env("SK8S_SECURITY_CONTACT", ""), "security.txt contacts (mailto:, https:// or tel: URIs); empty = no security.txt")
+		secExpires = flag.String("security-expires", env("SK8S_SECURITY_EXPIRES", ""), "security.txt expiry, like 2027-12-31T00:00:00Z")
+		secPolicy  = flag.String("security-policy", env("SK8S_SECURITY_POLICY", ""), "security.txt policy URL (https://)")
+		secURL     = flag.String("security-canonical", env("SK8S_SECURITY_CANONICAL", ""), "public https:// URL of security.txt")
 		insecure   = flag.Bool("insecure-cookies", env("SK8S_INSECURE_COOKIES", "") == "true", "send cookies over plain HTTP (local testing only)")
 		showVer    = flag.Bool("version", false, "print the version and exit")
 	)
@@ -85,10 +89,14 @@ func main() {
 	if err != nil {
 		die("Kubernetes client", err)
 	}
+	securityTxt, err := console.NewSecurityTxt(*secContact, *secExpires, *secPolicy, *secURL)
+	if err != nil {
+		die("security.txt", err)
+	}
 	srv := &console.Server{
 		API: api, Sealer: sealer, AllowTokenLogin: *tokenLogin, ClusterName: *cluster,
 		PublicAPI: *publicAPI, Registry: *registry, AppsDomain: *appsDomain, Version: version, Secure: !*insecure, Namespace: *namespace, UpdaterURL: *updaterURL,
-		Static: web.Static(), Log: log,
+		Static: web.Static(), Log: log, SecurityTxt: securityTxt,
 	}
 	if *issuer != "" {
 		tr, err := kube.Transport(*oidcCA, false)
