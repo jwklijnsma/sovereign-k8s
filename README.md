@@ -132,4 +132,7 @@ make unit                           # unit tests: Go (coverage floors), console 
 zensical serve                      # docs preview (pip install -r requirements-docs.txt)
 ```
 
+Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md): how to test, what CI runs, and
+how the documentation is written.
+
 License: Apache-2.0

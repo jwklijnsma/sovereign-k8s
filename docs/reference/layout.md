@@ -14,7 +14,8 @@ keys/                       your builder's public key
 cmd/ internal/ web/         Go: sk8s-console, sk8s-autoscaler, sk8s-operator (standard library only)
 console-ui/                 the console UI (React + PatternFly), built into web/static
 tests/                      template rendering (default, Calico, Cilium, Flux, Argo CD, MetalLB, LXC), bundle signature round trip (Go tests live next to the code)
-docs/ zensical.toml         this site
+docs/ zensical.toml         this site (docs/dev and docs/contributing: for people who change sovereign-k8s)
+CONTRIBUTING.md             how to contribute
 tools/screenshots/          mock console backend and script for the screenshots in these docs
 .github/workflows/          lint, unit-tests, docs, bundle (EU builder), release, renovate, automerge, reviewdog, govulncheck
 ```

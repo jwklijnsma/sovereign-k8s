@@ -64,6 +64,15 @@ nav = [
     { "4. Go standard library only" = "adr/0004-go-standard-library-only.md" },
     { "Template" = "adr/template.md" },
   ] },
+  { "Contributing" = [
+    { "Testing" = "dev/testing.md" },
+    { "CI and releases" = "dev/ci.md" },
+    { "Build dependencies" = "dev/dependencies.md" },
+    { "Documentation guide" = "contributing/docs-guide.md" },
+    { "Template: concept" = "contributing/templates/concept.md" },
+    { "Template: procedure" = "contributing/templates/procedure.md" },
+    { "Template: reference" = "contributing/templates/reference.md" },
+  ] },
   { "Troubleshooting" = "troubleshooting.md" },
   { "Licences and trademarks" = [
     { "Legal" = "legal.md" },
