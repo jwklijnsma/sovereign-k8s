@@ -6,7 +6,8 @@ the Ansible roles and templates, the Go services (console, autoscaler), the cons
 and the GitHub workflows.
 **Method:** a source review against `plan.md` (OBS-01 to OBS-13), checked file by file, with every
 fix covered by an automated test. No live Proxmox or Kubernetes was scanned or changed.
-**Not in scope:** the operator work in PR #35 (not merged yet; see SK8S-SEC-021).
+**Not in scope:** the operator work of PR #35, which was not merged at the time. It is on `main` now,
+as is the in-cluster updater; neither has been reviewed here (see SK8S-SEC-021).
 
 Severity: **P0** critical, **P1** high, **P2** medium, **P3** low (definitions in `plan.md`).
 Status: **Fixed** (in this change, with a test), **Accepted** (residual risk, documented),
@@ -36,7 +37,7 @@ Status: **Fixed** (in this change, with a test), **Accepted** (residual risk, do
 | SK8S-SEC-018 | Bundle signing key is a repository secret without environment protection | P2 | Open (operator action) |
 | SK8S-SEC-019 | Build country is a signed claim, not independent proof | P3 | Accepted (documented) |
 | SK8S-SEC-020 | No SBOM in the bundle | P2 | Open |
-| SK8S-SEC-021 | sk8s-operator (PR #35) is bound to cluster-admin | P2 | Open (in PR #35) |
+| SK8S-SEC-021 | sk8s-operator and sk8s-updater are bound to cluster-admin | P2 | Open |
 | SK8S-SEC-022 | Kubelet hardening relied on kubeadm defaults | P3 | Fixed |
 | SK8S-SEC-023 | Join tokens are passed as command-line arguments on nodes | P3 | Accepted |
 | SK8S-SEC-026 | Template VM/LXC created outside the cluster pool: with the pool-scoped token the autoscaler could not clone it on a fresh install | P1 (functional) | Fixed |
@@ -228,10 +229,16 @@ was built. This is stated in [the sovereignty docs](../concepts/sovereignty.md) 
 The manifest lists the source tag and commit of every component (`sources`). A CycloneDX SBOM per image is a
 follow-up for `bundle/build.sh`.
 
-### SK8S-SEC-021: sk8s-operator is cluster-admin (PR #35)
+### SK8S-SEC-021: operator and updater are cluster-admin. Open
 
-Like OpenShift's CVO and OLM, it applies arbitrary payload and operator manifests. Before merging #35,
-consider a narrower ClusterRole plus `escalate`/`bind` on the roles it creates.
+- **Evidence:** `roles/addons/templates/55-operator.yaml.j2` and `57-updater.yaml.j2` each bind their
+  ServiceAccount in `sk8s-system` to the `cluster-admin` ClusterRole. Both are deployed by default.
+- **Why:** like OpenShift's CVO and OLM, the operator applies arbitrary platform and operator manifests,
+  including their ClusterRoles. The updater runs the installer from a signed bundle.
+- **Impact:** whoever takes over either pod, or can create pods with its ServiceAccount in `sk8s-system`,
+  controls the cluster.
+- **Recommendation:** review both. For the operator, consider a narrower ClusterRole plus `escalate`/`bind`
+  on the roles it creates. The updater can be switched off with `sk8s_updater: false`.
 
 ### SK8S-SEC-022: Kubelet configuration
 

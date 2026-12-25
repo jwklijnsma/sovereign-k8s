@@ -65,6 +65,20 @@ python3 tools/screenshots/mock_server.py web/static &
 python3 tests/a11y.py
 ```
 
+## security.txt
+
+Set `security_txt` in `cluster.yml` and the console serves
+[RFC 9116](https://www.rfc-editor.org/rfc/rfc9116) `/.well-known/security.txt`, so whoever finds a
+vulnerability in your installation knows where to report it. It needs no login.
+
+```yaml
+security_txt:
+  contacts: ["mailto:security@example.eu"]
+  expires: "2027-12-31T00:00:00Z"
+```
+
+After `expires` the file answers 404 until you set a new date and deploy again.
+
 ## Screenshots in these docs
 
 The screenshots are taken from the real console with a small mock backend that serves example

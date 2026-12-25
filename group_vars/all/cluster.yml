@@ -155,6 +155,14 @@ router:
     # Strict-Transport-Security and X-Content-Type-Options on every answer.
     security_headers: true
 
+# Where to report a vulnerability in this installation (RFC 9116), served at
+# https://console.apps.<domain>/.well-known/security.txt. No contacts: no file.
+# After "expires" the file is no longer served, so renew it in time.
+security_txt:
+  contacts: []                # ["mailto:security@example.eu"]
+  expires: ""                 # "2027-12-31T00:00:00Z"
+  policy: ""                  # optional https:// URL of your reporting policy
+
 # Short-lived VM (and/or container) used once to build the golden template(s).
 template_build_ip: 192.168.1.59
 
