@@ -10,6 +10,7 @@ sk8s-bundle-<version>/
 ├── builder.pub          the builder's public key (informational - you pin your own copy)
 ├── bin/                 kubeadm kubelet kubectl containerd runc crictl registry regctl ...
 ├── cni/                 CNI plugins
+├── sbom/                CycloneDX SBOMs: images/<name>, nodes, sources
 ├── debs/                node packages and their dependencies (qemu-guest-agent, conntrack, ...)
 ├── images/              every container image (docker archive), built from source
 ├── os/                  the VM image of the default node OS (Ubuntu 26.04 cloud image; others in node-os/)
@@ -19,6 +20,16 @@ sk8s-bundle-<version>/
 
 `debs/`, `os/` and `lxc/` are those of the default node operating system. See
 [Replace nodes](../reference/replace-nodes.md#which-operating-system) for more than one.
+
+## SBOM
+
+`sbom/` holds [CycloneDX](https://cyclonedx.org/) files, covered by the bundle signature: one per
+container image, one for the node binaries and packages, and one with every upstream source tag and
+commit. They are read from what was built (the module list in each Go binary, the Debian package
+database of each image), with no third-party tool.
+
+Not listed: JavaScript inside web UIs, C libraries linked into non-Go binaries, and the packages
+already inside the OS images.
 
 ## One-time: the signing key
 
@@ -45,7 +56,7 @@ bundle/build.sh all
 # or step by step:
 bundle/build.sh toolchain && bundle/build.sh sources && bundle/build.sh binaries
 bundle/build.sh base && bundle/build.sh images && bundle/build.sh debs && bundle/build.sh os
-bundle/build.sh manifest && bundle/build.sh sign && bundle/build.sh pack
+bundle/build.sh manifest && bundle/build.sh sbom && bundle/build.sh sign && bundle/build.sh pack
 ```
 
 Versions are in `bundle/versions.env`; Renovate opens a PR when an upstream project releases.

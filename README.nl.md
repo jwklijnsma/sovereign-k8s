@@ -33,6 +33,8 @@ air-gapped locatie                                            ▼
 - **Volledig offline** — OS-image, OS-pakketten (standaard Ubuntu 26.04 LTS, Debian 13 optioneel),
   Kubernetes, elk containerimage en de deploy-code zitten in één ondertekende bundle. Alleen
   `ansible.builtin` wordt gebruikt; ter plaatse wordt niets gedownload.
+- **SBOM** — CycloneDX-bestanden voor elk image, de node-software en de broncode, ondertekend met
+  de bundle. [SBOM](docs/install/bundle.md#sbom)
 - **Alleen in de EU gebouwd** — de bundle-build weigert op GitHub-hosted runners of op een builder
   die geen EU/EER-land opgeeft; elke binary en elk image wordt uit vastgepinde upstream-tags
   gecompileerd (images `FROM scratch` of van een Debian-basis uit een EU-mirror, gebouwd met

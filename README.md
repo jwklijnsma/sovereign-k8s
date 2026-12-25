@@ -30,6 +30,8 @@ air-gapped site                                               ▼
 
 - **Fully offline** — OS image, OS packages (Ubuntu 26.04 LTS by default, Debian 13 optional), Kubernetes, every container image and the
   deploy code come in one signed bundle. Only `ansible.builtin` is used; nothing is downloaded on site.
+- **SBOM** — CycloneDX files for every image, the node software and the sources, signed with the
+  bundle. [SBOM](docs/install/bundle.md#sbom)
 - **EU-built only** — the bundle build refuses to run on GitHub-hosted runners or on a builder
   that doesn't declare an EU/EEA country; every binary and image is compiled from pinned
   upstream tags (images `FROM scratch` or from a Debian base made from an EU mirror, built with

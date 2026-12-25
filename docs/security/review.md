@@ -36,7 +36,7 @@ Status: **Fixed** (in this change, with a test), **Accepted** (residual risk, do
 | SK8S-SEC-017 | metrics-server APIService uses `insecureSkipTLSVerify` | P3 | Open |
 | SK8S-SEC-018 | Bundle signing key is a repository secret without environment protection | P2 | Open (operator action) |
 | SK8S-SEC-019 | Build country is a signed claim, not independent proof | P3 | Accepted (documented) |
-| SK8S-SEC-020 | No SBOM in the bundle | P2 | Open |
+| SK8S-SEC-020 | No SBOM in the bundle | P2 | Fixed |
 | SK8S-SEC-021 | sk8s-operator and sk8s-updater are bound to cluster-admin | P2 | Open |
 | SK8S-SEC-022 | Kubelet hardening relied on kubeadm defaults | P3 | Fixed |
 | SK8S-SEC-023 | Join tokens are passed as command-line arguments on nodes | P3 | Accepted |
@@ -224,10 +224,11 @@ reviewers, and ideally to a hardware token on the builder. See the [runbook](run
 `SK8S_BUILD_COUNTRY` is declared by the builder and then signed. It proves who signed the bundle, not where it
 was built. This is stated in [the sovereignty docs](../concepts/sovereignty.md) and in the threat model.
 
-### SK8S-SEC-020: SBOM. Open
+### SK8S-SEC-020: SBOM. Fixed
 
-The manifest lists the source tag and commit of every component (`sources`). A CycloneDX SBOM per image is a
-follow-up for `bundle/build.sh`.
+`bundle/build.sh sbom` (`bundle/sbom.py`) writes CycloneDX files into `sbom/`: per image, for the node
+binaries and packages, and for the upstream sources. They are signed with the rest of the bundle.
+JavaScript in web UIs and packages inside the OS images are not listed yet. Test: `tests/unit/test_sbom.py`.
 
 ### SK8S-SEC-021: operator and updater are cluster-admin. Open
 
