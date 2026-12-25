@@ -311,7 +311,11 @@ func Verify(archive string, pubPEM []byte, stageParent string) (string, *Manifes
 		}
 	}
 	for d := range dirs {
-		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(d)), 0o755); err != nil {
+		dst := filepath.Join(root, filepath.FromSlash(d))
+		if !strings.HasPrefix(dst, root+string(os.PathSeparator)) {
+			return "", nil, refuse("%q escapes the staging directory", d)
+		}
+		if err := os.MkdirAll(dst, 0o755); err != nil {
 			return "", nil, err
 		}
 	}
