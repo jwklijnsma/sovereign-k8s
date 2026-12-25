@@ -1,2 +1,2 @@
 # tests/a11y.py (lint.yml, job accessibility)
-playwright==1.63.0
+playwright==1.66.1
