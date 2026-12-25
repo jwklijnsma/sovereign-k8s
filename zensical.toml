@@ -16,7 +16,7 @@ nav = [
   { "Home" = "index.md" },
   { "Getting started" = [
     { "Requirements" = "getting-started/requirements.md" },
-    { "Quick start" = "getting-started/quickstart.md" },
+    { "Install a cluster" = "getting-started/quickstart.md" },
   ] },
   { "Sovereignty" = [
     { "What \"built in Europe\" means" = "concepts/sovereignty.md" },
@@ -34,8 +34,13 @@ nav = [
   ] },
   { "Nederlands" = [
     { "Overzicht" = "nl/index.md" },
+    { "Een cluster installeren" = "nl/installeren.md" },
     { "Nodes vervangen" = "nl/nodes-vervangen.md" },
     { "Automatisch updaten" = "nl/updates.md" },
+    { "Bijdragen" = "nl/bijdragen.md" },
+    { "Testen" = "nl/testen.md" },
+    { "CI en releases" = "nl/ci.md" },
+    { "Documentatiegids" = "nl/documentatiegids.md" },
   ] },
   { "Console" = [
     { "Overview" = "console/overview.md" },
