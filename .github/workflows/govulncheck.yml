@@ -1,0 +1,29 @@
+name: govulncheck
+
+# Lint runs govulncheck on pushes and pull requests. New vulnerabilities are
+# also published while nothing changes here, so check main every day too.
+on:
+  schedule:
+    - cron: "17 4 * * *"   # daily 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The toolchain the bundle builds the binaries with, so the scan
+      # covers the standard library that actually ships.
+      - name: Go version of the bundle
+        id: gov
+        run: echo "go=$(sed -nE 's/^GO_VERSION=([0-9.]+).*/\1/p' bundle/versions.env)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ steps.gov.outputs.go }}
+          cache: false
+      - name: govulncheck (Go code and standard library)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

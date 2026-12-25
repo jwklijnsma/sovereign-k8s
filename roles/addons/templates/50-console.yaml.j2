@@ -107,6 +107,13 @@ spec:
             - {name: SK8S_OIDC_REDIRECT_URL, value: "https://{{ sk8s_console_fqdn }}/auth/callback"}
             - {name: SK8S_OIDC_CA_FILE, value: /etc/sk8s-ca/ca.crt}
             - {name: SK8S_ALLOW_TOKEN_LOGIN, value: "true"}
+{% set sec = security_txt | default({}) %}
+{% if sec.contacts | default([]) %}
+            - {name: SK8S_SECURITY_CONTACT, value: {{ sec.contacts | join(' ') | to_json }}}
+            - {name: SK8S_SECURITY_EXPIRES, value: {{ sec.expires | default('') | string | to_json }}}
+            - {name: SK8S_SECURITY_POLICY, value: {{ sec.policy | default('') | to_json }}}
+            - {name: SK8S_SECURITY_CANONICAL, value: "https://{{ sk8s_console_fqdn }}/.well-known/security.txt"}
+{% endif %}
 {% if sk8s_updater | bool %}
             - {name: SK8S_UPDATER_URL, value: "http://sk8s-updater.sk8s-system.svc:8080"}
 {% endif %}
