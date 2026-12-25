@@ -31,6 +31,17 @@ database of each image), with no third-party tool.
 Not listed: JavaScript inside web UIs, C libraries linked into non-Go binaries, and the packages
 already inside the OS images.
 
+## Vulnerability report
+
+With the repository variable `SK8S_OSV_SCAN=true`, the **bundle** workflow and a weekly
+**bundle-scan** workflow list known vulnerabilities that have a fix, in the run summary. They never
+fail a run. It is off by default because component names and versions are sent to
+[api.osv.dev](https://osv.dev), which is hosted outside the EU. By hand:
+
+```bash
+python3 tools/osv_scan.py sk8s-bundle-<version>.tar
+```
+
 ## One-time: the signing key
 
 ```bash
