@@ -292,7 +292,7 @@ export function Settings({ tab }: { tab?: string }) {
       <PageHeader title="Cluster Settings" />
       <Tabs activeKey={active} onSelect={(_e, k) => go(`#/settings/${k}`)} usePageInsets className="sk8s-tabs" mountOnEnter unmountOnExit>
         {[["details", "Details"], ["clusteroperators", "ClusterOperators"], ["configuration", "Configuration"]].map(([k, t]) =>
-          <Tab key={k} eventKey={k} title={<TabTitleText>{t}</TabTitleText>} />)}
+          <Tab key={k} eventKey={k} aria-controls={undefined} title={<TabTitleText>{t}</TabTitleText>} />)}
       </Tabs>
       <Section fill>
         {!data ? <Loading /> : !data.cv && active !== "details" ? <Alert isInline variant="info" title="sk8s-operator is not running yet">Deploy the addons with ./sk8s.sh deploy addons.</Alert> : <>

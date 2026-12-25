@@ -188,7 +188,7 @@ export function OperatorDetail({ ns, name, tab }: { ns: string; name: string; ta
           </DropdownList></Dropdown>} />
       <Tabs activeKey={active} onSelect={(_e, k) => go(`${base}/${k}`)} usePageInsets className="sk8s-tabs" mountOnEnter unmountOnExit>
         {[["details", "Details"], ["yaml", "YAML"], ["subscription", "Subscription"], ["events", "Events"], ...apis.map((a) => [a.kind, a.displayName || a.kind])]
-          .map(([k, t]) => <Tab key={k} eventKey={k} title={<TabTitleText>{t}</TabTitleText>} />)}
+          .map(([k, t]) => <Tab key={k} eventKey={k} aria-controls={undefined} title={<TabTitleText>{t}</TabTitleText>} />)}
       </Tabs>
       <Section fill>
         {active === "details" && (

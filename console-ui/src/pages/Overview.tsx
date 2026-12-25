@@ -102,7 +102,7 @@ export function Overview() {
   return (
     <>
       <PageHeader title="Overview" description={ns ? `Showing project ${ns}. Choose "All projects" in any list to see the whole cluster.` : undefined} />
-      <Tabs activeKey="cluster" className="sk8s-tabs" aria-label="Overview"><Tab eventKey="cluster" title={<TabTitleText>Cluster</TabTitleText>} /></Tabs>
+      <Tabs activeKey="cluster" className="sk8s-tabs" aria-label="Overview"><Tab eventKey="cluster" aria-controls={undefined} title={<TabTitleText>Cluster</TabTitleText>} /></Tabs>
       <Section fill>
         {!data ? <Spinner size="lg" /> : (
           <Stack hasGutter>
