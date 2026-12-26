@@ -16,7 +16,7 @@ die() { echo "push.sh: $*" >&2; exit 1; }
 [ $# -eq 1 ] && [ -f "$1" ] || die "usage: push.sh sk8s-bundle-<version>.tar"
 : "${SK8S_UPDATES_URL:?set SK8S_UPDATES_URL}" "${SK8S_PUSH_TOKEN:?set SK8S_PUSH_TOKEN (a file)}" "${SK8S_CA_FILE:?set SK8S_CA_FILE}"
 [ -r "$SK8S_PUSH_TOKEN" ] || die "cannot read $SK8S_PUSH_TOKEN"
-args=(-fS --proto "=https" --tlsv1.2 --cacert "$SK8S_CA_FILE" -T "$1"
+args=(--fail-with-body -sS --proto "=https" --tlsv1.2 --cacert "$SK8S_CA_FILE" -T "$1"
       -H "Authorization: Bearer $(tr -d '[:space:]' < "$SK8S_PUSH_TOKEN")" -H "Content-Type: application/x-tar")
 [ -n "${SK8S_RESOLVE:-}" ] && args+=(--resolve "$SK8S_RESOLVE")
 echo "pushing $(basename "$1") ($(du -h "$1" | cut -f1)) to $SK8S_UPDATES_URL"

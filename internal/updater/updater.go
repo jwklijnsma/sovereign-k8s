@@ -30,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jwklijnsma/sovereign-k8s/internal/bundle"
@@ -371,12 +372,7 @@ func (u *Updater) upload(w http.ResponseWriter, r *http.Request) {
 	m, err := u.receive(r.Body)
 	if err != nil {
 		u.Log.Warn("bundle refused", "user", who, "err", err)
-		code := http.StatusBadRequest
-		var ref *bundle.Refused
-		if !errors.As(err, &ref) && !errors.Is(err, errTooLarge) {
-			code = http.StatusInternalServerError
-		}
-		jsonOut(w, code, map[string]string{"error": err.Error()})
+		jsonOut(w, uploadStatus(err), map[string]string{"error": err.Error()})
 		return
 	}
 	u.Log.Info("bundle imported", "user", who, "version", m.BundleVersion, "country", m.Provenance.Country)
@@ -386,6 +382,22 @@ func (u *Updater) upload(w http.ResponseWriter, r *http.Request) {
 }
 
 var errTooLarge = errors.New("the upload is larger than the limit")
+
+// uploadStatus maps a failed receive to its HTTP status: a bundle that does
+// not pass verification is the client's fault (400), a volume without room
+// is the cluster's (507, named as such so the push does not look like a
+// broken archive), anything else is a server error (500).
+func uploadStatus(err error) int {
+	var ref *bundle.Refused
+	switch {
+	case errors.As(err, &ref), errors.Is(err, errTooLarge):
+		return http.StatusBadRequest
+	case errors.Is(err, syscall.ENOSPC):
+		return http.StatusInsufficientStorage
+	default:
+		return http.StatusInternalServerError
+	}
+}
 
 // receive stores the archive, verifies it and makes it the current bundle
 // (the one before stays as bundle.prev).
