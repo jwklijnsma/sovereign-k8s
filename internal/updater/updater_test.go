@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -538,5 +539,22 @@ func TestStepAutoUpdate(t *testing.T) {
 	_ = u.Step(ctx)
 	if len(run.calls) != 3 {
 		t.Fatalf("installed an older bundle: %v", run.calls)
+	}
+}
+
+func TestUploadStatus(t *testing.T) {
+	cases := map[string]struct {
+		err  error
+		want int
+	}{
+		"refused bundle": {&bundle.Refused{Reason: "bad signature"}, http.StatusBadRequest},
+		"too large":      {errTooLarge, http.StatusBadRequest},
+		"volume full":    {fmt.Errorf("receiving the bundle: %w", syscall.ENOSPC), http.StatusInsufficientStorage},
+		"anything else":  {errors.New("boom"), http.StatusInternalServerError},
+	}
+	for name, c := range cases {
+		if got := uploadStatus(c.err); got != c.want {
+			t.Errorf("%s: got %d, want %d", name, got, c.want)
+		}
 	}
 }
