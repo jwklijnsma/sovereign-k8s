@@ -6,7 +6,7 @@
 set -euo pipefail
 dir=$1 name=$2 cn=$3; shift 3
 if [ -s "$dir/$name.crt" ] && openssl x509 -checkend $((30 * 86400)) -noout -in "$dir/$name.crt" >/dev/null &&
-   openssl x509 -noout -text -in "$dir/$name.crt" | grep -q 'ASN1 OID: secp384r1'; then
+   [[ $(openssl x509 -noout -text -in "$dir/$name.crt") == *'ASN1 OID: secp384r1'* ]]; then
   exit 0
 fi
 rm -f "$dir/$name.key" "$dir/$name.crt"
